@@ -1,0 +1,7 @@
+# Development uses the non-production DEV_USER_EMAIL identity only. Do not enable it in production.
+APP_ENV=development
+DEV_USER_EMAIL=demo@resin.runway
+# Production Access configuration belongs in Wrangler secrets, never this file.
+# ACCESS_TEAM_DOMAIN=https://your-team.cloudflareaccess.com
+# ACCESS_AUD=your-access-application-audience
+# ACCESS_ALLOWED_EMAIL=you@example.com

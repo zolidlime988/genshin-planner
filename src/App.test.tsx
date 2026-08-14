@@ -1,0 +1,633 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { App, type Api, type DashboardViewModel } from "./App";
+import type { ApiQueueItem } from "./shared/api";
+
+const source = { provider: "lunaris", channel: "stable" as const, version: "7.0.0", sourceUrl: "https://api.lunaris.moe", fetchedAt: "2026-08-13T00:00:00Z", etag: "fixture", lastModified: null, verification: "verified", placeholder: false };
+const shenhe: ApiQueueItem = {
+  id: "shenhe", characterId: "10000063", name: "Shenhe", imageUrl: "https://api.lunaris.moe/data/assets/avataricon/UI_AvatarIcon_Shenhe.webp", releaseState: "released", version: "7.0.0", source, changeMarker: null, priority: "Must", orderIndex: 0, roleLabel: "Cryo support",
+  current: { level: 80, ascension: 6, talents: [8, 8, 8] }, target: { level: 90, ascension: 6, talents: [9, 9, 9] },
+  weapon: { instanceId: "weapon-1", weaponId: "13507", name: "Calamity Queller", imageUrl: "https://api.lunaris.moe/data/assets/weaponicon/UI_EquipIcon_Pole_Santika.webp", rarity: 5, refinement: 1, currentLevel: 80, currentAscension: 6, targetLevel: 90, targetAscension: 6 },
+  estimate: { expectedResin: 2180, bestResin: 1640, conservativeResin: 4750, blockers: [], canStartDate: "2026-08-13", completionDate: "2026-10-12", allocationMissing: { mora: [1_900_000] } },
+};
+const zhongli: ApiQueueItem = { ...shenhe, id: "zhongli", characterId: "10000030", name: "Zhongli", imageUrl: "https://api.lunaris.moe/data/assets/avataricon/UI_AvatarIcon_Zhongli.webp", priority: "Next", orderIndex: 1, roleLabel: "Shield", current: { level: 20, ascension: 1, talents: [1, 1, 1] }, target: { level: 90, ascension: 6, talents: [8, 8, 8] }, weapon: null, estimate: { expectedResin: 3020, bestResin: 2500, conservativeResin: 3800, blockers: ["Obtain Cor Lapis outside resin farming"], canStartDate: "2026-10-12", completionDate: "2026-12-14", allocationMissing: { mora: [2_000_000] } } };
+const dashboard: DashboardViewModel = {
+  user: { id: "demo", email: "demo@resin.runway" },
+  settings: { worldLevel: 8, adventureRank: 60, serverRegion: "Asia", serverTimeZone: "Asia/Bangkok", displayTimeZone: "Asia/Bangkok", resinPerDay: 180, resinCap: 200, weeklyDiscountedClaims: 3, remainingDiscountedClaims: 3, enkaUid: null },
+  queueMode: "automatic", queue: [shenhe, zhongli], inventory: { mora: [100_000] },
+  inventoryItems: [{ materialId: "mora", name: "Mora", kind: "currency", imageUrl: "https://enka.network/ui/UI_ItemIcon_202.png", owned: [100_000], needed: [3_900_000], source }],
+  estimates: { expectedResin: 5200, blockers: zhongli.estimate.blockers, schedule: [{ id: "shenhe", completionDate: "2026-10-12", resin: 2180 }, { id: "zhongli", completionDate: "2026-12-14", resin: 3020 }] },
+  dataStatus: { providers: [{ provider: "lunaris", activeSnapshotId: "stable", lastSuccessAt: "2026-08-13T00:00:00Z", lastError: null }] },
+  capturedRates: [{ version: "v1", source: "Data Gathering Discord supplied capture", capturedAt: "2026-08-13T00:00:00Z", immutable: true, rows: [{ family: "domainMastery", key: "45", payload: JSON.stringify({ difficulty: 45, sampleRuns: 2952, resinCost: 20, grades: [{ grade: 1, mean: 2.21, min: 2, max: 3 }] }) }, { family: "eliteBoss", key: "8", payload: JSON.stringify({ worldLevel: 8, sampleRuns: 11476, resinCost: 40, gemEquivalentMean: 8.64, bossMaterial: { mean: 2.55, min: 2, max: 3 } }) }] }],
+};
+
+const sent: Array<{ method: string; path: string; body?: unknown }> = [];
+const client: Api = {
+  getBootstrap: async () => dashboard,
+  get: async <T,>(path: string) => (path.includes("weapons") ? [{ id: "13507", name: "Calamity Queller", rarity: 5, weaponType: "Polearm", assetUrl: null, source }] : [{ id: "10000031", name: "Fischl", releaseState: "released", version: "7.0.0", assetUrl: "fischl.webp", source }]) as T,
+  send: async <T,>(method: "POST" | "PATCH" | "PUT" | "DELETE", path: string, body?: unknown) => { sent.push({ method, path, ...(body === undefined ? {} : { body }) }); return {} as T; },
+};
+afterEach(() => { cleanup(); sent.length = 0; vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+describe("Resin Runway UI", () => {
+  it("renders the reference dashboard anatomy from typed API data", () => {
+    render(<App initialData={dashboard} client={client} />);
+    expect(screen.getByRole("main", { name: "Resin Runway" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Shenhe" })).toBeInTheDocument();
+    expect(screen.getByText("2,180")).toBeInTheDocument();
+    expect(screen.getByText(/Observed-yield bounds: 1,640–4,750/)).toBeInTheDocument();
+    expect(screen.getByText("Calamity Queller")).toBeInTheDocument();
+  });
+
+  it("shows Resin-budget days in the estimate card even when checklist work blocks completion", () => {
+    const blockedPlan: ApiQueueItem = {
+      ...shenhe,
+      estimate: {
+        ...shenhe.estimate,
+        expectedResin: 1_580,
+        blockers: ["Obtain 96 chimeric-core outside resin farming"],
+      },
+    };
+    render(<App initialData={{ ...dashboard, queue: [blockedPlan] }} client={client} />);
+
+    const estimateCard = screen.getByText("Estimated Resin Needed").closest("section");
+    expect(estimateCard).not.toBeNull();
+    expect(within(estimateCard!).getByText("≈ 9 Resin-budget days at 180/day")).toBeInTheDocument();
+    expect(screen.getByText("Blocked")).toBeInTheDocument();
+  });
+
+  it("asks for a daily budget instead of inventing Resin days when the budget is zero", () => {
+    render(<App initialData={{ ...dashboard, settings: { ...dashboard.settings, resinPerDay: 0 }, queue: [shenhe] }} client={client} />);
+
+    const estimateCard = screen.getByText("Estimated Resin Needed").closest("section");
+    expect(estimateCard).not.toBeNull();
+    expect(within(estimateCard!).getByText("Set a daily Resin budget to estimate days")).toBeInTheDocument();
+  });
+
+  it("uses the material CDN fallback in both the need card and Boss Drops legend when Enka has no icon", () => {
+    const missingEnkaUrl = "https://enka.network/ui/UI_ItemIcon_113075.png";
+    const workingFallbackUrl = "https://static.nanoka.cc/assets/gi/UI_ItemIcon_113075.webp";
+    const weeklyDrop = {
+      materialId: "113075",
+      name: "Ascended Sample: Queen",
+      kind: "weekly-drop",
+      imageUrl: missingEnkaUrl,
+      owned: [0],
+      needed: [12],
+      source,
+    };
+    const cryoTraveler = {
+      ...shenhe,
+      id: "cryo-traveler",
+      characterId: "10000005_CRYO",
+      name: "Traveler · Cryo",
+      estimate: { ...shenhe.estimate, allocationMissing: { "113075": [12] } },
+    };
+    render(<App initialData={{ ...dashboard, queue: [cryoTraveler], inventoryItems: [weeklyDrop] }} client={client} />);
+
+    const images = Array.from(document.querySelectorAll<HTMLImageElement>(`img[src="${missingEnkaUrl}"]`));
+    expect(images).toHaveLength(2);
+    images.forEach((image) => fireEvent.error(image));
+
+    expect(document.querySelectorAll(`img[src="${workingFallbackUrl}"]`)).toHaveLength(2);
+  });
+
+  it("moves every queue item and persists manual order", async () => {
+    const user = userEvent.setup(); render(<App initialData={dashboard} client={client} />);
+    await user.click(screen.getByRole("button", { name: "Move Zhongli up" }));
+    expect(sent).toContainEqual({ method: "PUT", path: "/api/queue", body: { mode: "manual", ids: ["zhongli", "shenhe"] } });
+  });
+
+  it("keeps a queue card visible when it moves across a page boundary", async () => {
+    const user = userEvent.setup();
+    const queue = Array.from({ length: 12 }, (_, index) => ({
+      ...shenhe,
+      id: `plan-${index + 1}`,
+      characterId: `character-${index + 1}`,
+      name: `Character ${index + 1}`,
+      orderIndex: index,
+    }));
+    let currentData: DashboardViewModel = { ...dashboard, queue };
+    const reorderClient: Api = {
+      ...client,
+      getBootstrap: async () => currentData,
+      send: async <T,>(method: "POST" | "PATCH" | "PUT" | "DELETE", path: string, body?: unknown) => {
+        if (method === "PUT" && path === "/api/queue") {
+          const ids = (body as { ids: string[] }).ids;
+          const plans = new Map(currentData.queue.map((plan) => [plan.id, plan]));
+          currentData = { ...currentData, queue: ids.map((id, index) => ({ ...plans.get(id)!, orderIndex: index })) };
+        }
+        return {} as T;
+      },
+    };
+    render(<App initialData={currentData} client={reorderClient} />);
+
+    await user.click(within(screen.getByRole("navigation", { name: "Build queue pagination" })).getByRole("button", { name: "Next page" }));
+    await user.click(screen.getByRole("button", { name: "Move Character 11 up" }));
+
+    expect(await screen.findByText("Showing 1–10 of 12")).toBeInTheDocument();
+    const movedCard = screen.getByRole("heading", { name: "Character 11" }).closest("article");
+    expect(movedCard).not.toBeNull();
+    expect(within(movedCard!).getByText("10", { selector: ".rank" })).toBeInTheDocument();
+  });
+
+  it("paginates the build queue without losing global queue ranks", async () => {
+    const user = userEvent.setup();
+    const queue = Array.from({ length: 12 }, (_, index) => ({
+      ...shenhe,
+      id: `plan-${index + 1}`,
+      characterId: `character-${index + 1}`,
+      name: `Character ${index + 1}`,
+      orderIndex: index,
+    }));
+    render(<App initialData={{ ...dashboard, queue }} client={client} />);
+
+    expect(screen.getByText("Showing 1–10 of 12")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Character 10" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Character 11" })).not.toBeInTheDocument();
+
+    await user.click(within(screen.getByRole("navigation", { name: "Build queue pagination" })).getByRole("button", { name: "Next page" }));
+
+    expect(screen.getByText("Showing 11–12 of 12")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Character 11" })).toBeInTheDocument();
+    expect(screen.getByText("11", { selector: ".rank" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Character 10" })).not.toBeInTheDocument();
+  });
+
+  it("keeps pagination outside the result scroller and resets its internal position", async () => {
+    const user = userEvent.setup();
+    const queue = Array.from({ length: 12 }, (_, index) => ({
+      ...shenhe,
+      id: `plan-${index + 1}`,
+      characterId: `character-${index + 1}`,
+      name: `Character ${index + 1}`,
+      orderIndex: index,
+    }));
+    render(<App initialData={{ ...dashboard, queue }} client={client} />);
+
+    const results = screen.getByRole("region", { name: "Build queue results" });
+    const pagination = screen.getByRole("navigation", { name: "Build queue pagination" });
+    expect(results).toHaveAttribute("tabindex", "0");
+    expect(results.contains(pagination)).toBe(false);
+
+    results.scrollTop = 420;
+    await user.click(within(pagination).getByRole("button", { name: "Next page" }));
+    expect(results.scrollTop).toBe(0);
+  });
+
+  it("searches the build queue by character, role, and weapon", async () => {
+    const user = userEvent.setup();
+    const wishlist = { ...shenhe, id: "albedo", characterId: "10000038", name: "Albedo", roleLabel: "Wishlist", priority: "Later" as const, weapon: null, orderIndex: 2 };
+    render(<App initialData={{ ...dashboard, queue: [shenhe, zhongli, wishlist] }} client={client} />);
+
+    await user.type(screen.getByRole("searchbox", { name: "Search build queue" }), "shield");
+    expect(screen.getByRole("heading", { name: "Zhongli" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Shenhe" })).not.toBeInTheDocument();
+    expect(screen.getByText("Showing 1–1 of 1 result · 3 total")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Clear build queue search" }));
+    await user.type(screen.getByRole("searchbox", { name: "Search build queue" }), "calamity");
+    expect(screen.getByRole("heading", { name: "Shenhe" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Zhongli" })).not.toBeInTheDocument();
+  });
+
+  it("filters plan collections by intent, role tag, release state, and planning state", async () => {
+    const user = userEvent.setup();
+    const wishlist = { ...shenhe, id: "albedo", characterId: "10000038", name: "Albedo", roleLabel: "Wishlist", priority: "Later" as const, weapon: null, orderIndex: 2 };
+    render(<App initialData={{ ...dashboard, queue: [shenhe, zhongli, wishlist] }} client={client} />);
+
+    await user.click(screen.getByRole("button", { name: "Filter build queue" }));
+    await user.click(screen.getByRole("checkbox", { name: "Wishlist" }));
+    expect(screen.getByRole("heading", { name: "Albedo" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Shenhe" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove Wishlist filter" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Clear all build queue filters" }));
+    expect(screen.getByRole("heading", { name: "Shenhe" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Albedo" })).toBeInTheDocument();
+  });
+
+  it("sorts the dashboard view without changing global ranks or exposing queue moves", async () => {
+    const user = userEvent.setup();
+    const albedo = { ...shenhe, id: "albedo", characterId: "10000038", name: "Albedo", orderIndex: 1 };
+    render(<App initialData={{ ...dashboard, queue: [shenhe, albedo] }} client={client} />);
+
+    await user.selectOptions(screen.getByLabelText("Order build queue by"), "name-asc");
+    const results = screen.getByRole("region", { name: "Build queue results" });
+    const headings = within(results).getAllByRole("heading", { level: 2 });
+    expect(headings.map((heading) => heading.textContent)).toEqual(["Albedo", "Shenhe"]);
+    expect(within(headings[0]!.closest("article")!).getByText("2", { selector: ".rank" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Move Albedo up" })).not.toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText("Order build queue by"), "queue");
+    expect(screen.getByRole("button", { name: "Move Albedo up" })).toBeInTheDocument();
+  });
+
+  it("sorts release versions numerically instead of lexicographically", async () => {
+    const user = userEvent.setup();
+    const older = { ...shenhe, id: "older", characterId: "older", name: "Version Seven Nine", version: "7.9.0", orderIndex: 0 };
+    const newer = { ...shenhe, id: "newer", characterId: "newer", name: "Version Seven Ten", version: "7.10.0", orderIndex: 1 };
+    render(<App initialData={{ ...dashboard, queue: [older, newer] }} client={client} />);
+
+    await user.selectOptions(screen.getByLabelText("Order build queue by"), "version-desc");
+    const headings = within(screen.getByRole("region", { name: "Build queue results" })).getAllByRole("heading", { level: 2 });
+    expect(headings.map((heading) => heading.textContent)).toEqual(["Version Seven Ten", "Version Seven Nine"]);
+  });
+
+  it("keeps large page navigation compact and supports the shared page sizes", async () => {
+    const user = userEvent.setup();
+    const queue = Array.from({ length: 123 }, (_, index) => ({
+      ...shenhe,
+      id: `plan-${index + 1}`,
+      characterId: `character-${index + 1}`,
+      name: `Character ${index + 1}`,
+      orderIndex: index,
+    }));
+    render(<App initialData={{ ...dashboard, queue }} client={client} />);
+    const pagination = screen.getByRole("navigation", { name: "Build queue pagination" });
+
+    expect(within(pagination).getByRole("button", { name: "Page 1" })).toHaveAttribute("aria-current", "page");
+    expect(within(pagination).getByRole("button", { name: "Page 2" })).toBeInTheDocument();
+    expect(within(pagination).getByRole("button", { name: "Page 13" })).toBeInTheDocument();
+    expect(within(pagination).queryByRole("button", { name: "Page 4" })).not.toBeInTheDocument();
+    expect(within(pagination).getByText("…")).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText("Build queue items per page"), "25");
+    expect(screen.getByText("Showing 1–25 of 123")).toBeInTheDocument();
+    expect(within(screen.getByRole("navigation", { name: "Build queue pagination" })).getByRole("button", { name: "Page 5" })).toBeInTheDocument();
+  });
+
+  it("uses the same pagination contract for roster, planner, inventory, and progress lists", async () => {
+    const user = userEvent.setup();
+    const queue = Array.from({ length: 12 }, (_, index) => ({
+      ...shenhe,
+      id: `plan-${index + 1}`,
+      characterId: `character-${index + 1}`,
+      name: `Character ${index + 1}`,
+      orderIndex: index,
+    }));
+    const inventoryItems = Array.from({ length: 12 }, (_, index) => ({
+      ...dashboard.inventoryItems[0]!,
+      materialId: `material-${index + 1}`,
+      name: `Material ${index + 1}`,
+    }));
+    render(<App initialData={{ ...dashboard, queue, inventoryItems }} client={client} />);
+    const primary = screen.getByRole("navigation", { name: "Primary navigation" });
+
+    await user.click(within(primary).getByRole("button", { name: "Characters" }));
+    expect(screen.getByRole("navigation", { name: "Character plans pagination" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Character 10" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Character 11" })).not.toBeInTheDocument();
+
+    await user.click(within(primary).getByRole("button", { name: "Planner" }));
+    expect(screen.getByRole("navigation", { name: "Planner timeline pagination" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Character 10" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Character 11" })).not.toBeInTheDocument();
+
+    await user.click(within(primary).getByRole("button", { name: "Inventory" }));
+    expect(screen.getByRole("navigation", { name: "Inventory pagination" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Material 10" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Material 11" })).not.toBeInTheDocument();
+
+    await user.click(within(primary).getByRole("button", { name: "Progress" }));
+    expect(screen.getByRole("navigation", { name: "Progress pagination" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Character 10" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Character 11" })).not.toBeInTheDocument();
+  });
+
+  it("provides search and contextual ordering on every primary collection", async () => {
+    const user = userEvent.setup();
+    const queue = Array.from({ length: 12 }, (_, index) => ({
+      ...shenhe,
+      id: `plan-${index + 1}`,
+      characterId: `character-${index + 1}`,
+      name: `Character ${index + 1}`,
+      orderIndex: index,
+    }));
+    const inventoryItems = Array.from({ length: 12 }, (_, index) => ({
+      ...dashboard.inventoryItems[0]!,
+      materialId: `material-${index + 1}`,
+      name: `Material ${index + 1}`,
+      kind: index % 2 === 0 ? "talent-book" : "boss-drop",
+    }));
+    const domainRows = Array.from({ length: 12 }, (_, index) => ({
+      family: index % 2 === 0 ? "domainMastery" : "domainForgery",
+      key: String(index + 1),
+      payload: JSON.stringify({ difficulty: index + 1, sampleRuns: 100 + index, resinCost: 20, grades: [{ grade: 1, mean: 2, min: 1, max: 3 }] }),
+    }));
+    render(<App initialData={{ ...dashboard, queue, inventoryItems, capturedRates: [{ ...dashboard.capturedRates[0]!, rows: domainRows }] }} client={client} />);
+    const primary = screen.getByRole("navigation", { name: "Primary navigation" });
+
+    await user.click(within(primary).getByRole("button", { name: "Characters" }));
+    expect(screen.getByRole("searchbox", { name: "Search character plans" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Order character plans by")).toBeInTheDocument();
+
+    await user.click(within(primary).getByRole("button", { name: "Planner" }));
+    expect(screen.getByRole("searchbox", { name: "Search planner timeline" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Order planner timeline by")).toBeInTheDocument();
+
+    await user.click(within(primary).getByRole("button", { name: "Inventory" }));
+    const inventorySearch = screen.getByRole("searchbox", { name: "Search inventory" });
+    await user.type(inventorySearch, "Material 12");
+    expect(screen.getByRole("heading", { name: "Material 12" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Material 1" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Order inventory by")).toBeInTheDocument();
+
+    await user.click(within(primary).getByRole("button", { name: "Domains" }));
+    expect(screen.getByRole("searchbox", { name: "Search domains rate table" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Order domains rate table by")).toBeInTheDocument();
+
+    await user.click(within(primary).getByRole("button", { name: "Progress" }));
+    expect(screen.getByRole("searchbox", { name: "Search progress" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Order progress by")).toBeInTheDocument();
+  });
+
+  it("paginates domain and boss rate rows independently", async () => {
+    const user = userEvent.setup();
+    const domainRows = Array.from({ length: 12 }, (_, index) => ({
+      family: "domainMastery",
+      key: String(index + 1),
+      payload: JSON.stringify({ difficulty: index + 1, sampleRuns: 100 + index, resinCost: 20, grades: [{ grade: 1, mean: 2, min: 1, max: 3 }] }),
+    }));
+    const bossRows = Array.from({ length: 12 }, (_, index) => ({
+      family: "eliteBoss",
+      key: String(index),
+      payload: JSON.stringify({ worldLevel: index, sampleRuns: 200 + index, resinCost: 40, gemEquivalentMean: 8, bossMaterial: { mean: 2.5, min: 2, max: 3 } }),
+    }));
+    const capturedRates = [{ ...dashboard.capturedRates[0]!, rows: [...domainRows, ...bossRows] }];
+    render(<App initialData={{ ...dashboard, capturedRates }} client={client} />);
+    const primary = screen.getByRole("navigation", { name: "Primary navigation" });
+
+    await user.click(within(primary).getByRole("button", { name: "Domains" }));
+    expect(screen.getByRole("navigation", { name: "Domains rate table pagination" })).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "DL 10" })).toBeInTheDocument();
+    expect(screen.queryByRole("cell", { name: "DL 11" })).not.toBeInTheDocument();
+    await user.click(within(screen.getByRole("navigation", { name: "Domains rate table pagination" })).getByRole("button", { name: "Next page" }));
+    expect(screen.getByRole("cell", { name: "DL 11" })).toBeInTheDocument();
+
+    await user.click(within(primary).getByRole("button", { name: "Bosses" }));
+    expect(screen.getByRole("navigation", { name: "Bosses rate table pagination" })).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "WL 9" })).toBeInTheDocument();
+    expect(screen.queryByRole("cell", { name: "WL 10" })).not.toBeInTheDocument();
+  });
+
+  it("edits current, target, priority, and owned weapon in one plan mutation", async () => {
+    const user = userEvent.setup(); render(<App initialData={dashboard} client={client} />);
+    await user.click(screen.getByRole("button", { name: "Update progress" }));
+    const weapon = await screen.findByLabelText("Owned / planned weapon");
+    expect(weapon).toHaveValue("13507");
+    await user.clear(screen.getByLabelText("Target level"));
+    await user.type(screen.getByLabelText("Target level"), "85");
+    await user.click(screen.getByRole("button", { name: "Save progress and target" }));
+    expect(sent.some((entry) => entry.method === "PATCH" && entry.path === "/api/character-plans/shenhe")).toBe(true);
+  });
+
+  it("presents character and weapon progress as row-wise Current to Target comparisons", async () => {
+    const user = userEvent.setup();
+    render(<App initialData={dashboard} client={client} />);
+    await user.click(screen.getByRole("button", { name: "Update progress" }));
+
+    const dialog = screen.getByRole("dialog", { name: "Edit Shenhe" });
+    expect(within(dialog).getByAltText("Shenhe portrait")).toBeInTheDocument();
+    const character = within(dialog).getByRole("table", { name: "Character progress comparison" });
+    expect(within(character).getByRole("columnheader", { name: "Current" })).toBeInTheDocument();
+    expect(within(character).getByRole("columnheader", { name: "Target" })).toBeInTheDocument();
+    expect(within(character).getByLabelText("Current level")).toHaveValue(80);
+    expect(within(character).getByLabelText("Target level")).toHaveValue(90);
+    expect(within(character).getByLabelText("Current burst")).toHaveValue(8);
+    expect(within(character).getByLabelText("Target burst")).toHaveValue(9);
+
+    const weapon = within(dialog).getByRole("region", { name: "Weapon progression" });
+    expect(within(weapon).getByLabelText("Current weapon level")).toHaveValue(80);
+    expect(within(weapon).getByLabelText("Target weapon level")).toHaveValue(90);
+  });
+
+  it("selects Cryo as a Traveler element profile without losing the entered plan progress", async () => {
+    const user = userEvent.setup();
+    const traveler = {
+      ...shenhe,
+      id: "traveler-plan",
+      characterId: "10000134",
+      name: "Traveler",
+      imageUrl: "https://api.lunaris.moe/data/assets/avataricon/UI_AvatarIcon_PlayerBoy.webp",
+      current: { level: 90, ascension: 6, talents: [1, 4, 3] as [number, number, number] },
+      target: { level: 90, ascension: 6, talents: [1, 10, 10] as [number, number, number] },
+      weapon: null,
+      source: { ...source, placeholder: true },
+    };
+    const travelerClient: Api = {
+      ...client,
+      get: async <T,>(path: string) => path.includes("weapons") ? [] as T : [
+        { id: "10000005_ANEMO", name: "Traveler · Anemo", releaseState: "released", version: "7.0.0", assetUrl: traveler.imageUrl, source },
+        { id: "10000005_CRYO", name: "Traveler · Cryo", releaseState: "released", version: "7.0.0", assetUrl: traveler.imageUrl, source },
+      ] as T,
+    };
+    render(<App initialData={{ ...dashboard, queue: [traveler] }} client={travelerClient} />);
+
+    await user.click(screen.getByRole("button", { name: "Update progress" }));
+    await user.selectOptions(await screen.findByLabelText("Traveler element"), "10000005_CRYO");
+    await user.click(screen.getByRole("button", { name: "Save progress and target" }));
+
+    expect(sent).toContainEqual(expect.objectContaining({
+      method: "PATCH",
+      path: "/api/character-plans/traveler-plan",
+      body: expect.objectContaining({
+        characterId: "10000005_CRYO",
+        current: expect.objectContaining({ level: 90, talents: [1, 4, 3] }),
+        target: expect.objectContaining({ level: 90, talents: [1, 10, 10] }),
+      }),
+    }));
+  });
+
+  it("adds a character from the released/prerelease catalog", async () => {
+    const user = userEvent.setup(); render(<App initialData={dashboard} client={client} />);
+    await user.click(screen.getByRole("button", { name: "Add character" }));
+    await user.click(screen.getByRole("option", { name: /Fischl/ }));
+    await user.click(screen.getByRole("button", { name: "Add plan" }));
+    expect(sent).toContainEqual({ method: "POST", path: "/api/character-plans", body: { characterId: "10000031" } });
+  });
+
+  it("adds all missing released and prerelease characters without selecting them one by one", async () => {
+    const user = userEvent.setup();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const allClient: Api = {
+      ...client,
+      get: async <T,>() => ([
+        { id: shenhe.characterId, name: shenhe.name, releaseState: "released", version: "7.0.0", assetUrl: shenhe.imageUrl, source },
+        { id: "10000031", name: "Fischl", releaseState: "released", version: "7.0.0", assetUrl: "fischl.webp", source },
+        { id: "10000143", name: "Vesna", releaseState: "prerelease", version: "7.0.50", assetUrl: "vesna.webp", source: { ...source, channel: "prerelease", placeholder: true } },
+      ]) as T,
+      send: async <T,>(method: "POST" | "PATCH" | "PUT" | "DELETE", path: string, body?: unknown) => {
+        sent.push({ method, path, ...(body === undefined ? {} : { body }) });
+        return (path.endsWith("/add-all") ? { createdCount: 2, skippedCount: 1 } : {}) as T;
+      },
+    };
+    render(<App initialData={dashboard} client={allClient} />);
+
+    await user.click(screen.getByRole("button", { name: "Add character" }));
+    expect(await screen.findByText("2 of 3 catalog characters are not in your plans." )).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /Shenhe/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Add all missing (2)" }));
+
+    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/Later.*Wishlist.*level 1/i));
+    expect(sent).toContainEqual({ method: "POST", path: "/api/character-plans/add-all" });
+  });
+
+  it("paginates the character catalog and resets to page one when search changes", async () => {
+    const user = userEvent.setup();
+    const catalogClient: Api = {
+      ...client,
+      get: async <T,>() => Array.from({ length: 23 }, (_, index) => ({
+        id: `catalog-${index + 1}`,
+        name: `Catalog ${index + 1}`,
+        releaseState: "released",
+        version: "7.0.0",
+        assetUrl: `catalog-${index + 1}.webp`,
+        source,
+      })) as T,
+    };
+    render(<App initialData={dashboard} client={catalogClient} />);
+
+    await user.click(screen.getByRole("button", { name: "Add character" }));
+    expect(await screen.findByText("Showing 1–10 of 23")).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /Catalog 10/ })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /Catalog 11/ })).not.toBeInTheDocument();
+
+    await user.click(within(screen.getByRole("navigation", { name: "Character catalog pagination" })).getByRole("button", { name: "Next page" }));
+    expect(screen.getByRole("option", { name: /Catalog 11/ })).toBeInTheDocument();
+
+    await user.type(screen.getByRole("searchbox", { name: "Search character catalog" }), "Catalog 1");
+    expect(screen.getByText("Showing 1–10 of 11 results · 23 total")).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /^Catalog 1Released/ })).toBeInTheDocument();
+  });
+
+  it("sorts and filters the add-character catalog", async () => {
+    const user = userEvent.setup();
+    const catalogClient: Api = {
+      ...client,
+      get: async <T,>() => ([
+        { id: "released", name: "Albedo", releaseState: "released", version: "1.2.0", assetUrl: "albedo.webp", source },
+        { id: "prerelease", name: "Vesna", releaseState: "prerelease", version: "7.1.50", assetUrl: "vesna.webp", source: { ...source, channel: "prerelease", placeholder: true } },
+      ]) as T,
+    };
+    render(<App initialData={dashboard} client={catalogClient} />);
+
+    await user.click(screen.getByRole("button", { name: "Add character" }));
+    await user.selectOptions(await screen.findByLabelText("Order character catalog by"), "name-desc");
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(expect.arrayContaining([expect.stringMatching(/^Vesna/), expect.stringMatching(/^Albedo/)]));
+    await user.click(screen.getByRole("button", { name: "Filter character catalog" }));
+    await user.click(screen.getByRole("checkbox", { name: "Prerelease" }));
+    expect(screen.getByRole("option", { name: /Vesna/ })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /Albedo/ })).not.toBeInTheDocument();
+  });
+
+  it("opens the full World Level pill and saves a selected level", async () => {
+    const user = userEvent.setup();
+    render(<App initialData={dashboard} client={client} />);
+
+    expect(screen.queryByRole("button", { name: "Open settings" })).not.toBeInTheDocument();
+    const trigger = screen.getByRole("button", { name: "World Level 8" });
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    await user.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    const options = screen.getByRole("listbox", { name: "World Level options" });
+    await user.click(within(options).getByRole("option", { name: "World Level 10, rates not configured" }));
+    await waitFor(() => expect(sent).toContainEqual({ method: "PATCH", path: "/api/settings", body: { worldLevel: 10 } }));
+  });
+
+  it("updates derived inventory and renders captured rate tables", async () => {
+    const user = userEvent.setup(); render(<App initialData={dashboard} client={client} />);
+    await user.click(within(screen.getByRole("navigation", { name: "Primary navigation" })).getByRole("button", { name: "Inventory" }));
+    const owned = screen.getByLabelText("Mora owned"); await user.clear(owned); await user.type(owned, "200000"); await user.tab();
+    expect(sent.some((entry) => entry.path === "/api/inventory/mora")).toBe(true);
+    await user.click(within(screen.getByRole("navigation", { name: "Primary navigation" })).getByRole("button", { name: "Domains" }));
+    expect(screen.getByRole("cell", { name: "2952" })).toBeInTheDocument();
+    expect(screen.getByText(/Artifacts and Domain of Blessing excluded/)).toBeInTheDocument();
+  });
+
+  it("updates every stored crafting tier instead of collapsing inventory to tier one", async () => {
+    const user = userEvent.setup();
+    const tiered = { ...dashboard, inventoryItems: [{ ...dashboard.inventoryItems[0]!, materialId: "prosperity", name: "Teachings of Prosperity", kind: "talent-book", owned: [1, 2, 3], needed: [10, 4, 1] }] };
+    render(<App initialData={tiered} client={client} />);
+    await user.click(within(screen.getByRole("navigation", { name: "Primary navigation" })).getByRole("button", { name: "Inventory" }));
+    const tierTwo = screen.getByLabelText("Teachings of Prosperity tier 2 owned");
+    await user.clear(tierTwo); await user.type(tierTwo, "7"); await user.tab();
+    expect(sent).toContainEqual({ method: "PUT", path: "/api/inventory/prosperity", body: { amounts: [1, 7, 3] } });
+  });
+
+  it("previews Enka and applies only explicitly selected showcase progress", async () => {
+    const user = userEvent.setup();
+    const enkaClient: Api = { ...client, send: async <T,>(method: "POST" | "PATCH" | "PUT" | "DELETE", path: string, body?: unknown) => {
+      sent.push({ method, path, ...(body === undefined ? {} : { body }) });
+      if (path.endsWith("/preview")) return { previewId: "preview-1", showcaseOpen: true, characters: [{ characterId: shenhe.characterId, planId: shenhe.id, name: "Shenhe", level: 90, ascension: 6, talents: [9, 9, 9] }], reviewBlockedCharacterIds: [] } as T;
+      return {} as T;
+    } };
+    render(<App initialData={dashboard} client={enkaClient} />);
+    await user.click(within(screen.getByRole("navigation", { name: "Primary navigation" })).getByRole("button", { name: "Characters" }));
+    await user.click(screen.getByRole("button", { name: "Import Enka UID" }));
+    await user.type(screen.getByLabelText("Public showcase UID"), "800000001");
+    await user.click(screen.getByRole("button", { name: "Preview showcase" }));
+    await user.click(await screen.findByRole("checkbox", { name: /Shenhe/ }));
+    await user.click(screen.getByRole("button", { name: "Apply selected" }));
+    expect(sent).toContainEqual({ method: "POST", path: "/api/import/enka/apply", body: { previewId: "preview-1", selectedPlanIds: ["shenhe"], selectedCharacterIds: [] } });
+  });
+
+  it("shows prerelease warnings and fail-closed WL10 guidance", () => {
+    const prerelease = { ...shenhe, releaseState: "prerelease" as const, version: "7.1.50", source: { ...source, channel: "prerelease" as const, placeholder: true } };
+    render(<App initialData={{ ...dashboard, settings: { ...dashboard.settings, worldLevel: 10 }, queue: [prerelease] }} client={client} />);
+    expect(screen.getByText(/Prerelease · v7.1.50/)).toBeInTheDocument();
+    expect(screen.getByText(/World Level 10 rates not configured/)).toBeInTheDocument();
+  });
+
+  it("presents unverified requirement blockers without exposing provider IDs", () => {
+    const unverified = { ...shenhe, estimate: { ...shenhe.estimate, blockers: ["missing-canonical-requirements: character 10000063"] } };
+    render(<App initialData={{ ...dashboard, queue: [unverified] }} client={client} />);
+
+    expect(screen.getByText("The active provider has no verified progression data for this character. Archive it or set its target to current; the planner will not guess costs.")).toBeInTheDocument();
+    expect(screen.queryByText(/10000063/)).not.toBeInTheDocument();
+  });
+
+  it("closes keyboard-safe dialogs with Escape and restores focus", async () => {
+    const user = userEvent.setup(); render(<App initialData={dashboard} client={client} />);
+    const trigger = screen.getByRole("button", { name: "Add character" }); await user.click(trigger);
+    expect(screen.getByRole("dialog", { name: "Add character" })).toBeInTheDocument();
+    expect(screen.getByRole("main", { hidden: true })).toHaveAttribute("inert");
+    await user.keyboard("{Escape}"); expect(screen.queryByRole("dialog")).not.toBeInTheDocument(); expect(trigger).toHaveFocus();
+  });
+
+  it("keeps the closed mobile navigation out of the accessibility tree", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal("matchMedia", vi.fn().mockReturnValue({
+      matches: true,
+      media: "(max-width: 860px)",
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+    render(<App initialData={dashboard} client={client} />);
+
+    const sidebar = document.querySelector(".sidebar");
+    expect(sidebar).toHaveAttribute("inert");
+    expect(sidebar).toHaveAttribute("aria-hidden", "true");
+
+    await user.click(screen.getByRole("button", { name: "Open navigation" }));
+    expect(sidebar).not.toHaveAttribute("inert");
+    expect(sidebar).not.toHaveAttribute("aria-hidden");
+  });
+
+  it("traps keyboard focus inside the progress dialog", async () => {
+    const user = userEvent.setup(); render(<App initialData={dashboard} client={client} />);
+    await user.click(screen.getByRole("button", { name: "Update progress" }));
+    const close = screen.getByRole("button", { name: "Close dialog" });
+    expect(close).toHaveFocus();
+    await user.keyboard("{Shift>}{Tab}{/Shift}");
+    expect(screen.getByRole("button", { name: "Save progress and target" })).toHaveFocus();
+    await user.tab();
+    expect(close).toHaveFocus();
+  });
+});

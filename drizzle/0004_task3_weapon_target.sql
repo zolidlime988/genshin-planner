@@ -1,0 +1,2 @@
+-- Folded into 0001 before the first production migration. Retained as a
+-- no-op compatibility filename for local databases that already applied it.

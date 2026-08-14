@@ -1,0 +1,2 @@
+-- Folded into 0001 before the first production migration. Kept as an immutable
+-- no-op filename for early local databases that recorded 0001 already.

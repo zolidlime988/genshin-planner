@@ -1,0 +1,186 @@
+import { describe, expect, test } from "vitest";
+
+import { buildEstimatesView, estimateBootstrapInputSchema, estimatesViewSchema, type EstimateBootstrapInput, type MaterialSource } from "./index";
+
+const mappings = {
+  characterXp: "character-xp", mora: "mora", gem: "shivada", bossMaterial: "boss-drop",
+  localSpecialty: "qingxin", enemyDrop: "nectar", talentBook: "prosperity", talentEnemyDrop: "nectar",
+  weeklyMaterial: "hellfire", crown: "crown",
+} as const;
+
+const sources: MaterialSource[] = [
+  { kind: "experienceLey", materialId: "character-xp" },
+  { kind: "moraLey", materialId: "mora" },
+  { kind: "eliteBoss", sourceId: "coral-defender", bossMaterialId: "boss-drop", gemMaterialId: "shivada" },
+  { kind: "mastery", materialId: "prosperity", difficulty: 45, weekdays: [1, 4] },
+  { kind: "weeklyBoss", sourceId: "signora", weeklyMaterialId: "hellfire", adventureRank: 55 },
+  { kind: "nonResin", materialId: "qingxin" },
+  { kind: "nonResin", materialId: "nectar" },
+  { kind: "nonResin", materialId: "crown" },
+];
+
+const baseInput = (): EstimateBootstrapInput => ({
+  asOf: "2026-08-10T04:00:00+07:00",
+  settings: { worldLevel: 8, adventureRank: 55, serverRegion: "Asia", serverTimeZone: "Asia/Bangkok", resinPerDay: 180, resinCap: 200, weeklyDiscountedClaims: 3, remainingDiscountedClaims: 3 },
+  queue: { mode: "automatic" },
+  inventory: {},
+  plans: [
+    { id: "shenhe", characterId: "shenhe", priority: "Must", orderIndex: 0, current: { level: 80, ascension: 5, talents: [8, 8, 8] }, target: { level: 90, ascension: 6, talents: [9, 9, 9] } },
+    { id: "zhongli", characterId: "zhongli", priority: "Next", orderIndex: 1, current: { level: 80, ascension: 5, talents: [8, 8, 8] }, target: { level: 80, ascension: 5, talents: [9, 8, 8] } },
+    { id: "fischl", characterId: "fischl", priority: "Later", orderIndex: 2, current: { level: 80, ascension: 5, talents: [8, 8, 8] }, target: { level: 80, ascension: 5, talents: [9, 8, 8] } },
+  ],
+  characterRequirements: [
+    { characterId: "shenhe", releaseState: "released", mappings },
+    { characterId: "zhongli", releaseState: "released", mappings },
+    { characterId: "fischl", releaseState: "released", mappings },
+  ],
+  weaponRequirements: [],
+  sources: [...sources],
+});
+
+describe("validated estimation DTOs", () => {
+  test("accept normalized persisted Shenhe, Zhongli and Fischl records and validates the output", () => {
+    const input = estimateBootstrapInputSchema.parse(baseInput());
+    expect(input.plans.map((plan) => plan.characterId)).toEqual(["shenhe", "zhongli", "fischl"]);
+    expect(estimatesViewSchema.safeParse(buildEstimatesView(input)).success).toBe(true);
+  });
+});
+
+test("calculates exact Shenhe current-to-target character and talent material deltas", () => {
+  const result = buildEstimatesView(baseInput());
+  const shenhe = result.plans.find((plan) => plan.id === "shenhe")!;
+  expect(shenhe.requirements).toMatchObject({
+    "character-xp": [3_423_125], mora: [2_154_625], shivada: [0, 0, 0, 6],
+    "boss-drop": [20], qingxin: [60], nectar: [0, 0, 51], prosperity: [0, 0, 36], hellfire: [6], crown: [0],
+  });
+});
+
+test("allocates shared inventory sequentially in ordered Shenhe, Zhongli, Fischl plans", () => {
+  const input = baseInput();
+  input.inventory = { prosperity: [0, 0, 48] };
+  const result = buildEstimatesView(input);
+  expect(result.queue.ids).toEqual(["shenhe", "zhongli", "fischl"]);
+  expect(result.plans.map((plan) => plan.allocation.missing.prosperity)).toEqual([[0, 0, 0], [0, 0, 0], [0, 0, 12]]);
+});
+
+test("calculates owned and planned weapon deltas from their exact current and target points", () => {
+  const input = baseInput();
+  input.plans = [{ ...input.plans[0]!, weapon: { owned: { weaponId: "favonius-lance", rarity: 4, currentLevel: 40, currentAscension: 2, targetLevel: 80, targetAscension: 5 }, planned: { weaponId: "calamity-queller", rarity: 5, currentLevel: 1, currentAscension: 0, targetLevel: 90, targetAscension: 6 } } }];
+  input.weaponRequirements = [
+    { weaponId: "favonius-lance", mappings: { weaponXp: "weapon-xp", mora: "mora", domainMaterial: "aerosiderite", eliteMaterial: "bone", enemyDrop: "arrow" } },
+    { weaponId: "calamity-queller", mappings: { weaponXp: "weapon-xp", mora: "mora", domainMaterial: "mist", eliteMaterial: "statuette", enemyDrop: "nectar" } },
+  ];
+  input.sources.push({ kind: "forgery", materialId: "aerosiderite", difficulty: 40, weekdays: [3, 6] }, { kind: "forgery", materialId: "mist", difficulty: 40, weekdays: [2, 5] }, { kind: "nonResin", materialId: "weapon-xp" }, { kind: "nonResin", materialId: "bone" }, { kind: "nonResin", materialId: "arrow" }, { kind: "nonResin", materialId: "statuette" });
+  const requirements = buildEstimatesView(input).plans[0]!.requirements;
+  expect(requirements.aerosiderite).toEqual([0, 6, 9, 0]);
+  expect(requirements.mist).toEqual([5, 14, 14, 6]);
+  expect(requirements["weapon-xp"]).toEqual([12_134_500]);
+});
+
+test("blocks missing canonical requirements without inventing resin", () => {
+  const input = baseInput();
+  input.characterRequirements = input.characterRequirements.filter((row) => row.characterId !== "zhongli");
+  const zhongli = buildEstimatesView(input).plans.find((plan) => plan.id === "zhongli")!;
+  expect(zhongli.blockers).toContain("missing-canonical-requirements: character zhongli");
+  expect(zhongli.resin).toEqual({ expected: 0, best: 0, conservative: 0 });
+});
+
+test("does not block a zero-delta wishlist plan that needs no canonical requirements", () => {
+  const input = baseInput();
+  input.plans = [{ id: "wishlist", characterId: "future", priority: "Later", orderIndex: 0, current: { level: 1, ascension: 0, talents: [1, 1, 1] }, target: { level: 1, ascension: 0, talents: [1, 1, 1] } }];
+  input.characterRequirements = [];
+
+  const wishlist = buildEstimatesView(input).plans[0]!;
+  expect(wishlist.blockers).toEqual([]);
+  expect(wishlist.resin).toEqual({ expected: 0, best: 0, conservative: 0 });
+});
+
+test("calculates Cryo Traveler's rotating talent-book families from the selected element profile", () => {
+  const input = baseInput();
+  input.plans = [{
+    id: "traveler-cryo", characterId: "10000005_CRYO", priority: "Must", orderIndex: 0,
+    current: { level: 90, ascension: 6, talents: [1, 4, 3] },
+    target: { level: 90, ascension: 6, talents: [1, 10, 10] },
+  }];
+  input.characterRequirements = [{
+    characterId: "10000005_CRYO",
+    releaseState: "released",
+    mappings: {
+      characterXp: "character-xp", mora: "mora", gem: "104101", localSpecialty: "100024",
+      enemyDrop: "112005", talentBook: "104365", talentEnemyDrop: "112149",
+      weeklyMaterial: "113075", crown: "crown",
+      talentBookSchedule: [
+        { targetLevel: 2, materialId: "104365", grade: 0 },
+        { targetLevel: 3, materialId: "104368", grade: 1 },
+        { targetLevel: 4, materialId: "104371", grade: 1 },
+        { targetLevel: 5, materialId: "104365", grade: 1 },
+        { targetLevel: 6, materialId: "104368", grade: 1 },
+        { targetLevel: 7, materialId: "104371", grade: 2 },
+        { targetLevel: 8, materialId: "104365", grade: 2 },
+        { targetLevel: 9, materialId: "104368", grade: 2 },
+        { targetLevel: 10, materialId: "104371", grade: 2 },
+      ],
+    },
+  }] as unknown as EstimateBootstrapInput["characterRequirements"];
+  input.sources = [
+    { kind: "moraLey", materialId: "mora" },
+    { kind: "mastery", materialId: "104365", difficulty: 45, weekdays: [1, 4] },
+    { kind: "mastery", materialId: "104368", difficulty: 45, weekdays: [2, 5] },
+    { kind: "mastery", materialId: "104371", difficulty: 45, weekdays: [3, 6] },
+    { kind: "weeklyBoss", sourceId: "113075", weeklyMaterialId: "113075", adventureRank: 55 },
+    { kind: "nonResin", materialId: "112149" },
+    { kind: "nonResin", materialId: "crown" },
+  ];
+
+  const traveler = buildEstimatesView(input).plans[0]!;
+  expect(traveler.requirements).toMatchObject({
+    "104365": [0, 12, 12],
+    "104368": [0, 18, 24],
+    "104371": [0, 4, 40],
+    "112149": [0, 34, 62],
+    "113075": [12],
+    crown: [2],
+  });
+  expect(traveler.blockers).not.toContain("missing-canonical-requirements: character 10000005_CRYO");
+});
+
+test("fails prerelease requirements closed when reconstructed aggregates mismatch", () => {
+  const input = baseInput();
+  input.characterRequirements[0] = { ...input.characterRequirements[0]!, releaseState: "prerelease", prerelease: { aggregate: { mora: 101 }, levels: [{ mora: 100 }] } };
+  const shenhe = buildEstimatesView(input).plans[0]!;
+  expect(shenhe.blockers[0]).toMatch(/^prerelease-unverified:/);
+  expect(shenhe.resin.expected).toBe(0);
+});
+
+test("returns rates-not-configured and no resin fallback at World Level 10", () => {
+  const input = baseInput();
+  input.settings.worldLevel = 10;
+  const shenhe = buildEstimatesView(input).plans[0]!;
+  expect(shenhe.blockers).toContain("rates-not-configured: World Level 10 is inactive; no rate fallback or extrapolation is allowed");
+  expect(shenhe.resin.expected).toBe(0);
+});
+
+test("produces captured estimates, non-resin blockers, and strict cumulative dates and totals", () => {
+  const input = baseInput();
+  input.queue = { mode: "manual", ids: ["zhongli", "shenhe", "fischl"] };
+  input.plans[0] = { ...input.plans[0]!, target: { ...input.plans[0]!.target, talents: [10, 9, 9] } };
+  input.inventory = { qingxin: [60], nectar: [0, 0, 75], crown: [0] };
+  const result = buildEstimatesView(input);
+  expect(result.queue.ids).toEqual(["zhongli", "shenhe", "fischl"]);
+  expect(result.plans[0]!.canStartDate <= result.plans[0]!.completionDate).toBe(true);
+  expect(result.plans[1]!.canStartDate >= result.plans[0]!.completionDate).toBe(true);
+  expect(result.plans[1]!.materials.some((material) => material.kind === "eliteBoss" && (material.estimate?.expected.runs ?? 0) > 0)).toBe(true);
+  expect(result.plans[1]!.blockers).toContain("Obtain 1 crown outside resin farming");
+  expect(result.totals.resin.expected).toBe(result.plans.reduce((sum, plan) => sum + plan.resin.expected, 0));
+  expect(result.totals.completionDate).toBe(result.plans.at(-1)?.completionDate);
+});
+
+test("selects the character's needed elite boss when multiple bosses share an elemental gem", () => {
+  const input = baseInput();
+  input.sources.unshift({ kind: "eliteBoss", sourceId: "wrong-boss", bossMaterialId: "other-boss-drop", gemMaterialId: "shivada" });
+
+  const shenhe = buildEstimatesView(input).plans.find((plan) => plan.id === "shenhe")!;
+  const eliteRows = shenhe.materials.filter((material) => material.kind === "eliteBoss");
+  expect(eliteRows).toHaveLength(1);
+  expect(eliteRows[0]?.materialId).toBe("coral-defender");
+});
