@@ -41,6 +41,36 @@ describe("Resin Runway UI", () => {
     expect(screen.getByText("Calamity Queller")).toBeInTheDocument();
   });
 
+  it("moves the menu state and changes the destination through a page transition", async () => {
+    const user = userEvent.setup();
+    const startViewTransition = vi.fn((update: () => void) => {
+      update();
+      return { finished: Promise.resolve() };
+    });
+    const originalTransition = Object.getOwnPropertyDescriptor(document, "startViewTransition");
+    Object.defineProperty(document, "startViewTransition", { configurable: true, value: startViewTransition });
+
+    try {
+      render(<App initialData={dashboard} client={client} />);
+      const primary = screen.getByRole("navigation", { name: "Primary navigation" });
+      const dashboardButton = within(primary).getByRole("button", { name: "Dashboard" });
+      const domainsButton = within(primary).getByRole("button", { name: "Domains" });
+
+      expect(dashboardButton).toHaveAttribute("aria-current", "page");
+      expect(domainsButton).not.toHaveAttribute("aria-current");
+
+      await user.click(domainsButton);
+
+      expect(startViewTransition).toHaveBeenCalledTimes(1);
+      expect(domainsButton).toHaveAttribute("aria-current", "page");
+      expect(dashboardButton).not.toHaveAttribute("aria-current");
+      expect(screen.getByRole("heading", { name: "Domains rate tables" })).toBeInTheDocument();
+    } finally {
+      if (originalTransition) Object.defineProperty(document, "startViewTransition", originalTransition);
+      else Reflect.deleteProperty(document, "startViewTransition");
+    }
+  });
+
   it("shows Resin-budget days in the estimate card even when checklist work blocks completion", () => {
     const blockedPlan: ApiQueueItem = {
       ...shenhe,

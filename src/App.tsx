@@ -1,5 +1,5 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useId, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import { createPortal, flushSync } from "react-dom";
 import {
   Archive, ArrowDown, ArrowRight, ArrowUp, Backpack, CalendarBlank, CaretDown, ChartBar, Check,
   Compass, Diamond, GearSix, House, List, MagnifyingGlass, Plus, ShieldChevron, Sparkle,
@@ -13,6 +13,7 @@ import { useCollection, type CollectionFilterOption, type CollectionSortOption }
 
 type Tab = "Dashboard" | "Characters" | "Planner" | "Inventory" | "Domains" | "Bosses" | "Progress" | "Settings";
 type DialogState = { kind: "none" } | { kind: "add" } | { kind: "enka" } | { kind: "plan"; plan: ApiQueueItem };
+type PageTransitionDocument = Document & { startViewTransition?: (update: () => void) => unknown };
 type EnkaPreview = Readonly<{ previewId: string; showcaseOpen: boolean; characters: ReadonlyArray<Readonly<{ characterId: string; planId?: string; name?: string; level: number; ascension: number; talents: readonly [number, number, number] }>>; reviewBlockedCharacterIds: ReadonlyArray<string> }>;
 export type DashboardViewModel = BootstrapResponse;
 export type Api = {
@@ -182,8 +183,17 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
   useEffect(() => { if (initialData) return; client.getBootstrap().then(setData).catch((error: unknown) => setLoadError(error instanceof Error ? error.message : "Unable to load your planner")); }, [client, initialData]);
   if (loadError) return <main className="state-card" aria-label="Resin Runway"><WarningCircle size={38} /><h1>Planner unavailable</h1><p>{loadError}</p><button onClick={() => window.location.reload()}>Try again</button></main>;
   if (!data) return <main className="state-card" aria-label="Resin Runway"><Sparkle size={38} /><h1>Loading your runway</h1><p>Checking your plans and captured rates.</p></main>;
+  const activeNavIndex = nav.findIndex(([label]) => label === tab);
+  const pageTransitionsSupported = typeof document !== "undefined" && typeof (document as PageTransitionDocument).startViewTransition === "function";
   const mutate = async (operation: () => Promise<unknown>, success: string): Promise<boolean> => { try { await operation(); await refresh(); setNotice(success); return true; } catch (error) { setNotice(error instanceof Error ? error.message : "That change could not be saved."); return false; } };
-  const openTab = (next: Tab): void => { setTab(next); setDrawer(false); };
+  const openTab = (next: Tab): void => {
+    if (next === tab) { setDrawer(false); return; }
+    const changePage = (): void => { setTab(next); setDrawer(false); };
+    const prefersReducedMotion = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const transitionDocument = document as PageTransitionDocument;
+    if (prefersReducedMotion || typeof transitionDocument.startViewTransition !== "function") { changePage(); return; }
+    transitionDocument.startViewTransition(() => { flushSync(changePage); });
+  };
   return <>
   <main className="app-shell" aria-label="Resin Runway" inert={dialog.kind !== "none" ? true : undefined} aria-hidden={dialog.kind !== "none" ? true : undefined}>
     <header className="topbar">
@@ -193,11 +203,11 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
     </header>
     <aside className={`sidebar${drawer ? " is-open" : ""}`} inert={compactNavigation && !drawer ? true : undefined} aria-hidden={compactNavigation && !drawer ? true : undefined}>
       <button className="drawer-close" aria-label="Close navigation" onClick={() => setDrawer(false)}><X /></button>
-      <nav aria-label="Primary navigation">{nav.map(([label, icon]) => <button key={label} className={tab === label ? "active" : ""} onClick={() => openTab(label)}><Icon icon={icon} />{label}</button>)}</nav>
+      <nav aria-label="Primary navigation" style={{ "--active-nav-index": activeNavIndex } as CSSProperties}>{nav.map(([label, icon]) => <button key={label} className={tab === label ? "active" : ""} aria-current={tab === label ? "page" : undefined} onClick={() => openTab(label)}><Icon icon={icon} />{label}</button>)}</nav>
       <img className="sidebar-compass" src="/assets/resin-runway-mark.webp" alt="" />
     </aside>
     <section className={`content${tab === "Dashboard" ? " dashboard-content" : ""}`}>
-      {tab === "Dashboard" ? <Dashboard data={data} notice={notice} onAdd={() => setDialog({ kind: "add" })} onEdit={(plan) => setDialog({ kind: "plan", plan })} onMutate={mutate} client={client} /> : <Page tab={tab} data={data} client={client} notice={notice} setNotice={setNotice} refresh={refresh} onEnka={() => setDialog({ kind: "enka" })} onEdit={(plan) => setDialog({ kind: "plan", plan })} />}
+      <div className={`view-transition${pageTransitionsSupported ? "" : " view-transition-fallback"}`} key={tab}>{tab === "Dashboard" ? <Dashboard data={data} notice={notice} onAdd={() => setDialog({ kind: "add" })} onEdit={(plan) => setDialog({ kind: "plan", plan })} onMutate={mutate} client={client} /> : <Page tab={tab} data={data} client={client} notice={notice} setNotice={setNotice} refresh={refresh} onEnka={() => setDialog({ kind: "enka" })} onEdit={(plan) => setDialog({ kind: "plan", plan })} />}</div>
     </section>
   </main>
   {dialog.kind !== "none" && <Dialog title={dialog.kind === "add" ? "Add character" : dialog.kind === "enka" ? "Import Enka showcase" : `Edit ${dialog.plan.name}`} variant={dialog.kind === "plan" ? "wide" : "standard"} onClose={() => setDialog({ kind: "none" })}>
