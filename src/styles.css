@@ -155,8 +155,10 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 .need-row section > span { color: #737b85; font-size: 11px; }
 .materials { display: flex; gap: 9px; padding-top: 12px; overflow-x: auto; }
 .material { flex: 0 0 66px; display: grid; justify-items: center; gap: 3px; text-align: center; }
-.material img { width: 54px; height: 54px; object-fit: contain; border: 2px solid #58728c; border-radius: 7px; background: #234769; }
-.material span { width: 66px; overflow: hidden; color: #394453; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.material .material-art { width: 54px; height: 54px; object-fit: contain; border: 2px solid #58728c; border-radius: 7px; background: #234769; }
+.material-art-placeholder { display: grid; place-items: center; color: #d6e4ef; }
+.material-art-placeholder svg { width: 55%; height: 55%; }
+.material-name { width: 66px; overflow: hidden; color: #394453; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
 .material strong { font-size: 10px; }
 .material small { color: #747d85; font-size: 8px; }
 .estimate > strong { display: block; margin: 17px 0 7px; color: #634620; font: 44px Georgia, serif; }
@@ -216,7 +218,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 .summary-strip span:last-child { margin-left: auto; color: #68727d; font-size: 11px; }
 .inventory-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
 .inventory-grid article { display: grid; grid-template-columns: 60px minmax(120px, 1fr) minmax(115px, 1.1fr) 95px; align-items: center; gap: 12px; padding: 13px; }
-.inventory-grid img { width: 56px; height: 56px; object-fit: contain; border-radius: 7px; background: #244969; }
+.inventory-grid .material-art { width: 56px; height: 56px; object-fit: contain; border-radius: 7px; background: #244969; }
 .inventory-grid h2 { margin: 0; font: 17px Georgia, serif; }
 .inventory-grid small { color: #7c838a; font-size: 10px; }
 .inventory-grid label { display: grid; gap: 4px; font-size: 10px; }

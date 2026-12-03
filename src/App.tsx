@@ -12,7 +12,7 @@ import { isGenericTravelerId, parseTravelerProfileId } from "./shared/traveler";
 import { CollectionRegion } from "./CollectionControls";
 import { useCollection, type CollectionFilterOption, type CollectionSortOption } from "./useCollection";
 
-import { catalogCharacters, catalogFilters, catalogSort, compareText, formatNumber, materialName, planWeaponChoices, releaseLabel, sourceLabel, sum, type CatalogCharacter } from "./presentation";
+import { catalogCharacters, catalogFilters, catalogSort, compareText, formatNumber, materialKindLabel, materialName, planWeaponChoices, releaseLabel, sourceLabel, sum, type CatalogCharacter } from "./presentation";
 import { CharactersPage, Dashboard, Planner, CompletionReview, type PlanView, type PlanControls } from "./PlanViews";
 import { MasterSyncPanel } from "./MasterSyncPanel";
 import { gameDayKey } from "./domain/scheduler";
@@ -255,9 +255,9 @@ function InventoryPage({ data, client, setNotice, refresh, notice }: { data: Boo
     { value: "owned-desc", label: "Owned · Highest", compare: (left, right) => sum(right.owned) - sum(left.owned) },
     { value: "owned-asc", label: "Owned · Lowest", compare: (left, right) => sum(left.owned) - sum(right.owned) },
   ];
-  const kinds = [...new Set(data.inventoryItems.map((item) => item.kind))].sort(compareText);
-  const filterOptions: ReadonlyArray<CollectionFilterOption<ApiInventoryItem>> = kinds.map((kind) => ({ value: `kind:${kind}`, label: kind.replaceAll("-", " "), group: "Material type", matches: (item) => item.kind === kind }));
-  const collection = useCollection(data.inventoryItems, { searchText: (item) => `${materialName(item)} ${item.kind}`, sortOptions, filterOptions, defaultSort: "name-asc" });
+  const kinds = [...new Set(data.inventoryItems.map((item) => materialKindLabel(item.kind)))].sort(compareText);
+  const filterOptions: ReadonlyArray<CollectionFilterOption<ApiInventoryItem>> = kinds.map((label) => ({ value: `kind:${label}`, label, group: "Material type", matches: (item) => materialKindLabel(item.kind) === label }));
+  const collection = useCollection(data.inventoryItems, { searchText: (item) => `${materialName(item)} ${materialKindLabel(item.kind)} ${item.kind}`, sortOptions, filterOptions, defaultSort: "name-asc" });
   const save = async (item: ApiInventoryItem, amounts: readonly number[]): Promise<void> => {
     try {
       await client.send("PUT", `/api/inventory/${item.materialId}`, { amounts });
@@ -265,7 +265,19 @@ function InventoryPage({ data, client, setNotice, refresh, notice }: { data: Boo
       setNotice(`${item.name} inventory saved.`);
     } catch { setNotice("Inventory could not be saved."); }
   };
-  return <div className="data-page"><PageHeader eyebrow="Shared inventory" title="Materials needed by active plans" /><p className="page-note">Need is derived from targets. Owned balances are shared and consumed by queue order with 3:1 upward crafting. EXP balances are entered as points.</p><CollectionRegion label="Inventory" model={collection} surface="inventory"><div className="inventory-grid">{collection.items.map((item) => <article key={item.materialId}><MaterialAssetImage src={item.imageUrl} /><div><h2>{materialName(item)}</h2><small>{item.kind === "experience" || item.kind === "weapon-xp" ? "raw progression units" : item.kind}</small></div><InventoryAmounts key={`${item.materialId}:${item.owned.join(",")}`} item={item} onSave={(amounts) => save(item, amounts)} /><div className="need"><span>Still needed</span><strong>{formatNumber(sum(item.needed))}{(item.kind === "experience" || item.kind === "weapon-xp") && " XP"}</strong></div></article>)}</div></CollectionRegion><p className="notice" aria-live="polite">{notice}</p></div>;
+  return <div className="data-page">
+    <PageHeader eyebrow="Shared inventory" title="Materials needed by active plans" />
+    <p className="page-note">Need is derived from targets. Owned balances are shared and consumed by queue order with 3:1 upward crafting. EXP balances are entered as points.</p>
+    <CollectionRegion label="Inventory" model={collection} surface="inventory">
+      <div className="inventory-grid">{collection.items.map((item) => <article key={item.materialId}>
+        <MaterialAssetImage src={item.imageUrl} materialId={item.materialId} />
+        <div><h2>{materialName(item)}</h2><small>{materialKindLabel(item.kind)}</small></div>
+        <InventoryAmounts key={`${item.materialId}:${item.owned.join(",")}`} item={item} onSave={(amounts) => save(item, amounts)} />
+        <div className="need"><span>Still needed</span><strong>{formatNumber(sum(item.needed))}{(item.kind === "experience" || item.kind === "weapon-xp") && " XP"}</strong></div>
+      </article>)}</div>
+    </CollectionRegion>
+    <p className="notice" aria-live="polite">{notice}</p>
+  </div>;
 }
 function InventoryAmounts({ item, onSave }: { item: ApiInventoryItem; onSave: (amounts: readonly number[]) => Promise<void> }) {
   const tierCount = Math.max(1, item.owned.length, item.needed.length);

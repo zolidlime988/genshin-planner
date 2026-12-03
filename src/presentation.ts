@@ -14,6 +14,13 @@ export const sourceLabel = (plan: ApiQueueItem): string => {
   return plan.releaseState === "released" && plan.source.placeholder ? `${label} · Placeholder data` : label;
 };
 export const materialName = (item: ApiInventoryItem): string => item.kind === "experience" ? "Character EXP points" : item.kind === "weapon-xp" ? "Weapon EXP points" : item.name;
+const materialKindLabels = new Map([
+  ["boss-drop", "Boss Material"], ["weekly-drop", "Weekly Boss Material"], ["local-specialty", "Local Specialty"],
+  ["gem", "Ascension Gem"], ["enemy-drop", "Enemy Drop"], ["talent-book", "Talent Book"], ["crown", "Talent Material"],
+  ["weapon-domain", "Weapon Ascension"], ["weapon-ascension", "Weapon Ascension"],
+  ["experience", "Character EXP"], ["weapon-xp", "Weapon EXP"], ["currency", "Currency"],
+]);
+export const materialKindLabel = (kind: string): string => materialKindLabels.get(kind) ?? (kind.replaceAll("-", " ") || "Material");
 export const humanizeBlocker = (blocker: string, inventory: ReadonlyArray<ApiInventoryItem>): string => {
   if (/^missing-canonical-requirements: character \S+$/.test(blocker)) return "Planner has no validated material costs for this character yet.";
   if (/^missing-canonical-requirements: weapon \S+$/.test(blocker)) return "Planner has no validated material costs for the selected weapon yet.";

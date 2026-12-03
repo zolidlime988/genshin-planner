@@ -65,10 +65,9 @@
 .mg-item-art.grade-3 { background: linear-gradient(140deg,#405577,#658ac1); }
 .mg-item-art.grade-4 { background: linear-gradient(140deg,#634878,#9271ba); }
 .mg-item-art.grade-5 { background: linear-gradient(140deg,#87592d,#bd8d47); }
-.mg-item-art > img { width: 93%; height: 93%; object-fit: contain; padding: 2px 2px 8px; }
+.mg-item-art > .material-art { width: 93%; height: 93%; object-fit: contain; padding: 2px 2px 8px; }
 .mg-item-art .mg-stars { position: absolute; bottom: 3px; left: 0; right: 0; justify-content: center; filter: drop-shadow(0 1px 1px #20140b); }
 .mg-item-art .mg-stars svg { width: 8px; height: 8px; }
-.mg-art-unavailable { width: 45%; height: 45%; opacity: .8; }
 .mg-amount { display: block; margin: 6px 0 2px; color: #fbfbfd; font: 700 clamp(17px,1.7vw,25px)/1.15 Manrope, sans-serif; font-variant-numeric: tabular-nums; }
 .mg-amount.large { font-size: clamp(15px,1.35vw,21px); }
 .mg-item-name { display: block; color: #d4ddeb; overflow-wrap: anywhere; font-size: 11px; line-height: 1.35; }

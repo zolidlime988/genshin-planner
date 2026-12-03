@@ -106,9 +106,10 @@ describe("Resin Runway UI", () => {
     expect(within(estimateCard!).getByText("Set a daily Resin budget to estimate days")).toBeInTheDocument();
   });
 
-  it("uses the material CDN fallback in the missing material card when Enka has no icon", () => {
+  it("uses the alternate material images and keeps the category visible when artwork is unavailable", () => {
     const missingEnkaUrl = "https://enka.network/ui/UI_ItemIcon_113075.png";
-    const workingFallbackUrl = "https://static.nanoka.cc/assets/gi/UI_ItemIcon_113075.webp";
+    const nanoka = "https://static.nanoka.cc/assets/gi/UI_ItemIcon_113075.webp";
+    const lunaris = "https://api.lunaris.moe/data/assets/items/UI_ItemIcon_113075.webp";
     const weeklyDrop = {
       materialId: "113075",
       name: "Ascended Sample: Queen",
@@ -118,22 +119,28 @@ describe("Resin Runway UI", () => {
       needed: [12],
       source,
     };
+    const xp = { ...weeklyDrop, materialId: "character-xp", name: "Character EXP points", kind: "experience", imageUrl: null, needed: [1000] };
     const cryoTraveler = {
       ...shenhe,
       id: "cryo-traveler",
       characterId: "10000005_CRYO",
       name: "Traveler · Cryo",
-      estimate: { ...shenhe.estimate, allocationMissing: { "113075": [12] } },
+      estimate: { ...shenhe.estimate, allocationMissing: { "113075": [12], "character-xp": [1000] } },
     };
-    render(<App initialData={{ ...dashboard, queue: [cryoTraveler], inventoryItems: [weeklyDrop] }} client={client} />);
+    render(<App initialData={{ ...dashboard, queue: [cryoTraveler], inventoryItems: [weeklyDrop, xp] }} client={client} />);
     fireEvent.click(screen.getByRole("button", { name: "Planner" }));
     fireEvent.click(screen.getByRole("button", { name: "Details for Traveler · Cryo" }));
 
-    const images = Array.from(document.querySelectorAll<HTMLImageElement>(`img[src="${missingEnkaUrl}"]`));
-    expect(images).toHaveLength(1);
-    images.forEach((image) => fireEvent.error(image));
-
-    expect(document.querySelectorAll(`img[src="${workingFallbackUrl}"]`)).toHaveLength(1);
+    const card = screen.getByText("Ascended Sample: Queen").closest<HTMLElement>(".material")!;
+    const img = () => card.querySelector("img")!;
+    for (const url of [missingEnkaUrl, nanoka, lunaris]) {
+      expect(img()).toHaveAttribute("src", url);
+      fireEvent.error(img());
+    }
+    expect(within(card).getByRole("img", { name: "Artwork unavailable" })).toBeInTheDocument();
+    expect(within(card).getByText("Weekly Boss Material")).toBeInTheDocument();
+    expect(screen.getByText("Character EXP points").closest(".material")?.querySelector("img"))
+      .toHaveAttribute("src", "https://enka.network/ui/UI_ItemIcon_104003.png");
   });
 
   it("moves every queue item and persists manual order", async () => {

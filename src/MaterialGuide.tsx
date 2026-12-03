@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowSquareOut, ArrowUpRight, ArrowsClockwise, BookOpenText,
   Snowflake, Star, StarFour, Sword, Wind, type Icon } from "@phosphor-icons/react";
 
 import type { Api } from "./App";
+import { MaterialAssetImage } from "./PresentationParts";
 import { formatNumber, type CatalogCharacter } from "./presentation";
 import type { CharacterMaterialGuide, GuideItem } from "./shared/material-guide";
 import "./material-guide.css";
@@ -23,13 +24,9 @@ function Stars({ count }: { count: number }) {
 }
 
 function MaterialTile({ item }: { item: GuideItem }) {
-  const [failed, setFailed] = useState<string[]>([]);
-  const icon = item.imageUrl?.match(/\/(UI_ItemIcon_[\w]+)\.(png|webp)(?:[?#].*)?$/)?.[1];
-  const src = [item.imageUrl, icon ? `https://static.nanoka.cc/assets/gi/${icon}.webp` : null].find((url) => url && !failed.includes(url));
   return <li className="mg-item">
     <div className={`mg-item-art grade-${item.rarity ?? "unknown"}`}>
-      {src ? <img src={src} alt="" loading="lazy" decoding="async" onError={() => setFailed((previous) => [...previous, src])} />
-        : <Package className="mg-art-unavailable" aria-label="Artwork unavailable" weight="light" />}
+      <MaterialAssetImage src={item.imageUrl} materialId={item.id} />
       {item.rarity !== null && item.rarity > 0 && <Stars count={item.rarity} />}
     </div>
     <strong className={`mg-amount${item.quantity >= 1_000_000 ? " large" : ""}`}>{formatNumber(item.quantity)}</strong>

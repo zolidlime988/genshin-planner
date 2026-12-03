@@ -12,7 +12,7 @@ import { CollectionRegion } from "./CollectionControls";
 import { MaterialGuide } from "./MaterialGuide";
 import { useCollection, type CollectionSortOption } from "./useCollection";
 import {
-  catalogCharacters, catalogFilters, catalogSort, formatNumber, humanizeBlocker, materialName,
+  catalogCharacters, catalogFilters, catalogSort, formatNumber, humanizeBlocker, materialKindLabel, materialName,
   planFilterOptions, planSearchText, planSortOptions, releaseLabel, releaseSortOptions, sourceLabel, sum, type CatalogCharacter,
 } from "./presentation";
 
@@ -20,7 +20,14 @@ function ProgressMetric({ label, current, target, visual = "bar", icon: MetricIc
   const percent = Math.min(100, Math.round((current / Math.max(1, target)) * 100));
   return <div className={`progress-metric ${visual}`}><span>{label}</span>{visual === "ascension" && <div className="ascension-marks" aria-hidden="true">{Array.from({ length: 6 }, (_, index) => <Diamond key={index} weight={index < current ? "fill" : "regular"} />)}</div>}{visual === "talent" && MetricIcon && <MetricIcon className="talent-icon" size={28} weight="duotone" aria-hidden="true" />}<strong>{current} <small>/ {target}</small></strong>{visual === "bar" && <i><b style={{ width: `${percent}%` }} /></i>}</div>;
 }
-function MaterialChip({ item, missing }: { item: ApiInventoryItem; missing: readonly number[] }) { return <div className="material"><MaterialAssetImage src={item.imageUrl} /><span>{materialName(item)}</span><strong>{formatNumber(sum(missing))} needed</strong>{(item.kind === "experience" || item.kind === "weapon-xp") && <small>XP points</small>}</div>; }
+function MaterialChip({ item, missing }: { item: ApiInventoryItem; missing: readonly number[] }) {
+  return <div className="material">
+    <MaterialAssetImage src={item.imageUrl} materialId={item.materialId} />
+    <span className="material-name">{materialName(item)}</span>
+    <small className="material-kind">{materialKindLabel(item.kind)}</small>
+    <strong>{formatNumber(sum(missing))} needed</strong>
+  </div>;
+}
 
 const states: Record<PlanStatus, { label: string; icon: Icon }> = {
   queued: { label: "Queued", icon: Clock },
@@ -98,7 +105,7 @@ function TaskGroups({ data, client, controls }: ScreenProps) {
             const checked = event.target.checked;
             void controls.mutate(() => client.send("PUT", "/api/daily-tasks", { day: today.day, id: task.id, checked, revision: data.revision }), "");
           }} />
-        <MaterialAssetImage src={task.imageUrl} />
+        <MaterialAssetImage src={task.imageUrl} materialId={task.materialId} />
         <div><strong>{task.materialName}</strong><small>{activityName(task)}</small></div>
         <span>{task.runs} {task.runs === 1 ? "run" : "runs"}<small>{task.resin} Resin{task.discounts ? " · discounted" : ""}</small></span>
       </label>)}
