@@ -445,13 +445,29 @@ describe("Resin Runway UI", () => {
     await user.click(screen.getAllByRole("button", { name: "Edit plan" })[0]!);
     const weapon = await screen.findByLabelText("Owned / planned weapon");
     expect(weapon).toHaveValue("13507");
-    await user.clear(screen.getByLabelText("Target level"));
-    await user.type(screen.getByLabelText("Target level"), "85");
+    const select = (name: string, value: string) => user.selectOptions(screen.getByRole("combobox", { name }), value);
+    await select("Priority", "Later");
+    await select("Current level", "79");
+    await select("Current ascension", "5");
+    await select("Target level", "85");
+    await select("Target normal attack", "10");
+    await select("Current weapon level", "75");
+    await select("Current weapon ascension", "5");
+    await select("Target weapon level", "85");
+    await select("Refinement", "3");
     await user.click(screen.getByRole("button", { name: "Save progress and target" }));
-    expect(sent.some((entry) => entry.method === "PATCH" && entry.path === "/api/character-plans/shenhe")).toBe(true);
+    expect(sent).toContainEqual({
+      method: "PATCH", path: "/api/character-plans/shenhe",
+      body: {
+        priority: "Later", roleLabel: shenhe.roleLabel,
+        current: { level: 79, ascension: 5, talents: [8, 8, 8] },
+        target: { level: 85, ascension: 6, talents: [10, 9, 9] },
+        weapon: { instanceId: "weapon-1", weaponId: "13507", currentLevel: 75, currentAscension: 5, targetLevel: 85, targetAscension: 6, refinement: 3 },
+      },
+    });
   });
 
-  it("presents character and weapon progress as row-wise Current to Target comparisons", async () => {
+  it("presents Current and Target as dropdowns initialized to saved progress", async () => {
     const user = userEvent.setup();
     render(<App initialData={dashboard} client={client} />);
     fireEvent.click(screen.getByRole("button", { name: "Planner" }));
@@ -462,14 +478,22 @@ describe("Resin Runway UI", () => {
     const character = within(dialog).getByRole("table", { name: "Character progress comparison" });
     expect(within(character).getByRole("columnheader", { name: "Current" })).toBeInTheDocument();
     expect(within(character).getByRole("columnheader", { name: "Target" })).toBeInTheDocument();
-    expect(within(character).getByLabelText("Current level")).toHaveValue(80);
-    expect(within(character).getByLabelText("Target level")).toHaveValue(90);
-    expect(within(character).getByLabelText("Current burst")).toHaveValue(8);
-    expect(within(character).getByLabelText("Target burst")).toHaveValue(9);
+    expect(within(character).getAllByRole("combobox")).toHaveLength(10);
+    const targetLevel = within(character).getByRole("combobox", { name: "Target level" });
+    expect(targetLevel).toHaveValue("90");
+    expect(within(targetLevel).getAllByRole("option")).toHaveLength(90);
+    expect(within(character).getByRole("combobox", { name: "Current level" })).toHaveValue("80");
+    expect(within(character).getByRole("combobox", { name: "Current burst" })).toHaveValue("8");
+    expect(within(character).getByRole("combobox", { name: "Target burst" })).toHaveValue("9");
 
     const weapon = within(dialog).getByRole("region", { name: "Weapon progression" });
-    expect(within(weapon).getByLabelText("Current weapon level")).toHaveValue(80);
-    expect(within(weapon).getByLabelText("Target weapon level")).toHaveValue(90);
+    const weaponProgress = within(weapon).getByRole("table", { name: "Weapon progress comparison" });
+    expect(within(weaponProgress).getAllByRole("combobox")).toHaveLength(4);
+    expect(within(weaponProgress).getByRole("combobox", { name: "Current weapon level" })).toHaveValue("80");
+    expect(within(weaponProgress).getByRole("combobox", { name: "Target weapon level" })).toHaveValue("90");
+    const refinement = within(weapon).getByRole("combobox", { name: "Refinement" });
+    expect(refinement).toHaveValue("1");
+    expect(within(refinement).getAllByRole("option").map((option) => option.textContent)).toEqual(["1", "2", "3", "4", "5"]);
   });
 
   it("selects Cryo as a Traveler element profile without losing the entered plan progress", async () => {

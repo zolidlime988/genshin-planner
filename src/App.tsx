@@ -381,14 +381,23 @@ function AddPlanForm({ client, planStatuses, onDone }: { client: Api; planStatus
 type ComparisonField = Readonly<{ name: string; value: number; min: number; max: number }>;
 type ComparisonRow = Readonly<{ label: string; current: ComparisonField; target: ComparisonField }>;
 
+function ProgressSelect({ name, value, min, max, label }: ComparisonField & { label?: string }) {
+  return <select name={name} defaultValue={value} aria-label={label}>
+    {Array.from({ length: max - min + 1 }, (_, index) => {
+      const option = min + index;
+      return <option key={option} value={option}>{option}</option>;
+    })}
+  </select>;
+}
+
 function ProgressComparisonTable({ label, rows }: { label: string; rows: ReadonlyArray<ComparisonRow> }) {
   return <table className="comparison-table" aria-label={label}>
     <thead><tr><th scope="col">Progress</th><th scope="col">Current</th><th className="comparison-direction" aria-label="Changes to" /><th scope="col">Target</th></tr></thead>
     <tbody>{rows.map((row) => <tr key={row.label}>
       <th scope="row">{row.label}</th>
-      <td><label><span className="comparison-mobile-label">Current</span><input aria-label={`Current ${row.label.toLowerCase()}`} name={row.current.name} type="number" min={row.current.min} max={row.current.max} defaultValue={row.current.value} /></label></td>
+      <td><label><span className="comparison-mobile-label">Current</span><ProgressSelect {...row.current} label={`Current ${row.label.toLowerCase()}`} /></label></td>
       <td className="comparison-direction" aria-hidden="true"><ArrowRight /></td>
-      <td><label><span className="comparison-mobile-label">Target</span><input aria-label={`Target ${row.label.toLowerCase()}`} name={row.target.name} type="number" min={row.target.min} max={row.target.max} defaultValue={row.target.value} /></label></td>
+      <td><label><span className="comparison-mobile-label">Target</span><ProgressSelect {...row.target} label={`Target ${row.label.toLowerCase()}`} /></label></td>
     </tr>)}</tbody>
   </table>;
 }
@@ -433,7 +442,7 @@ function PlanForm({ plan, client, onDone }: { plan: ApiQueueItem; client: Api; o
       <div className="plan-editor-settings">{travelerAvatarId !== null && <label>Traveler element<select aria-label="Traveler element" value={characterId} onChange={(event) => setCharacterId(event.currentTarget.value)}>{isGenericTravelerId(characterId) && <option value={characterId}>Choose an element</option>}{travelerOptions.map((character) => <option key={character.id} value={character.id}>{parseTravelerProfileId(character.id)?.label ?? character.name}</option>)}</select></label>}<label>Priority<select name="priority" defaultValue={plan.priority}>{["Must", "Next", "Later"].map((value) => <option key={value}>{value}</option>)}</select></label><label>Role label<input name="roleLabel" defaultValue={plan.roleLabel === "Wishlist" ? "" : plan.roleLabel ?? ""} /></label></div>
     </section>
     <section className="plan-editor-section"><div className="plan-editor-section-heading"><div><span>Character progression</span><h3>Current <ArrowRight aria-hidden="true" /> Target</h3></div><p>Base talent levels exclude constellation bonuses.</p></div><ProgressComparisonTable label="Character progress comparison" rows={characterRows} /></section>
-    <section className="plan-editor-section weapon-editor" aria-label="Weapon progression"><div className="plan-editor-section-heading"><div><span>Equipped weapon</span><h3>Weapon progression</h3></div></div><div className="weapon-editor-settings"><label>Owned / planned weapon<select name="weaponId" value={weaponId} onChange={(event) => setWeaponId(event.currentTarget.value)}><option value="">No weapon</option>{weapons.map((weapon) => <option key={weapon.id} value={weapon.id}>{weapon.name} · {weapon.rarity}-star</option>)}</select></label><label>Refinement<input name="refinement" type="number" min="1" max="5" defaultValue={plan.weapon?.refinement ?? 1} /></label></div><ProgressComparisonTable label="Weapon progress comparison" rows={weaponRows} /></section>
+    <section className="plan-editor-section weapon-editor" aria-label="Weapon progression"><div className="plan-editor-section-heading"><div><span>Equipped weapon</span><h3>Weapon progression</h3></div></div><div className="weapon-editor-settings"><label>Owned / planned weapon<select name="weaponId" value={weaponId} onChange={(event) => setWeaponId(event.currentTarget.value)}><option value="">No weapon</option>{weapons.map((weapon) => <option key={weapon.id} value={weapon.id}>{weapon.name} · {weapon.rarity}-star</option>)}</select></label><label>Refinement<ProgressSelect name="refinement" min={1} max={5} value={plan.weapon?.refinement ?? 1} /></label></div><ProgressComparisonTable label="Weapon progress comparison" rows={weaponRows} /></section>
     <p className="form-message" aria-live="polite">{message}</p>
     <div className="dialog-actions plan-editor-actions"><span>Saving recalculates shared inventory, Resin, and queue dates.</span><button className="gold">Save progress and target</button></div>
   </form>;
