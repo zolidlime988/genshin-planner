@@ -7,12 +7,12 @@ import type { ApiQueueItem } from "./shared/api";
 
 const source = { provider: "lunaris", channel: "stable" as const, version: "7.0.0", sourceUrl: "https://api.lunaris.moe", fetchedAt: "2026-08-13T00:00:00Z", etag: "fixture", lastModified: null, verification: "verified", placeholder: false };
 const shenhe: ApiQueueItem = {
-  id: "shenhe", characterId: "10000063", name: "Shenhe", imageUrl: "https://api.lunaris.moe/data/assets/avataricon/UI_AvatarIcon_Shenhe.webp", releaseState: "released", version: "7.0.0", source, changeMarker: null, priority: "Must", orderIndex: 0, roleLabel: "Cryo support",
+  id: "shenhe", characterId: "10000063", name: "Shenhe", imageUrl: "https://api.lunaris.moe/data/assets/avataricon/UI_AvatarIcon_Shenhe.webp", releaseState: "released", version: "7.0.0", releaseVersion: "2.4", source, changeMarker: null, priority: "Must", orderIndex: 0, roleLabel: "Cryo support",
   current: { level: 80, ascension: 6, talents: [8, 8, 8] }, target: { level: 90, ascension: 6, talents: [9, 9, 9] },
   weapon: { instanceId: "weapon-1", weaponId: "13507", name: "Calamity Queller", imageUrl: "https://api.lunaris.moe/data/assets/weaponicon/UI_EquipIcon_Pole_Santika.webp", rarity: 5, refinement: 1, currentLevel: 80, currentAscension: 6, targetLevel: 90, targetAscension: 6 },
   estimate: { expectedResin: 2180, bestResin: 1640, conservativeResin: 4750, blockers: [], canStartDate: "2026-08-13", completionDate: "2026-10-12", allocationMissing: { mora: [1_900_000] } },
 };
-const zhongli: ApiQueueItem = { ...shenhe, id: "zhongli", characterId: "10000030", name: "Zhongli", imageUrl: "https://api.lunaris.moe/data/assets/avataricon/UI_AvatarIcon_Zhongli.webp", priority: "Next", orderIndex: 1, roleLabel: "Shield", current: { level: 20, ascension: 1, talents: [1, 1, 1] }, target: { level: 90, ascension: 6, talents: [8, 8, 8] }, weapon: null, estimate: { expectedResin: 3020, bestResin: 2500, conservativeResin: 3800, blockers: ["Obtain Cor Lapis outside resin farming"], canStartDate: "2026-10-12", completionDate: "2026-12-14", allocationMissing: { mora: [2_000_000] } } };
+const zhongli: ApiQueueItem = { ...shenhe, id: "zhongli", characterId: "10000030", name: "Zhongli", imageUrl: "https://api.lunaris.moe/data/assets/avataricon/UI_AvatarIcon_Zhongli.webp", releaseVersion: "1.1", priority: "Next", orderIndex: 1, roleLabel: "Shield", current: { level: 20, ascension: 1, talents: [1, 1, 1] }, target: { level: 90, ascension: 6, talents: [8, 8, 8] }, weapon: null, estimate: { expectedResin: 3020, bestResin: 2500, conservativeResin: 3800, blockers: ["Obtain Cor Lapis outside resin farming"], canStartDate: "2026-10-12", completionDate: "2026-12-14", allocationMissing: { mora: [2_000_000] } } };
 const dashboard: DashboardViewModel = {
   user: { id: "demo", email: "demo@resin.runway" },
   settings: { worldLevel: 8, adventureRank: 60, serverRegion: "Asia", serverTimeZone: "Asia/Bangkok", displayTimeZone: "Asia/Bangkok", resinPerDay: 180, resinCap: 200, weeklyDiscountedClaims: 3, remainingDiscountedClaims: 3, enkaUid: null },
@@ -241,8 +241,8 @@ describe("Resin Runway UI", () => {
 
   it("sorts the dashboard view without changing global ranks or exposing queue moves", async () => {
     const user = userEvent.setup();
-    const albedo = { ...shenhe, id: "albedo", characterId: "10000038", name: "Albedo", orderIndex: 1 };
-    render(<App initialData={{ ...dashboard, queue: [shenhe, albedo] }} client={client} />);
+    const albedo = { ...shenhe, id: "albedo", characterId: "10000038", name: "Albedo", orderIndex: 0 };
+    render(<App initialData={{ ...dashboard, queue: [{ ...shenhe, orderIndex: 1 }, albedo] }} client={client} />);
 
     await user.selectOptions(screen.getByLabelText("Order build queue by"), "name-asc");
     const results = screen.getByRole("region", { name: "Build queue results" });
@@ -252,18 +252,38 @@ describe("Resin Runway UI", () => {
     expect(screen.queryByRole("button", { name: "Move Albedo up" })).not.toBeInTheDocument();
 
     await user.selectOptions(screen.getByLabelText("Order build queue by"), "queue");
+    expect(within(results).getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual(["Shenhe", "Albedo"]);
     expect(screen.getByRole("button", { name: "Move Albedo up" })).toBeInTheDocument();
   });
 
   it("sorts release versions numerically instead of lexicographically", async () => {
     const user = userEvent.setup();
-    const older = { ...shenhe, id: "older", characterId: "older", name: "Version Seven Nine", version: "7.9.0", orderIndex: 0 };
-    const newer = { ...shenhe, id: "newer", characterId: "newer", name: "Version Seven Ten", version: "7.10.0", orderIndex: 1 };
+    const older = { ...shenhe, id: "older", characterId: "older", name: "Version Seven Nine", releaseVersion: "7.9", orderIndex: 0 };
+    const newer = { ...shenhe, id: "newer", characterId: "newer", name: "Version Seven Ten", releaseVersion: "7.10", orderIndex: 1 };
     render(<App initialData={{ ...dashboard, queue: [older, newer] }} client={client} />);
 
     await user.selectOptions(screen.getByLabelText("Order build queue by"), "version-desc");
     const headings = within(screen.getByRole("region", { name: "Build queue results" })).getAllByRole("heading", { level: 2 });
     expect(headings.map((heading) => heading.textContent)).toEqual(["Version Seven Ten", "Version Seven Nine"]);
+  });
+
+  it("sorts the roster by debut patch even when the source snapshot versions match", async () => {
+    const user = userEvent.setup();
+    const unknown = { ...shenhe, id: "unknown", name: "Unknown release", releaseVersion: null };
+    render(<App initialData={{ ...dashboard, queue: [unknown, shenhe, zhongli] }} client={client} />);
+
+    await user.click(screen.getByRole("button", { name: "Characters" }));
+    const order = screen.getByLabelText("Order character plans by");
+    const results = screen.getByRole("region", { name: "Character plans results" });
+    const names = () => within(results).getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent);
+
+    await user.selectOptions(order, "version-asc");
+    expect(names()).toEqual(["Zhongli", "Shenhe", "Unknown release"]);
+    expect(within(results).getByText("Released · v1.1")).toBeInTheDocument();
+    expect(within(results).getByText("Released · v2.4")).toBeInTheDocument();
+
+    await user.selectOptions(order, "version-desc");
+    expect(names()).toEqual(["Shenhe", "Zhongli", "Unknown release"]);
   });
 
   it("keeps large page navigation compact and supports the shared page sizes", async () => {

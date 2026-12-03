@@ -41,7 +41,15 @@ const sum = (amounts: readonly number[]): number => amounts.reduce((total, amoun
 const formatNumber = (value: number): string => value.toLocaleString("en-US");
 const formatDate = (value: string, timeZone: string, fallback = "Blocked"): string => value ? new Intl.DateTimeFormat("en", { timeZone, month: "short", day: "numeric", year: "numeric" }).format(new Date(`${value}T12:00:00Z`)) : fallback;
 const formValue = (form: FormData, name: string): string => { const value = form.get(name); return typeof value === "string" ? value : ""; };
-const sourceLabel = (plan: ApiQueueItem): string => plan.releaseState === "prerelease" ? `Prerelease · v${plan.version}` : plan.source.placeholder ? "Placeholder data" : `Released · v${plan.version}`;
+function releaseLabel(character: Pick<ApiQueueItem, "releaseState" | "version" | "releaseVersion">): string {
+  if (character.releaseState === "prerelease") return `Prerelease · v${character.version}`;
+  const label = character.releaseState === "archived" ? "Archived" : "Released";
+  return character.releaseVersion ? `${label} · v${character.releaseVersion}` : label;
+}
+const sourceLabel = (plan: ApiQueueItem): string => {
+  const label = releaseLabel(plan);
+  return plan.releaseState === "released" && plan.source.placeholder ? `${label} · Placeholder data` : label;
+};
 const materialName = (item: ApiInventoryItem): string => item.kind === "experience" ? "Character EXP points" : item.kind === "weapon-xp" ? "Weapon EXP points" : item.name;
 const materialAssetFallback = (src: string | null): string | null => {
   const icon = src?.match(/\/(UI_ItemIcon_[A-Za-z0-9_]+)\.(?:png|webp)(?:\?.*)?$/)?.[1];
@@ -89,14 +97,27 @@ const compareVersion = (left: string, right: string): number => {
   }
   return 0;
 };
+type ReleaseVersion = Pick<ApiQueueItem, "releaseVersion">;
+const compareReleaseVersion = (left: ReleaseVersion, right: ReleaseVersion, direction: 1 | -1): number => {
+  const leftVersion = left.releaseVersion ?? "";
+  const rightVersion = right.releaseVersion ?? "";
+  if (leftVersion === rightVersion) return 0;
+  if (!leftVersion) return 1;
+  if (!rightVersion) return -1;
+  return direction * compareVersion(leftVersion, rightVersion);
+};
+const releaseSortOptions: ReadonlyArray<CollectionSortOption<ReleaseVersion>> = [
+  { value: "version-desc", label: "Release version · Newest", compare: (left, right) => compareReleaseVersion(left, right, -1) },
+  { value: "version-asc", label: "Release version · Oldest", compare: (left, right) => compareReleaseVersion(left, right, 1) },
+];
 const planProgress = (plan: ApiQueueItem): number => (plan.current.level + sum(plan.current.talents)) / Math.max(1, plan.target.level + sum(plan.target.talents));
-const planSearchText = (plan: ApiQueueItem): string => [plan.name, plan.roleLabel, plan.priority, plan.weapon?.name, plan.releaseState, plan.version, ...plan.estimate.blockers].filter(Boolean).join(" ");
+const planSearchText = (plan: ApiQueueItem): string => [plan.name, plan.roleLabel, plan.priority, plan.weapon?.name, releaseLabel(plan), ...plan.estimate.blockers].filter(Boolean).join(" ");
 const planSortOptions: ReadonlyArray<CollectionSortOption<ApiQueueItem>> = [
-  { value: "queue", label: "Queue order", compare: (left, right) => left.orderIndex - right.orderIndex },
+  // The bootstrap response already follows the scheduler's queue order.
+  { value: "queue", label: "Queue order", compare: () => 0 },
   { value: "name-asc", label: "Name · A to Z", compare: (left, right) => compareText(left.name, right.name) },
   { value: "name-desc", label: "Name · Z to A", compare: (left, right) => compareText(right.name, left.name) },
-  { value: "version-desc", label: "Release version · Newest", compare: (left, right) => compareVersion(right.version, left.version) },
-  { value: "version-asc", label: "Release version · Oldest", compare: (left, right) => compareVersion(left.version, right.version) },
+  ...releaseSortOptions,
   { value: "resin-asc", label: "Remaining Resin · Lowest", compare: (left, right) => left.estimate.expectedResin - right.estimate.expectedResin },
   { value: "resin-desc", label: "Remaining Resin · Highest", compare: (left, right) => right.estimate.expectedResin - left.estimate.expectedResin },
   { value: "level-desc", label: "Current level · Highest", compare: (left, right) => right.current.level - left.current.level },
@@ -392,14 +413,13 @@ function AddPlanForm({ client, existingCharacterIds, onDone }: { client: Api; ex
   const sortOptions: ReadonlyArray<CollectionSortOption<CatalogCharacter>> = [
     { value: "name-asc", label: "Name · A to Z", compare: (left, right) => compareText(left.name, right.name) },
     { value: "name-desc", label: "Name · Z to A", compare: (left, right) => compareText(right.name, left.name) },
-    { value: "version-desc", label: "Release version · Newest", compare: (left, right) => compareVersion(right.version, left.version) },
-    { value: "version-asc", label: "Release version · Oldest", compare: (left, right) => compareVersion(left.version, right.version) },
+    ...releaseSortOptions,
   ];
   const filterOptions: ReadonlyArray<CollectionFilterOption<CatalogCharacter>> = [
     { value: "release:released", label: "Released", group: "Release state", matches: (row) => row.releaseState === "released" },
     { value: "release:prerelease", label: "Prerelease", group: "Release state", matches: (row) => row.releaseState === "prerelease" },
   ];
-  const collection = useCollection(missing, { searchText: (row) => `${row.name} ${row.releaseState} ${row.version}`, sortOptions, filterOptions, defaultSort: "name-asc" });
+  const collection = useCollection(missing, { searchText: (row) => `${row.name} ${releaseLabel(row)}`, sortOptions, filterOptions, defaultSort: "name-asc" });
   const submit = async (event: FormEvent): Promise<void> => {
     event.preventDefault();
     if (!selected || busy) return;
@@ -418,7 +438,7 @@ function AddPlanForm({ client, existingCharacterIds, onDone }: { client: Api; ex
   };
   return <form onSubmit={(event) => { void submit(event); }}>
     <p className="catalog-summary" aria-live="polite">{missing.length} of {visibleRows.length} catalog characters are not in your plans.</p>
-    <CollectionRegion label="Character catalog" model={collection} surface="catalog"><div className="catalog-list" role="listbox" aria-label="Character catalog">{collection.items.map((row) => <button type="button" role="option" aria-selected={selected === row.id} key={row.id} onClick={() => setSelected(row.id)}><img src={row.assetUrl ?? ""} alt="" /><span><strong>{row.name}</strong><small>{row.releaseState === "prerelease" ? `Prerelease · ${row.version} · data may change` : `Released · ${row.version}`}</small></span>{selected === row.id && <Check />}</button>)}</div></CollectionRegion>
+    <CollectionRegion label="Character catalog" model={collection} surface="catalog"><div className="catalog-list" role="listbox" aria-label="Character catalog">{collection.items.map((row) => <button type="button" role="option" aria-selected={selected === row.id} key={row.id} onClick={() => setSelected(row.id)}><img src={row.assetUrl ?? ""} alt="" /><span><strong>{row.name}</strong><small>{releaseLabel(row)}{row.releaseState === "prerelease" && " · data may change"}</small></span>{selected === row.id && <Check />}</button>)}</div></CollectionRegion>
     {missing.length === 0 && rows.length > 0 && <p>Every catalog character already has a plan.</p>}
     <p className="form-message">{message}</p>
     <div className="dialog-actions"><button className="primary" disabled={!selected || busy}>Add plan</button><button type="button" className="gold" disabled={missing.length === 0 || busy} onClick={() => { void addAll(); }}>Add all missing ({missing.length})</button></div>
