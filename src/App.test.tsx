@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { App, type Api, type DashboardViewModel } from "./App";
-import type { ApiQueueItem } from "./shared/api";
+import type { ApiQueueItem, CatalogResponse } from "./shared/api";
 
 const source = { provider: "lunaris", channel: "stable" as const, version: "7.0.0", sourceUrl: "https://api.lunaris.moe", fetchedAt: "2026-08-13T00:00:00Z", etag: "fixture", lastModified: null, verification: "verified", placeholder: false };
 const shenhe: ApiQueueItem = {
@@ -494,6 +494,33 @@ describe("Resin Runway UI", () => {
     const refinement = within(weapon).getByRole("combobox", { name: "Refinement" });
     expect(refinement).toHaveValue("1");
     expect(within(refinement).getAllByRole("option").map((option) => option.textContent)).toEqual(["1", "2", "3", "4", "5"]);
+  });
+
+  it.each([
+    { name: "Anastasya", characterId: "10000149", signature: "Silverdawn", order: ["15517", "12438", "12517", "", "13507"] },
+    { name: "Danica", characterId: "10000147", signature: "Torrents of Spring", order: ["12517", "12438", "15517", "", "13507"] },
+    { name: "Shenhe", characterId: shenhe.characterId, signature: null, order: ["12438", "15517", "12517", "", "13507"] },
+  ])("places the signature and prereleases first for $name without selecting them", async ({ name, characterId, signature, order }) => {
+    const user = userEvent.setup();
+    const preview = { ...source, channel: "prerelease" as const, version: "7.2.54", placeholder: true };
+    const weapons: CatalogResponse["weapons"] = [
+      { id: "12517", name: "Torrents of Spring", rarity: 5, weaponType: "WEAPON_CLAYMORE", assetUrl: null, source: preview },
+      { id: "13507", name: "Calamity Queller", rarity: 5, weaponType: "WEAPON_POLE", assetUrl: null, source },
+      { id: "12438", name: "Blazing Lionfang", rarity: 4, weaponType: "WEAPON_CLAYMORE", assetUrl: null, source: preview },
+      { id: "15517", name: "Silverdawn", rarity: 5, weaponType: "WEAPON_BOW", assetUrl: null, source: preview },
+    ];
+    const plan = { ...shenhe, name, characterId, weapon: signature ? null : shenhe.weapon };
+    const weaponClient: Api = { ...client, get: async <T,>(path: string) => (path.includes("weapons") ? weapons as T : client.get<T>(path)) };
+    render(<App initialData={{ ...dashboard, queue: [plan] }} client={weaponClient} />);
+    await user.click(screen.getByRole("button", { name: "Planner" }));
+    await user.click(screen.getByRole("button", { name: "Edit plan" }));
+
+    const picker = screen.getByRole("combobox", { name: "Owned / planned weapon" });
+    await within(picker).findByRole("option", { name: /Blazing Lionfang.*Prerelease/ });
+    expect(within(picker).getAllByRole("option").map((option) => option.getAttribute("value"))).toEqual(order);
+    if (signature) expect(within(picker).getByRole("option", { name: `${signature} · 5-star · Signature · Prerelease` })).toBeInTheDocument();
+    else expect(within(picker).queryByRole("option", { name: /Signature/ })).not.toBeInTheDocument();
+    expect(picker).toHaveValue(plan.weapon?.weaponId ?? "");
   });
 
   it("selects Cryo as a Traveler element profile without losing the entered plan progress", async () => {

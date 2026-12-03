@@ -101,3 +101,23 @@ export const catalogFilters: ReadonlyArray<CollectionFilterOption<CatalogCharact
     { value: "release:released", label: "Released", group: "Release state", matches: (row) => row.releaseState === "released" },
     { value: "release:prerelease", label: "Prerelease", group: "Release state", matches: (row) => row.releaseState === "prerelease" },
   ];
+
+export type CatalogWeapon = CatalogResponse["weapons"][number];
+
+// The 7.3 beta pairings use Lunaris IDs, which are stable across display-name changes.
+// https://gamesandchill.com/en/leaks/genshin-impact-7-3-leak-adds-english-beta-entries-for-anastasya-danica-and-three-weapons/
+const signatureWeaponIds = new Map([
+  ["10000149", "15517"], // Anastasya · Silverdawn
+  ["10000147", "12517"], // Danica · Torrents of Spring
+]);
+
+export function planWeaponChoices(weapons: readonly CatalogWeapon[], characterId: string) {
+  const signatureId = signatureWeaponIds.get(characterId);
+  const signature = weapons.find((weapon) => weapon.id === signatureId);
+  const remaining = weapons.filter((weapon) => weapon.id !== signatureId).sort((a, b) => compareText(a.name, b.name));
+  return {
+    signature,
+    prerelease: remaining.filter((weapon) => weapon.source.channel === "prerelease"),
+    other: remaining.filter((weapon) => weapon.source.channel !== "prerelease"),
+  };
+}

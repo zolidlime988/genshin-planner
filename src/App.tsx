@@ -12,7 +12,7 @@ import { isGenericTravelerId, parseTravelerProfileId } from "./shared/traveler";
 import { CollectionRegion } from "./CollectionControls";
 import { useCollection, type CollectionFilterOption, type CollectionSortOption } from "./useCollection";
 
-import { catalogCharacters, catalogFilters, catalogSort, compareText, formatNumber, materialName, releaseLabel, sourceLabel, sum, type CatalogCharacter } from "./presentation";
+import { catalogCharacters, catalogFilters, catalogSort, compareText, formatNumber, materialName, planWeaponChoices, releaseLabel, sourceLabel, sum, type CatalogCharacter } from "./presentation";
 import { CharactersPage, Dashboard, Planner, CompletionReview, type PlanView, type PlanControls } from "./PlanViews";
 import { MasterSyncPanel } from "./MasterSyncPanel";
 import { gameDayKey } from "./domain/scheduler";
@@ -413,6 +413,8 @@ function PlanForm({ plan, client, onDone }: { plan: ApiQueueItem; client: Api; o
   const selectedTraveler = parseTravelerProfileId(plan.characterId);
   const travelerAvatarId = selectedTraveler?.avatarId ?? (isGenericTravelerId(plan.characterId) ? (plan.imageUrl?.includes("PlayerGirl") ? "10000007" : "10000005") : null);
   const travelerOptions = travelerAvatarId === null ? [] : characters.filter((character) => parseTravelerProfileId(character.id)?.avatarId === travelerAvatarId && character.releaseState === "released" && character.source.placeholder !== true);
+  const weaponChoices = planWeaponChoices(weapons, characterId);
+  const savedWeapon = plan.weapon && !weapons.some((weapon) => weapon.id === plan.weapon?.weaponId) ? plan.weapon : null;
   const save = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -442,7 +444,29 @@ function PlanForm({ plan, client, onDone }: { plan: ApiQueueItem; client: Api; o
       <div className="plan-editor-settings">{travelerAvatarId !== null && <label>Traveler element<select aria-label="Traveler element" value={characterId} onChange={(event) => setCharacterId(event.currentTarget.value)}>{isGenericTravelerId(characterId) && <option value={characterId}>Choose an element</option>}{travelerOptions.map((character) => <option key={character.id} value={character.id}>{parseTravelerProfileId(character.id)?.label ?? character.name}</option>)}</select></label>}<label>Priority<select name="priority" defaultValue={plan.priority}>{["Must", "Next", "Later"].map((value) => <option key={value}>{value}</option>)}</select></label><label>Role label<input name="roleLabel" defaultValue={plan.roleLabel === "Wishlist" ? "" : plan.roleLabel ?? ""} /></label></div>
     </section>
     <section className="plan-editor-section"><div className="plan-editor-section-heading"><div><span>Character progression</span><h3>Current <ArrowRight aria-hidden="true" /> Target</h3></div><p>Base talent levels exclude constellation bonuses.</p></div><ProgressComparisonTable label="Character progress comparison" rows={characterRows} /></section>
-    <section className="plan-editor-section weapon-editor" aria-label="Weapon progression"><div className="plan-editor-section-heading"><div><span>Equipped weapon</span><h3>Weapon progression</h3></div></div><div className="weapon-editor-settings"><label>Owned / planned weapon<select name="weaponId" value={weaponId} onChange={(event) => setWeaponId(event.currentTarget.value)}><option value="">No weapon</option>{weapons.map((weapon) => <option key={weapon.id} value={weapon.id}>{weapon.name} · {weapon.rarity}-star</option>)}</select></label><label>Refinement<ProgressSelect name="refinement" min={1} max={5} value={plan.weapon?.refinement ?? 1} /></label></div><ProgressComparisonTable label="Weapon progress comparison" rows={weaponRows} /></section>
+    <section className="plan-editor-section weapon-editor" aria-label="Weapon progression">
+      <div className="plan-editor-section-heading"><div><span>Equipped weapon</span><h3>Weapon progression</h3></div></div>
+      <div className="weapon-editor-settings">
+        <label>Owned / planned weapon
+          <select name="weaponId" value={weaponId} onChange={(event) => setWeaponId(event.currentTarget.value)}>
+            {weaponChoices.signature && <option value={weaponChoices.signature.id}>
+              {weaponChoices.signature.name} · {weaponChoices.signature.rarity}-star · Signature
+              {weaponChoices.signature.source.channel === "prerelease" && " · Prerelease"}
+            </option>}
+            {weaponChoices.prerelease.length > 0 && <optgroup label="Prerelease">
+              {weaponChoices.prerelease.map((weapon) => <option key={weapon.id} value={weapon.id}>{weapon.name} · {weapon.rarity}-star · Prerelease</option>)}
+            </optgroup>}
+            <option value="">No weapon</option>
+            {savedWeapon && <option value={savedWeapon.weaponId}>{savedWeapon.name} · {savedWeapon.rarity}-star</option>}
+            {weaponChoices.other.length > 0 && <optgroup label="Other weapons">
+              {weaponChoices.other.map((weapon) => <option key={weapon.id} value={weapon.id}>{weapon.name} · {weapon.rarity}-star</option>)}
+            </optgroup>}
+          </select>
+        </label>
+        <label>Refinement<ProgressSelect name="refinement" min={1} max={5} value={plan.weapon?.refinement ?? 1} /></label>
+      </div>
+      <ProgressComparisonTable label="Weapon progress comparison" rows={weaponRows} />
+    </section>
     <p className="form-message" aria-live="polite">{message}</p>
     <div className="dialog-actions plan-editor-actions"><span>Saving recalculates shared inventory, Resin, and queue dates.</span><button className="gold">Save progress and target</button></div>
   </form>;
