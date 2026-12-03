@@ -15,8 +15,8 @@ export const sourceLabel = (plan: ApiQueueItem): string => {
 };
 export const materialName = (item: ApiInventoryItem): string => item.kind === "experience" ? "Character EXP points" : item.kind === "weapon-xp" ? "Weapon EXP points" : item.name;
 export const humanizeBlocker = (blocker: string, inventory: ReadonlyArray<ApiInventoryItem>): string => {
-  if (/^missing-canonical-requirements: character \S+$/.test(blocker)) return "The active provider has no verified progression data for this character. Review the goal before closing this plan.";
-  if (/^missing-canonical-requirements: weapon \S+$/.test(blocker)) return "The active provider has no verified progression data for the selected weapon. Review the weapon before closing this plan.";
+  if (/^missing-canonical-requirements: character \S+$/.test(blocker)) return "Planner has no validated material costs for this character yet.";
+  if (/^missing-canonical-requirements: weapon \S+$/.test(blocker)) return "Planner has no validated material costs for the selected weapon yet.";
   if (blocker.startsWith("prerelease-unverified:")) return "Prerelease requirements are not verified yet. Data may change.";
   const missingSource = blocker.match(/^missing-canonical-source: material (\S+)$/);
   if (missingSource) {

@@ -2,7 +2,7 @@ import { fetchLunarisManifest, type FetchLike } from "../providers/lunaris";
 import { activate, stageRows, unchanged } from "./activation";
 import { type MasterDB, sql } from "./db";
 import { failRun, progress } from "./runs";
-import { inline, manifestUrl, prepareSnapshot, timedFetch, type Checkpoint } from "./source";
+import { inline, manifestUrl, prepareSnapshot, prereleaseCostRevision, timedFetch, type Checkpoint } from "./source";
 
 export type RunOptions = { fetcher?: FetchLike; step?: Checkpoint; url?: string; force?: boolean };
 export async function runMasterSync(db: MasterDB, id: string, options: RunOptions = {}) {
@@ -14,9 +14,9 @@ export async function runMasterSync(db: MasterDB, id: string, options: RunOption
       const [state] = await db.rows<{ etag: string | null; lastModified: string | null; stamp: string; live: string; preview: string }>(sql(`SELECT p.etag,p.last_modified AS lastModified,s.source_stamp AS stamp,s.version AS live,b.version AS preview
         FROM provider_sync_states p JOIN provider_snapshots s ON s.id=p.active_snapshot_id AND s.state='active'
         JOIN provider_snapshots b ON b.provider=p.provider AND b.channel='prerelease' AND b.state='active'
-        WHERE p.provider='lunaris' AND s.source_url=?
+        WHERE p.provider='lunaris' AND s.source_url=? AND b.verification LIKE ?
           AND NOT EXISTS (SELECT 1 FROM characters c WHERE c.source_snapshot_id IN (s.id,b.id)
-            AND c.release_state!='archived' AND c.material_guide IS NULL)`, url));
+            AND c.release_state!='archived' AND c.material_guide IS NULL)`, url, `${prereleaseCostRevision};%`));
       const previous = !options.force && state ? { ...(state.etag ? { etag: state.etag } : {}), ...(state.lastModified ? { lastModified: state.lastModified } : {}) } : undefined;
       const result = await fetchLunarisManifest(fetcher, url, previous);
       if (result.status === "unchanged" && !previous?.etag && !previous?.lastModified) throw new Error("Unexpected HTTP 304 without an active master snapshot");

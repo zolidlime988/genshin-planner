@@ -4,13 +4,14 @@ import { releasedDomainWeekdays } from "../providers/domain-schedule-master";
 import { buildCharacterProgressionRecord, buildWeaponProgressionRecord, type ProviderMaterialRecord } from "../providers/progression-records";
 import {
   extractLunarisCharacterCosts, extractLunarisWeaponCosts, fetchLunarisCatalogLists, fetchLunarisMaterialList,
-  verifyLunarisProgressionTotals, verifyLunarisWeaponProgressionTotals,
+  reconstructLunarisPrereleaseCosts, verifyLunarisProgressionTotals,
   type FetchLike, type LunarisCatalogListItem, type LunarisManifest,
 } from "../providers/lunaris";
 import { CRYO_TRAVELER_CHARACTER_ID, CRYO_TRAVELER_TALENT_BOOK_FAMILY_IDS, parseTravelerProfileId } from "../../shared/traveler";
 
 export const root = "https://api.lunaris.moe";
 export const manifestUrl = root + "/data/version.json";
+export const prereleaseCostRevision = "prerelease-progression-v1";
 export type Checkpoint = <T>(name: string, work: () => Promise<T>) => Promise<T>;
 export const inline: Checkpoint = (_, work) => work();
 export const timedFetch: FetchLike = (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(15_000) });
@@ -55,12 +56,13 @@ async function inspect(fetcher: FetchLike, candidate: Candidate, version: string
       }
     }
   }
-  const char = detail && enrichment && kind === "character" && channel === "stable" && (!traveler || entry.stableId === CRYO_TRAVELER_CHARACTER_ID)
+  const char = detail && (enrichment || channel === "prerelease") && kind === "character" && (!traveler || entry.stableId === CRYO_TRAVELER_CHARACTER_ID)
     ? extractLunarisCharacterCosts(detail) : null;
-  const weapon = detail && kind === "weapon" && channel === "stable" && entry.rarity ? extractLunarisWeaponCosts(detail, entry.rarity) : null;
+  const prerelease = char && channel === "prerelease" ? reconstructLunarisPrereleaseCosts(char) : null;
+  const weaponCosts = detail && kind === "weapon" && entry.rarity ? extractLunarisWeaponCosts(detail, entry.rarity) : null;
   return { ...candidate, guideParts: kind === "character" ? readGuideParts(detail, entry.stableId) : null, detailHash: detail ? hash(detail) : null, enrichmentHash: enrichment ? hash(enrichment) : null,
-    characterCosts: char && verifyLunarisProgressionTotals(char, { ignoreMora: true, characterId: entry.stableId }) ? char : null,
-    weaponCosts: weapon && entry.rarity && verifyLunarisWeaponProgressionTotals(weapon, entry.rarity) ? weapon : null };
+    characterCosts: char && (channel === "prerelease" ? prerelease !== null : verifyLunarisProgressionTotals(char, { ignoreMora: true, characterId: entry.stableId })) ? char : null,
+    prerelease, weaponCosts };
 }
 
 export async function prepareSnapshot(manifest: LunarisManifest, fetcher: FetchLike, step: Checkpoint = inline): Promise<Prepared> {
@@ -89,9 +91,12 @@ export async function prepareSnapshot(manifest: LunarisManifest, fetcher: FetchL
     }
   }
   const scheduled = new Set<string>();
-  for (const { entry, characterCosts, weaponCosts } of details) {
+  for (const { entry, channel, characterCosts, weaponCosts } of details) {
     for (const group of Object.values(characterCosts ?? weaponCosts ?? {})) {
-      if (group && typeof group === "object") Object.keys(group).forEach((id) => materialIds.add(id));
+      if (group && typeof group === "object") for (const id of Object.keys(group)) {
+        materialIds.add(id);
+        if (channel === "prerelease") previewIds.add(id);
+      }
     }
     if (entry.stableId === CRYO_TRAVELER_CHARACTER_ID && characterCosts) CRYO_TRAVELER_TALENT_BOOK_FAMILY_IDS.forEach((id) => scheduled.add(id));
     else {
@@ -101,9 +106,10 @@ export async function prepareSnapshot(manifest: LunarisManifest, fetcher: FetchL
   }
   const materials = new Map((await step("Reading progression materials", async () =>
     (await fetchLunarisMaterialList(fetcher, root, liveVersion)).filter((m) => materialIds.has(m.stableId)))).map((m) => [m.stableId, m]));
-  // Beta-only materials can be absent from the live dictionary. Keep these names and icons out of Planner costs.
+  // Use preview-only IDs for quantities. Only materials in the live dictionary may generate farming tasks.
   const previewMaterials = previewIds.size ? new Map((await step("Reading prerelease guide materials", async () =>
     (await fetchLunarisMaterialList(fetcher, root, prereleaseVersion)).filter((m) => previewIds.has(m.stableId)))).map((m) => [m.stableId,m])) : materials;
+  const prereleaseMaterials = new Map([...previewMaterials, ...materials]);
   const schedules = await inGroups([...scheduled], "Checking domain schedules", step, async (id) => {
     const material = materials.get(id);
     if (material) {
@@ -120,12 +126,13 @@ export async function prepareSnapshot(manifest: LunarisManifest, fetcher: FetchL
   const days = new Map(schedules.map((r) => [r.id, r.weekdays]));
   const rows: StageRow[] = [];
   const used = new Map<string, ProviderMaterialRecord>();
-  let characters = 0, weapons = 0, previewDetails = 0;
-  for (const { entry, kind, channel, detailHash, enrichmentHash, characterCosts, weaponCosts, guideParts } of details) {
+  let characters = 0, weapons = 0, previewDetails = 0, previewCharacters = 0, previewWeapons = 0;
+  for (const { entry, kind, channel, detailHash, enrichmentHash, characterCosts, prerelease, weaponCosts, guideParts } of details) {
     const { stableId: id, name, version, assetUrl } = entry;
     const traveler = kind === "character" ? parseTravelerProfileId(id) : null;
-    const record = characterCosts ? buildCharacterProgressionRecord(characterCosts, materials, days, { characterId: id }) :
-      weaponCosts ? buildWeaponProgressionRecord(weaponCosts, materials, days) : null;
+    const catalog = channel === "stable" ? materials : prereleaseMaterials;
+    const record = characterCosts ? buildCharacterProgressionRecord(characterCosts, catalog, days, { characterId: id }) :
+      weaponCosts ? buildWeaponProgressionRecord(weaponCosts, catalog, days) : null;
     const metadata = { detailHash, placeholder: !record, channel, ...(kind === "character"
       ? { enrichmentHash, changeDetection: "stable-id+detail-hash", ...(traveler ? { travelerElement: traveler.label, travelerAvatarId: traveler.avatarId } : {}) }
       : { changeDetection: "stable-numeric-id+detail-hash", rarityVerified: entry.rarity !== null }) };
@@ -135,19 +142,27 @@ export async function prepareSnapshot(manifest: LunarisManifest, fetcher: FetchL
     rows.push({ kind, id, name, data: { channel, version, assetUrl, releaseState, ...(guide ? {guide} : {}), rarity: entry.rarity ?? 0, weaponType: entry.weaponType ?? "unknown", metadata } });
     if (channel === "prerelease" && detailHash) previewDetails++;
     if (!record) continue;
-    if (kind === "character") characters++; else weapons++;
-    rows.push({ kind: kind === "character" ? "character-cost" : "weapon-cost", id, name, data: { version,
-      requirements: { mappings: record.mappings, providerAggregate: characterCosts ?? weaponCosts, verification: kind === "character"
-        ? "released-material-groups-match; provider-mora-recorded-not-used" : "released-weapon-material-groups-match" } } });
+    if (channel === "prerelease") {
+      if (kind === "character") previewCharacters++; else previewWeapons++;
+    } else if (kind === "character") characters++; else weapons++;
+    const verification = channel === "prerelease" ? "prerelease-material-grades-match" : kind === "character"
+      ? "released-material-groups-match; provider-mora-recorded-not-used" : "released-weapon-material-groups-match";
+    rows.push({ kind: kind === "character" ? "character-cost" : "weapon-cost", id, name, data: { version, channel,
+      requirements: { mappings: record.mappings, providerAggregate: characterCosts ?? weaponCosts, verification, ...(prerelease ? { prerelease } : {}) } } });
     for (const m of record.materials) {
       const prior = used.get(m.id);
       used.set(m.id, prior ? { ...prior, imageUrl: prior.imageUrl ?? m.imageUrl, ...(prior.source === undefined && m.source ? { source: m.source } : {}) } : m);
     }
   }
   if (!characters) throw new Error("No released character requirements passed verification");
-  for (const m of used.values()) rows.push({ kind: "material", id: m.id, name: m.name, data: { kind: m.kind,
-    metadata: { imageUrl: m.imageUrl, ...(m.source ? { source: m.source } : {}), verification: "provider-id+canonical-source" } } });
+  for (const m of used.values()) {
+    const previewOnly = previewMaterials.has(m.id) && !materials.has(m.id);
+    rows.push({ kind: "material", id: m.id, name: m.name === "???" ? `Material #${m.id}` : m.name, data: { kind: m.kind,
+      channel: previewOnly ? "prerelease" : "stable",
+      metadata: { imageUrl: m.imageUrl, ...(previewOnly ? { source: null } : m.source ? { source: m.source } : {}),
+        verification: previewOnly ? "prerelease-provider-id" : "provider-id+canonical-source" } } });
+  }
   const total = (kind: Candidate["kind"]) => candidates.filter((c) => c.kind === kind && c.channel === "stable").length;
   return { rows, stableVerification: `lists+requirements:characters ${characters}/${total("character")}; weapons ${weapons}/${total("weapon")}`,
-    prereleaseVerification: `prerelease-lists+details:${previewDetails}/${candidates.filter((c) => c.channel === "prerelease").length}; requirements-unverified` };
+    prereleaseVerification: `${prereleaseCostRevision}; details:${previewDetails}/${candidates.filter((c) => c.channel === "prerelease").length}; requirements:characters ${previewCharacters}; weapons ${previewWeapons}` };
 }

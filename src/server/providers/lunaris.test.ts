@@ -7,6 +7,7 @@ import {
   normalizeLunarisManifest,
   normalizeLunarisMaterialList,
   parseLunarisVersionManifest,
+  reconstructLunarisPrereleaseCosts,
   verifyLunarisProgressionTotals,
   verifyLunarisWeaponProgressionTotals,
 } from "./lunaris";
@@ -51,6 +52,17 @@ it("can verify released material groups while recording incompatible provider Mo
   const costs = extractLunarisCharacterCosts({ ascension: { "202": 1, elemental: { a: 1, b: 9, c: 9, d: 6 }, elitemonster: { e: 46 }, speciality: { f: 168 }, worldmonster: { g: 18, h: 30, i: 36 } }, skills: { leveling: { books: { j: 9, k: 63, l: 114 }, weekly: { m: 18 }, crown: { "104319": 3 } } } })!;
   expect(verifyLunarisProgressionTotals(costs)).toBe(false);
   expect(verifyLunarisProgressionTotals(costs, { ignoreMora: true })).toBe(true);
+});
+
+it("reconstructs the Lunaris Anastasya preview total and rejects the same sum with swapped grades", () => {
+  const costs = extractLunarisCharacterCosts({ ascension: {
+    "202": 7_049_900, elemental: {104161:1,104162:9,104163:9,104164:6}, elitemonster: {113093:46},
+    speciality: {101273:168}, worldmonster: {112149:18,112150:30,112151:36},
+  }, skills: { leveling: { books: {104365:9,104366:63,104367:114}, weekly: {113095:18},
+    worldmonster: {112149:18,112150:66,112151:93}, crown: {104319:3} } } })!;
+  expect(reconstructLunarisPrereleaseCosts(costs)?.aggregate).toMatchObject({ "boss:113093":46, "weekly:113095":18, "books:104367":114 });
+  expect(reconstructLunarisPrereleaseCosts({ ...costs, books: {104365:63,104366:9,104367:114} })).toBeNull();
+  expect(reconstructLunarisPrereleaseCosts({ ...costs, books: {104365:9,104366:63,104369:114} })).toBeNull();
 });
 
 it("uses real list-map numeric keys as stable ids", () => {
@@ -105,6 +117,14 @@ it("extracts and verifies a released five-star weapon's exact canonical material
   });
   expect(verifyLunarisWeaponProgressionTotals(costs!, 5)).toBe(true);
   expect(extractLunarisWeaponCosts({ ascension: [{ count: 99, icon: "UI_ItemIcon_114041" }] }, 5)).toBeNull();
+});
+
+it("distinguishes the adjacent common and elite drop families for Torrents of Spring", () => {
+  const ascension = Object.entries({ 112149:15,112150:23,112151:27,112152:23,112153:27,112154:41,
+    114085:5,114086:14,114087:14,114088:6,202:225000 }).map(([id, count]) => ({ icon: `UI_ItemIcon_${id}`, count }));
+  expect(extractLunarisWeaponCosts({ ascension }, 5)).toMatchObject({
+    enemy: {112149:15,112150:23,112151:27}, elite: {112152:23,112153:27,112154:41},
+  });
 });
 
 describe("parseLunarisVersionManifest", () => {

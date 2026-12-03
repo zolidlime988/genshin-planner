@@ -86,6 +86,7 @@ export function buildCharacterProgressionRecord(
     providerMaterial(catalog, bossMaterial!, "boss-drop", { kind: "eliteBoss", sourceId: bossMaterial!, bossMaterialId: bossMaterial!, gemMaterialId: gem }),
     providerMaterial(catalog, localSpecialty, "local-specialty", { kind: "nonResin", materialId: localSpecialty }),
     providerMaterial(catalog, enemyDrop, "enemy-drop", { kind: "nonResin", materialId: enemyDrop }),
+    ...(talentEnemyDrop === enemyDrop ? [] : [providerMaterial(catalog, talentEnemyDrop, "enemy-drop", { kind: "nonResin", materialId: talentEnemyDrop })]),
     providerMaterial(catalog, talentBook, "talent-book", weekdays === null ? undefined : { kind: "mastery", materialId: talentBook, difficulty: 45, weekdays }),
     providerMaterial(catalog, weeklyMaterial, "weekly-drop", { kind: "weeklyBoss", sourceId: weeklyMaterial, weeklyMaterialId: weeklyMaterial, adventureRank: 55 }),
   ];

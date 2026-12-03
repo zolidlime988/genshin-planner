@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { calculateCharacterRequirements, calculateTalentRequirements } from "../../domain/progression";
+import { CHARACTER_ASCENSION_V1, TALENT_REQUIREMENTS_V1, calculateCharacterRequirements, calculateTalentRequirements } from "../../domain/progression";
+import { verifyPrereleaseAggregate } from "../../domain/prerelease";
 import { WEAPON_REQUIREMENTS_V1 } from "../../domain/weapon-master";
 import type { WeaponRarity } from "../../shared/progression";
 import { CRYO_TRAVELER_CHARACTER_ID, isTravelerProfileId, travelerCatalogName } from "../../shared/traveler";
@@ -107,6 +108,8 @@ export async function fetchLunarisMaterialList(fetcher: FetchLike, baseUrl: stri
 
 export type LunarisCharacterCosts = Readonly<{ mora: number; gem: Readonly<Record<string, number>>; boss: Readonly<Record<string, number>>; specialty: Readonly<Record<string, number>>; enemy: Readonly<Record<string, number>>; talentEnemy?: Readonly<Record<string, number>>; books: Readonly<Record<string, number>>; weekly: Readonly<Record<string, number>>; crown: number }>;
 const numericRecord = (value: unknown): Record<string, number> => typeof value === "object" && value !== null ? Object.fromEntries(Object.entries(value).flatMap(([id, count]) => typeof count === "number" ? [[id, count]] : [])) : {};
+// Lunaris rounds the full-level XP material budget differently from the planner's raw XP table.
+const lunarisLevel90MoraAdjustment = 130;
 
 /** Extracts only progression-relevant ids/totals from a Lunaris character detail. */
 export function extractLunarisCharacterCosts(detail: unknown): LunarisCharacterCosts | null {
@@ -131,7 +134,6 @@ export function verifyLunarisProgressionTotals(costs: LunarisCharacterCosts, opt
   // rounding convention: its full triple-crown total is 130 Mora below the
   // Task 2 XP-table ceiling result (7,049,900 vs 7,050,030). This is a
   // documented source-semantic adjustment, not an estimate or tolerance.
-  const lunarisLevel90MoraAdjustment = 130;
   const sum = (row: Readonly<Record<string, number>>): number => Object.values(row).reduce((total, value) => total + value, 0);
   const isCryoTraveler = options.characterId === CRYO_TRAVELER_CHARACTER_ID;
   const cryoBooks = { "104365": 9, "104366": 18, "104367": 18, "104369": 33, "104370": 36, "104372": 12, "104373": 60 };
@@ -149,6 +151,35 @@ export function verifyLunarisProgressionTotals(costs: LunarisCharacterCosts, opt
     && (isCryoTraveler ? exactRecord(costs.books, cryoBooks) : sum(costs.books) === talents.talentBook.reduce((total, value) => total + value, 0))
     && sum(costs.weekly) === talents.weeklyMaterial
     && costs.crown === talents.crown;
+}
+
+/** Rebuilds the prerelease material totals from canonical steps, including each grade separately. */
+export function reconstructLunarisPrereleaseCosts(costs: LunarisCharacterCosts) {
+  const families = { gem: costs.gem, boss: costs.boss, specialty: costs.specialty, enemy: costs.enemy,
+    talentEnemy: costs.talentEnemy ?? {}, books: costs.books, weekly: costs.weekly };
+  const widths = { gem: 4, boss: 1, specialty: 1, enemy: 3, talentEnemy: 3, books: 3, weekly: 1 };
+  type Family = keyof typeof families;
+  const ids = (group: Readonly<Record<string, number>>) => Object.keys(group).sort((a, b) => Number(a) - Number(b));
+  const entries = Object.entries(families) as Array<[Family, Readonly<Record<string, number>>]>;
+  // The planner tracks one consecutive material family per vector. Never map mixed families by their first ID.
+  if (entries.some(([family, group]) => {
+    const keys = ids(group);
+    return keys.length !== widths[family] || keys.some((id, index) => !/^\d+$/.test(id) || Number(id) !== Number(keys[0]) + index);
+  })) return null;
+  const counts = (family: Family, amounts: readonly number[], multiplier = 1) =>
+    Object.fromEntries(ids(families[family]).map((id, index) => [`${family}:${id}`, amounts[index]! * multiplier]));
+  const aggregate = { mora: costs.mora, crown: costs.crown,
+    ...Object.fromEntries(entries.flatMap(([family, group]) => Object.entries(group).map(([id, amount]) => [`${family}:${id}`, amount]))) };
+  const xp = calculateCharacterRequirements({ level: 1, ascension: 0 }, { level: 90, ascension: 0 });
+  const levels = [
+    { mora: xp.mora - lunarisLevel90MoraAdjustment },
+    ...CHARACTER_ASCENSION_V1.map((step) => ({ mora: step.mora, ...counts("gem", step.gem),
+      ...counts("boss", [step.bossMaterial]), ...counts("specialty", [step.localSpecialty]), ...counts("enemy", step.enemyDrop) })),
+    ...TALENT_REQUIREMENTS_V1.map((step) => ({ mora: step.mora * 3, crown: step.crown * 3,
+      ...counts("books", step.talentBook, 3), ...counts("talentEnemy", step.enemyDrop, 3), ...counts("weekly", [step.weeklyMaterial], 3) })),
+  ];
+  const proof = { aggregate, levels };
+  return verifyPrereleaseAggregate(proof).status === "verified" ? proof : null;
 }
 
 export type LunarisWeaponCosts = Readonly<{
@@ -183,21 +214,28 @@ export function extractLunarisWeaponCosts(detail: unknown, rarity: WeaponRarity)
   const parsed = weaponDetailSchema.safeParse(detail);
   if (!parsed.success) return null;
   let mora: number | null = null;
-  const groups: Array<Record<string, number>> = [];
+  const items: Array<readonly [string, number]> = [];
   for (const entry of parsed.data.ascension) {
     const match = /^UI_ItemIcon_(\d+)$/.exec(entry.icon);
     if (match === null) continue;
     const id = match[1]!;
     if (id === "202") { mora = entry.count; continue; }
-    const previous = groups.at(-1);
-    const previousId = previous === undefined ? null : Object.keys(previous).at(-1);
-    if (previous === undefined || previousId === undefined || Number(id) !== Number(previousId) + 1) groups.push({ [id]: entry.count });
-    else previous[id] = entry.count;
+    items.push([id, entry.count]);
   }
+  // Distinct drop families can have adjacent IDs, as they do for Torrents of Spring.
+  const findFamily = (quantities: readonly number[]) => {
+    for (let index = 0; index <= items.length - quantities.length; index++) {
+      const family = items.slice(index, index + quantities.length);
+      if (family.every(([id, count], grade) => Number(id) === Number(family[0]![0]) + grade && count === quantities[grade])) {
+        return Object.fromEntries(family);
+      }
+    }
+    return undefined;
+  };
   const expected = expectedWeaponAggregate(rarity);
-  const domain = groups.find((group) => sameVector(recordValues(group), expected.domain));
-  const elite = groups.find((group) => sameVector(recordValues(group), expected.elite));
-  const enemy = groups.find((group) => sameVector(recordValues(group), expected.enemy));
+  const domain = findFamily(expected.domain);
+  const elite = findFamily(expected.elite);
+  const enemy = findFamily(expected.enemy);
   if (mora === null || domain === undefined || elite === undefined || enemy === undefined) return null;
   const costs = { mora, domain, elite, enemy };
   return verifyLunarisWeaponProgressionTotals(costs, rarity) ? costs : null;

@@ -90,15 +90,21 @@ export async function activate(db: MasterDB, id: string, update: Updated, url: s
       ON CONFLICT(id) DO UPDATE SET name=excluded.name,rarity=excluded.rarity,weapon_type=excluded.weapon_type,asset_url=excluded.asset_url,
       metadata=json_patch(weapons.metadata,excluded.metadata),${updateSource}`, id, manifest.timestamp, root, stable, preview, now),
     sql(`INSERT INTO materials(id,name,kind,source_stamp,source_url,source_snapshot_id,metadata,active,created_at,updated_at)
-      SELECT s.entity_id,s.name,s.data->>'kind',?2,?3,?4,s.data->'metadata',1,?5,?5 ${fromStage("material")}
+      SELECT s.entity_id,s.name,s.data->>'kind',?2,
+        CASE WHEN s.data->>'channel'='prerelease' THEN ?5 ELSE ?3 END,
+        CASE WHEN s.data->>'channel'='prerelease' THEN ?6 ELSE ?4 END,s.data->'metadata',1,?7,?7 ${fromStage("material")}
       ON CONFLICT(id) DO UPDATE SET name=excluded.name,kind=excluded.kind,metadata=json_patch(materials.metadata,excluded.metadata),active=1,${updateSource}`,
-      id, manifest.timestamp, `${root}/data/${manifest.liveVersion}/materiallist.json`, stable, now),
-    sql(`UPDATE requirement_sets AS r SET active=0,updated_at=?2 WHERE r.active=1 AND EXISTS
-      (SELECT 1 FROM ${stage} s WHERE s.run_id=?1 AND s.kind=r.entity_kind AND s.entity_id=r.entity_id)`,id,now),
+      id, manifest.timestamp, `${root}/data/${manifest.liveVersion}/materiallist.json`, stable,
+      `${root}/data/${manifest.prereleaseVersion}/materiallist.json`, preview, now),
+    sql(`UPDATE requirement_sets AS r SET active=0,updated_at=?2 WHERE r.active=1 AND (
+      EXISTS (SELECT 1 FROM ${stage} s WHERE s.run_id=?1 AND s.kind=r.entity_kind AND s.entity_id=r.entity_id)
+      OR EXISTS (SELECT 1 FROM provider_snapshots p WHERE p.id=r.source_snapshot_id AND p.provider='lunaris' AND p.channel='prerelease'))`,id,now),
     sql(`INSERT INTO requirement_sets(id,entity_kind,entity_id,version,requirements,source_stamp,source_url,source_snapshot_id,change_marker,diff,active,created_at,updated_at)
-      SELECT s.entity_id||':'||?2,CASE s.kind WHEN 'character-cost' THEN 'character' ELSE 'weapon' END,s.entity_id,s.data->>'version',
-      s.data->'requirements',?3,?4,?2,'verified-provider-match','{}',1,?5,?5 FROM ${stage} s WHERE s.run_id=?1 AND s.kind IN ('character-cost','weapon-cost')
-      ON CONFLICT(id) DO UPDATE SET requirements=excluded.requirements,version=excluded.version,active=1,${updateSource}`,id,stable,manifest.timestamp,root,now),
+      SELECT s.entity_id||':'||CASE WHEN s.data->>'channel'='prerelease' THEN ?3 ELSE ?2 END,
+        CASE s.kind WHEN 'character-cost' THEN 'character' ELSE 'weapon' END,s.entity_id,s.data->>'version',
+        s.data->'requirements',?4,?5,CASE WHEN s.data->>'channel'='prerelease' THEN ?3 ELSE ?2 END,
+        'verified-provider-match','{}',1,?6,?6 FROM ${stage} s WHERE s.run_id=?1 AND s.kind IN ('character-cost','weapon-cost')
+      ON CONFLICT(id) DO UPDATE SET requirements=excluded.requirements,version=excluded.version,active=1,${updateSource}`,id,stable,preview,manifest.timestamp,root,now),
     sql(`UPDATE characters SET release_state='archived',updated_at=?2 WHERE release_state='prerelease' AND ${absent("character","characters.id")}`,id,now),
     sql(`UPDATE weapons SET metadata=json_set(metadata,'$.channel','archived'),updated_at=?2 WHERE metadata->>'channel'='prerelease' AND ${absent("weapon","weapons.id")}`,id,now),
     sql("UPDATE provider_snapshots SET state='archived' WHERE provider='lunaris' AND state='active' AND id NOT IN (?,?)",stable,preview),

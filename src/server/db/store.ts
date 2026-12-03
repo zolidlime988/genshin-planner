@@ -84,7 +84,7 @@ export function createD1Store(database: D1Database): ApiStore {
       try { const value = parse<{ mappings: EstimateBootstrapInput["characterRequirements"][number]["mappings"]; prerelease?: EstimateBootstrapInput["characterRequirements"][number]["prerelease"] }>(row.requirements); return [{ characterId: row.entityId, releaseState: row.releaseState, mappings: value.mappings, ...(value.prerelease === undefined ? {} : { prerelease: value.prerelease }) }]; } catch { return []; }
     });
     const sources = sourceRows.flatMap((row) => {
-      try { const source = parse<{ source?: EstimateBootstrapInput["sources"][number] }>(row.metadata).source; return source === undefined ? [] : [source]; } catch { return []; }
+      try { const source = parse<{ source?: EstimateBootstrapInput["sources"][number] | null }>(row.metadata).source; return source == null ? [] : [source]; } catch { return []; }
     });
     const weaponRequirements = weaponRows.flatMap((row) => { try { return [{ weaponId: row.entityId, mappings: parse<{ mappings: EstimateBootstrapInput["weaponRequirements"][number]["mappings"] }>(row.requirements).mappings }]; } catch { return []; } });
     const asOf = now();

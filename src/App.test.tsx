@@ -774,7 +774,7 @@ describe("Resin Runway UI", () => {
     const unverified = { ...shenhe, estimate: { ...shenhe.estimate, blockers: ["missing-canonical-requirements: character 10000063"] } };
     render(<App initialData={{ ...dashboard, queue: [unverified] }} client={client} />);
 
-    expect(screen.getByText("The active provider has no verified progression data for this character. Review the goal before closing this plan.")).toBeInTheDocument();
+    expect(screen.getByText("Planner has no validated material costs for this character yet.")).toBeInTheDocument();
     expect(screen.queryByText(/10000063/)).not.toBeInTheDocument();
   });
 
