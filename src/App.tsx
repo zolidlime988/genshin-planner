@@ -217,7 +217,7 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
       <nav aria-label="Primary navigation" style={{ "--active-nav-index": activeNavIndex } as CSSProperties}>{nav.map(([label, icon]) => <button key={label} className={tab === label ? "active" : ""} aria-current={tab === label ? "page" : undefined} onClick={() => openTab(label)}><Icon icon={icon} />{label}</button>)}</nav>
       <img className="sidebar-compass" src="/assets/resin-runway-mark.webp" alt="" />
     </aside>
-    <section className="content" key={tab}>
+    <section className="content" key={tab} aria-label={`${tab} page`} tabIndex={0}>
       <div className={`view-transition${pageTransitionsSupported ? "" : " view-transition-fallback"}`}>
         {notice && tab !== "Inventory" && tab !== "Settings" && <div className="save-notice" role="status">
           <span>{notice}</span>

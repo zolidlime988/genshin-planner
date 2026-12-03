@@ -201,7 +201,7 @@ describe("Resin Runway UI", () => {
     expect(screen.queryByRole("heading", { name: "Character 10" })).not.toBeInTheDocument();
   });
 
-  it("keeps pagination outside the result scroller and resets its internal position", async () => {
+  it("uses the Planner page as the scroll area and returns to its top when paginating", async () => {
     const user = userEvent.setup();
     const queue = Array.from({ length: 12 }, (_, index) => ({
       ...shenhe,
@@ -213,14 +213,16 @@ describe("Resin Runway UI", () => {
     render(<App initialData={{ ...dashboard, queue }} client={client} />);
     fireEvent.click(screen.getByRole("button", { name: "Planner" }));
 
-    const results = screen.getByRole("region", { name: "Build queue results" });
-    const pagination = screen.getByRole("navigation", { name: "Build queue pagination" });
-    expect(results).toHaveAttribute("tabindex", "0");
-    expect(results.contains(pagination)).toBe(false);
+    const page = screen.getByRole("region", { name: "Planner page" });
+    const results = within(page).getByRole("region", { name: "Build queue results" });
+    const pagination = within(page).getByRole("navigation", { name: "Build queue pagination" });
+    expect(page).toHaveAttribute("tabindex", "0");
+    expect(results).not.toHaveAttribute("tabindex");
 
-    results.scrollTop = 420;
+    page.scrollTop = 420;
     await user.click(within(pagination).getByRole("button", { name: "Next page" }));
-    expect(results.scrollTop).toBe(0);
+    expect(page.scrollTop).toBe(0);
+    expect(page).toHaveFocus();
   });
 
   it("searches the build queue by character, role, and weapon", async () => {

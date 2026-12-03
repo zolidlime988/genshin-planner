@@ -71,7 +71,7 @@ export function CollectionRegion<T>({ label, model, surface, bodyClassName = "",
   const paginated = model.pageCount > 1;
   return <section className={`collection-region collection-${surface}${paginated ? " is-paginated" : ""}`} aria-label={`${label} collection`}>
     <CollectionToolbar label={label} model={model} />
-    <div id={model.scrollId} className={`collection-scroll ${bodyClassName}`.trim()} role="region" aria-label={`${label} results`} tabIndex={0}>{model.total === 0 ? emptyContent ?? <div className="empty-results"><MagnifyingGlass size={28} aria-hidden="true" /><strong>No matching results</strong><span>Try another search or clear a filter.</span></div> : children}</div>
+    <div id={model.scrollId} className={`collection-results ${bodyClassName}`.trim()} role="region" aria-label={`${label} results`} tabIndex={surface === "catalog" || surface === "rates" ? 0 : undefined}>{model.total === 0 ? emptyContent ?? <div className="empty-results"><MagnifyingGlass size={28} aria-hidden="true" /><strong>No matching results</strong><span>Try another search or clear a filter.</span></div> : children}</div>
     <PaginationNavigation label={label} model={model} />
   </section>;
 }

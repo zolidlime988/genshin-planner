@@ -28,7 +28,6 @@ export type CollectionModel<T> = Readonly<{
   sortOptions: ReadonlyArray<CollectionSortOption<T>>;
   filterOptions: ReadonlyArray<CollectionFilterOption<T>>;
   scrollId: string;
-  scrollToStart: () => void;
   setPage: (page: number) => void;
   setPageSize: (pageSize: number) => void;
   setQuery: (query: string) => void;
@@ -74,15 +73,24 @@ export function useCollection<T>(items: ReadonlyArray<T>, config: CollectionConf
   const page = Math.min(requestedPage, pageCount);
   const startIndex = total === 0 ? 0 : (page - 1) * pageSize;
   const endIndex = Math.min(startIndex + pageSize, total);
-  const scrollToStart = (): void => {
-    const scroller = document.getElementById(scrollId);
-    if (scroller) scroller.scrollTop = 0;
+  const scrollToStart = (pageChanged: boolean): void => {
+    const results = document.getElementById(scrollId);
+    const pageScroller = results?.closest<HTMLElement>(".content");
+    if (pageScroller) {
+      if (!pageChanged) return;
+      pageScroller.scrollTop = 0;
+      pageScroller.focus({ preventScroll: true });
+    } else if (results) results.scrollTop = 0;
   };
-  const reset = (): void => { setRequestedPage(1); scrollToStart(); };
+  const reset = (): void => { setRequestedPage(1); scrollToStart(false); };
   return {
     items: sorted.slice(startIndex, endIndex), sourceTotal: items.length, total, page, pageSize, pageCount, startIndex, endIndex,
-    query, sortValue, activeFilterValues, sortOptions: config.sortOptions, filterOptions, scrollId, scrollToStart,
-    setPage: (nextPage) => { setRequestedPage(Math.min(Math.max(1, nextPage), pageCount)); scrollToStart(); },
+    query, sortValue, activeFilterValues, sortOptions: config.sortOptions, filterOptions, scrollId,
+    setPage: (nextPage) => {
+      const destination = Math.min(Math.max(1, nextPage), pageCount);
+      setRequestedPage(destination);
+      if (destination !== page) scrollToStart(true);
+    },
     setPageSize: (nextPageSize) => { setPageSizeValue(nextPageSize); reset(); },
     setQuery: (nextQuery) => { setQueryValue(nextQuery); reset(); },
     setSortValue: (nextSort) => { setSort(nextSort); reset(); },

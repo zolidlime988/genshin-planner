@@ -381,13 +381,12 @@ export function CharactersPage({ client, planStatuses, adding, onAdd }: {
   const [rows, setRows] = useState<CatalogCharacter[] | null>(null);
   const [message, setMessage] = useState("");
   const [character, setCharacter] = useState<CatalogCharacter | null>(null);
-  const origin = useRef<{ trigger: HTMLButtonElement; scroller: HTMLElement | null; top: number; results: HTMLElement | null; resultsTop: number } | null>(null);
+  const origin = useRef<{ trigger: HTMLButtonElement; scroller: HTMLElement | null; top: number } | null>(null);
   useLayoutEffect(() => {
     if (!origin.current) return;
-    const { trigger, scroller, top, results, resultsTop } = origin.current;
+    const { trigger, scroller, top } = origin.current;
     if (scroller) scroller.scrollTop = character ? 0 : top;
     if (!character) {
-      if (results) results.scrollTop = resultsTop;
       trigger.focus({ preventScroll: true }); origin.current = null;
     }
   }, [character]);
@@ -436,8 +435,8 @@ export function CharactersPage({ client, planStatuses, adding, onAdd }: {
         <h2>{row.name}</h2><span className={`source-badge ${row.releaseState}`}>{releaseLabel(row)}</span>
         {row.releaseState === "prerelease" && <small>Data may change</small>}
         <button className="catalog-guide-trigger" type="button" aria-label={`View ${row.name} material guide`} onClick={(event) => {
-          const trigger = event.currentTarget, scroller = trigger.closest<HTMLElement>(".content"), results = trigger.closest<HTMLElement>(".collection-scroll");
-          origin.current = { trigger, scroller, top: scroller?.scrollTop ?? 0, results, resultsTop: results?.scrollTop ?? 0 };
+          const trigger = event.currentTarget, scroller = trigger.closest<HTMLElement>(".content");
+          origin.current = { trigger, scroller, top: scroller?.scrollTop ?? 0 };
           setCharacter(row);
         }}><span aria-hidden="true"><ArrowUpRight weight="bold" /></span></button>
         <footer className="catalog-plan-action">{planAction(row, "subtle-button")}</footer>

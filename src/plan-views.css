@@ -84,7 +84,6 @@
 .status-tabs button[aria-pressed=true] span { color: #f1d08e; opacity: 1; }
 .queue-info, .plan-level, .row-meta { color: #455970; font-size: 12px; }
 .queue-info .text-button { min-height: 26px; padding-block: 3px; }
-.planner-page .collection-planner { --collection-offset: 310px; }
 .plan-rows { display: grid; grid-template-columns: minmax(0, 1fr); gap: 11px; padding-bottom: 6px; }
 .plan-row { padding: 14px 17px 10px; }
 .plan-lead { display: flex; gap: 16px; align-items: center; }
@@ -100,7 +99,7 @@
 .row-buttons { margin-left: auto; }
 .remove-plan { color: #914622; }
 .plan-details .hero-progress { margin: 12px 0; }
-.plan-details .materials { display: flex; flex-wrap: wrap; gap: 12px; }
+.plan-details .materials { display: flex; flex-wrap: wrap; gap: 12px; overflow: visible; }
 .plan-details .material { width: 90px; }
 .plan-details .material span { max-height: none; white-space: normal; font-size: 12px; }
 .plan-details h3 { font-size: 16px; }
