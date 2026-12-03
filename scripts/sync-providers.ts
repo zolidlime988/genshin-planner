@@ -43,7 +43,7 @@ const wrangler = (args: string[]): string => {
   if (!local && (databaseId === undefined || databaseId.length === 0)) throw new Error("D1_DATABASE_ID is required for a non-dry-run remote provider sync");
   const target = local ? localDatabase : databaseId!;
   const scope = local ? ["--local", ...(localPersistTo === undefined ? [] : ["--persist-to", localPersistTo])] : ["--remote"];
-  return execFileSync("npx", ["wrangler", "d1", "execute", target, ...scope, ...args], { encoding: "utf8", env: process.env });
+  return execFileSync("bun", ["x", "--no-install", "wrangler", "d1", "execute", target, ...scope, ...args], { encoding: "utf8", env: process.env });
 };
 const readState = (): Readonly<{ etag?: string; lastModified?: string }> => {
   if (dryRun || force) return {};
