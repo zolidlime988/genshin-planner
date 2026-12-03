@@ -525,9 +525,12 @@ describe("Resin Runway UI", () => {
       ...shenhe, id: "anastasya-plan", name: "Anastasya", characterId: "10000991",
       releaseState: "prerelease", releaseVersion: null, weapon: null, version: "7.2.54",
     };
-    const initialData = { ...dashboard, queue: [shenhe], inactivePlans: [{ ...zhongli, status: "done" as const }] };
-    const state = { ...initialData, revision: 2, queue: [shenhe, anastasya] };
-    const roster = rosterClient([shenhe, zhongli, anastasya].map((plan) => ({ ...plan, id: plan.characterId })));
+    const fischl: ApiQueueItem = { ...shenhe, id: "fischl", name: "Fischl", characterId: "10000031", status: "wishlist" };
+    const initialData: DashboardViewModel = {
+      ...dashboard, queue: [{ ...shenhe, status: "in-progress" }], inactivePlans: [{ ...zhongli, status: "done" }, fischl],
+    };
+    const state = { ...initialData, revision: 2, queue: [...initialData.queue, anastasya] };
+    const roster = rosterClient([...state.queue, ...state.inactivePlans].map((plan) => ({ ...plan, id: plan.characterId })));
     const catalogClient: Api = {
       ...roster,
       get: async <T,>(path: string) => path.endsWith("/material-guide")
@@ -539,20 +542,27 @@ describe("Resin Runway UI", () => {
     };
     render(<App initialData={initialData} client={catalogClient} />);
     await user.click(screen.getByRole("button", { name: "Characters" }));
-    expect(await screen.findByRole("button", { name: "In plan: Shenhe" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "In plan: Zhongli" })).toBeDisabled();
+    await screen.findByRole("heading", { name: "Shenhe", level: 2 });
+    const card = (name: string) => within(screen.getByRole("heading", { name, level: 2 }).closest("article")!);
+    expect(card("Shenhe").getByText("In Progress")).toBeVisible();
+    expect(card("Zhongli").getByText("Done")).toBeVisible();
+    expect(card("Fischl").getByText("Wishlist")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Add to plan: Zhongli" })).not.toBeInTheDocument();
     if (entryPoint === "material guide") await user.click(screen.getByRole("button", { name: "View Anastasya material guide" }));
 
     await user.click(screen.getByRole("button", { name: "Add to plan: Anastasya" }));
 
-    expect(await screen.findByRole("button", { name: "In plan: Anastasya" })).toBeDisabled();
+    const character = entryPoint === "material guide"
+      ? within(screen.getByRole("article", { name: "Anastasya" })) : card("Anastasya");
+    expect(await character.findByText("Queued")).toBeVisible();
+    expect(character.queryByRole("button", { name: "Add to plan: Anastasya" })).not.toBeInTheDocument();
     expect(screen.getByText("Anastasya added to the build queue.")).toBeVisible();
     expect(sent.filter(({ path }) => path === "/api/character-plans")).toEqual([
       { method: "POST", path: "/api/character-plans", body: { characterId: anastasya.characterId } },
     ]);
     if (entryPoint === "material guide") {
       await user.click(screen.getByRole("button", { name: "Back to characters" }));
-      expect(screen.getByRole("button", { name: "In plan: Anastasya" })).toBeDisabled();
+      expect(card("Anastasya").getByText("Queued")).toBeVisible();
     }
     await user.click(screen.getByRole("button", { name: "Planner" }));
     expect(screen.getByRole("heading", { name: "Anastasya" })).toBeVisible();

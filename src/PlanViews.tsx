@@ -372,9 +372,9 @@ export function CompletionReview({ plans, bulk, controls, revision, inventory }:
   </div>;
 }
 
-export function CharactersPage({ client, existingCharacterIds, adding, onAdd }: {
+export function CharactersPage({ client, planStatuses, adding, onAdd }: {
   client: Api;
-  existingCharacterIds: ReadonlySet<string>;
+  planStatuses: ReadonlyMap<string, PlanStatus>;
   adding: boolean;
   onAdd: (character: CatalogCharacter) => Promise<void>;
 }) {
@@ -418,11 +418,11 @@ export function CharactersPage({ client, existingCharacterIds, adding, onAdd }: 
   ];
   const collection = useCollection(rows ?? [], { searchText: (row) => `${row.name} ${releaseLabel(row)}`, sortOptions, filterOptions: catalogFilters, defaultSort: "featured" });
   const planAction = (row: CatalogCharacter, style: "subtle-button" | "gold") => {
-    const inPlan = existingCharacterIds.has(row.id);
-    const ActionIcon = inPlan ? Check : Plus;
-    return <button type="button" className={`${style} character-plan-button${inPlan ? " in-plan" : ""}`} disabled={inPlan || adding}
-      aria-label={inPlan ? `In plan: ${row.name}` : `Add to plan: ${row.name}`} onClick={() => void onAdd(row)}>
-      <ActionIcon weight="bold" aria-hidden="true" />{inPlan ? "In plan" : "Add to plan"}
+    const status = planStatuses.get(row.id);
+    if (status) return <Status status={status} />;
+    return <button type="button" className={`${style} character-plan-button`} disabled={adding}
+      aria-label={`Add to plan: ${row.name}`} onClick={() => void onAdd(row)}>
+      <Plus weight="bold" aria-hidden="true" />Add to plan
     </button>;
   };
   return <><div className="workspace-view catalog-page" hidden={character !== null}>

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Api } from "./App";
 import { CharactersPage } from "./PlanViews";
 import type { CatalogCharacter } from "./presentation";
+import type { PlanStatus } from "./shared/api";
 import type { CharacterMaterialGuide } from "./shared/material-guide";
 
 const character: CatalogCharacter = {
@@ -19,7 +20,7 @@ const guide: CharacterMaterialGuide = {
   common: [{ id: "3", name: "Mora", quantity: 7_049_900, imageUrl: "/mora.png", rarity: 3 }],
 };
 const path = (id: string) => `/api/catalog/characters/${id}/material-guide`;
-const planActions = { existingCharacterIds: new Set<string>(), adding: false, onAdd: async () => {} };
+const planActions = { planStatuses: new Map<string, PlanStatus>(), adding: false, onAdd: async () => {} };
 afterEach(cleanup);
 
 describe("read-only character guide", () => {

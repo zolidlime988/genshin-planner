@@ -7,7 +7,7 @@ import {
   Sword, UsersThree, WarningCircle, X,
 } from "@phosphor-icons/react";
 
-import type { ApiInventoryItem, ApiQueueItem, BootstrapResponse, CatalogResponse, PlanAction } from "./shared/api";
+import type { ApiInventoryItem, ApiQueueItem, BootstrapResponse, CatalogResponse, PlanAction, PlanStatus } from "./shared/api";
 import { isGenericTravelerId, parseTravelerProfileId } from "./shared/traveler";
 import { CollectionRegion } from "./CollectionControls";
 import { useCollection, type CollectionFilterOption, type CollectionSortOption } from "./useCollection";
@@ -138,7 +138,7 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
   useEffect(() => { if (initialData) return; client.getBootstrap().then(setData).catch((error: unknown) => setLoadError(error instanceof Error ? error.message : "Unable to load your planner")); }, [client, initialData]);
   if (loadError) return <main className="state-card" aria-label="Resin Runway"><WarningCircle size={38} /><h1>Planner unavailable</h1><p>{loadError}</p><button onClick={() => window.location.reload()}>Try again</button></main>;
   if (!data) return <main className="state-card" aria-label="Resin Runway"><Sparkle size={38} /><h1>Loading your runway</h1><p>Checking your plans and captured rates.</p></main>;
-  const existingCharacterIds = new Set([...data.queue, ...data.inactivePlans].map((plan) => plan.characterId));
+  const planStatuses = new Map([...data.queue, ...data.inactivePlans].map((plan) => [plan.characterId, plan.status]));
   const activeNavIndex = nav.findIndex(([label]) => label === tab);
   const pageTransitionsSupported = typeof document !== "undefined" && typeof (document as PageTransitionDocument).startViewTransition === "function";
   const mutate = async (operation: () => Promise<unknown>, success: string): Promise<boolean> => {
@@ -190,7 +190,7 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
   };
   const shared = { data, client, controls };
   const addCatalogPlan = async (character: CatalogCharacter): Promise<void> => {
-    if (existingCharacterIds.has(character.id)) return;
+    if (planStatuses.has(character.id)) return;
     const saved = await mutate(async () => (await createCharacterPlan(client, character.id)).state,
       `${character.name} added to the build queue.`);
     if (saved) setView("queue");
@@ -225,7 +225,7 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
           <button className="text-button" aria-label="Dismiss notice" onClick={() => setNotice("")}><X /></button>
         </div>}
         {tab === "Dashboard" && <Dashboard {...shared} />}
-        {tab === "Characters" && <CharactersPage client={client} existingCharacterIds={existingCharacterIds} adding={busy} onAdd={addCatalogPlan} />}
+        {tab === "Characters" && <CharactersPage client={client} planStatuses={planStatuses} adding={busy} onAdd={addCatalogPlan} />}
         {tab === "Planner" && <Planner {...shared} view={view} />}
         {tab === "Inventory" && <InventoryPage {...shared} setNotice={setNotice} refresh={refresh} notice={notice} />}
         {(tab === "Domains" || tab === "Bosses") && <RatesPage data={data} kind={tab} />}
@@ -238,7 +238,7 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
       : dialog.kind === "review" ? (dialog.mode === "ready" ? "Review ready plans" : "Mark plan as done") : `Edit ${dialog.plan.name}`}
     variant={dialog.kind === "plan" ? "wide" : "standard"} onClose={() => setDialog({ kind: "none" })}>
     {dialog.kind === "review" && <CompletionReview plans={dialog.plans} bulk={dialog.mode === "ready"} controls={controls} revision={dialog.revision} inventory={data.inventoryItems} />}
-    {dialog.kind === "add" && <AddPlanForm client={client} existingCharacterIds={existingCharacterIds} onDone={savedDialog} />}
+    {dialog.kind === "add" && <AddPlanForm client={client} planStatuses={planStatuses} onDone={savedDialog} />}
     {dialog.kind === "enka" && <EnkaForm client={client} defaultUid={data.settings.enkaUid ?? ""} done={data.inactivePlans.filter((p) => p.status === "done").map((p) => p.id)} onDone={() => savedDialog("Selected showcase progress imported.")} />}
     {dialog.kind === "plan" && <PlanForm plan={dialog.plan} client={client} onDone={() => savedDialog("Progress and target updated.")} />}
   </Dialog>}
@@ -350,14 +350,14 @@ function SettingsPage({ data, client, setNotice, refresh, notice }: { data: Boot
   </div>;
 }
 
-function AddPlanForm({ client, existingCharacterIds, onDone }: { client: Api; existingCharacterIds: ReadonlySet<string>; onDone: (message: string) => Promise<void> }) {
+function AddPlanForm({ client, planStatuses, onDone }: { client: Api; planStatuses: ReadonlyMap<string, PlanStatus>; onDone: (message: string) => Promise<void> }) {
   const [rows, setRows] = useState<CatalogResponse["characters"]>([]);
   const [selected, setSelected] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => { client.get<ReadonlyArray<CatalogResponse["characters"][number]>>("/api/catalog/characters").then(setRows).catch(() => setMessage("Catalog could not be loaded.")); }, [client]);
   const visibleRows = catalogCharacters(rows);
-  const missing = visibleRows.filter((row) => !existingCharacterIds.has(row.id));
+  const missing = visibleRows.filter((row) => !planStatuses.has(row.id));
   const collection = useCollection(missing, {
     searchText: (row) => `${row.name} ${releaseLabel(row)}`, sortOptions: catalogSort, filterOptions: catalogFilters,
     defaultSort: "version-desc", defaultFilters: catalogFilters.map((option) => option.value),
