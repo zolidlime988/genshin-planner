@@ -1,8 +1,38 @@
 import { describe, expect, test } from "vitest";
 
-import { scheduleQueue } from "./scheduler";
+import { farmCalendar, scheduleQueue } from "./scheduler";
+import type { DailyTask, ScheduledTaskInput } from "../shared/scheduler";
 
 describe("calendar scheduler", () => {
+  test("fills a closed domain's day with available tasks without losing priority the next day", () => {
+    const config = { startAt: "2026-08-10T04:00:00+07:00", serverTimeZone: "Asia/Bangkok", dailyResin: 60 };
+    const queue: ScheduledTaskInput[] = [
+      { id: "tuesday", runs: 2, resinPerRun: 20, availability: { kind: "domain", weekdays: [2] } },
+      { id: "first-ley", runs: 1, resinPerRun: 20, availability: { kind: "always" } },
+      { id: "second", runs: 4, resinPerRun: 20, availability: { kind: "always" } },
+    ];
+    const result = farmCalendar(queue, config, []);
+    expect([...result.today].map(([key, t]) => [key, t.runs])).toEqual([["first-ley", 1], ["second", 2]]);
+    expect(result.schedule.map((t) => t.completionDate)).toEqual(["2026-08-11", "2026-08-10", "2026-08-12"]);
+    const paused = farmCalendar(queue, { ...config, dailyResin: 0 }, []);
+    expect(paused.schedule[0]).toMatchObject({ resin: 40, completionDate: "" });
+    expect(paused.today.size).toBe(0);
+  });
+
+  test("retains weekly claims after the daily reset and restores the discount on Monday", () => {
+    const checked: DailyTask = { id: "old", planId: "closed", kind: "weeklyBoss", day: "2026-08-10",
+      sourceId: "A", materialId: "drop", checked: true, runs: 1, resin: 30, discounts: 1 };
+    const queue: ScheduledTaskInput[] = ["A", "B"].map((id) => ({
+      id, runs: 1, resinPerRun: 60, discountedResinPerRun: 30, availability: { kind: "weekly", sourceId: id, maxClaimsPerWeek: 1 },
+    }));
+    const view = (at: string) => farmCalendar(queue, { serverTimeZone: "Asia/Bangkok", startAt: at, weeklyDiscountedClaims: 1 }, [checked]);
+    expect(view("2026-08-11T03:59:59+07:00").spent).toBe(30);
+    const after = view("2026-08-11T04:00:00+07:00");
+    expect(after.spent).toBe(0);
+    expect(after.today.has("A")).toBe(false);
+    expect(after.today.get("B")?.resin).toBe(60);
+    expect(view("2026-08-17T04:00:00+07:00").today.get("A")?.resin).toBe(30);
+  });
   test("carries resin and schedules strict queue completion on domain weekdays plus Sunday", () => {
     expect(scheduleQueue([
       { id: "first", runs: 10, resinPerRun: 20, availability: { kind: "always" } },

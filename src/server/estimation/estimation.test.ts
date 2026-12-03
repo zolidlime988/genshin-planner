@@ -160,7 +160,7 @@ test("returns rates-not-configured and no resin fallback at World Level 10", () 
   expect(shenhe.resin.expected).toBe(0);
 });
 
-test("produces captured estimates, non-resin blockers, and strict cumulative dates and totals", () => {
+test("produces captured estimates, non-resin blockers, and overlapping dates and totals", () => {
   const input = baseInput();
   input.queue = { mode: "manual", ids: ["zhongli", "shenhe", "fischl"] };
   input.plans[0] = { ...input.plans[0]!, target: { ...input.plans[0]!.target, talents: [10, 9, 9] } };
@@ -168,11 +168,11 @@ test("produces captured estimates, non-resin blockers, and strict cumulative dat
   const result = buildEstimatesView(input);
   expect(result.queue.ids).toEqual(["zhongli", "shenhe", "fischl"]);
   expect(result.plans[0]!.canStartDate <= result.plans[0]!.completionDate).toBe(true);
-  expect(result.plans[1]!.canStartDate >= result.plans[0]!.completionDate).toBe(true);
+  expect(result.plans[1]!.canStartDate < result.plans[0]!.completionDate).toBe(true);
   expect(result.plans[1]!.materials.some((material) => material.kind === "eliteBoss" && (material.estimate?.expected.runs ?? 0) > 0)).toBe(true);
   expect(result.plans[1]!.blockers).toContain("Obtain 1 crown outside resin farming");
   expect(result.totals.resin.expected).toBe(result.plans.reduce((sum, plan) => sum + plan.resin.expected, 0));
-  expect(result.totals.completionDate).toBe(result.plans.at(-1)?.completionDate);
+  expect(result.totals.completionDate).toBe(result.plans.map((p) => p.completionDate).sort().at(-1));
 });
 
 test("selects the character's needed elite boss when multiple bosses share an elemental gem", () => {
@@ -183,4 +183,21 @@ test("selects the character's needed elite boss when multiple bosses share an el
   const eliteRows = shenhe.materials.filter((material) => material.kind === "eliteBoss");
   expect(eliteRows).toHaveLength(1);
   expect(eliteRows[0]?.materialId).toBe("coral-defender");
+});
+test("maps different drops from one weekly boss to one claim and ignores duplicate boss metadata", () => {
+  const input = baseInput();
+  input.plans = input.plans.slice(0, 2).map((p) => ({ ...p, current: { level: 80, ascension: 6, talents: [6, 6, 6] },
+    target: { level: 80, ascension: 6, talents: [7, 6, 6] } }));
+  const drops = ["113013", "113014"];
+  input.characterRequirements = input.plans.map((p, index) => ({
+    characterId: p.characterId, releaseState: "released", mappings: { ...mappings, weeklyMaterial: drops[index]! },
+  }));
+  input.sources = [...sources, ...drops.map((drop) => ({ kind: "weeklyBoss" as const, sourceId: drop, weeklyMaterialId: drop, adventureRank: 55 }))];
+  const result = buildEstimatesView(input);
+  const weekly = result.today.tasks.filter((task) => task.kind === "weeklyBoss");
+  expect(weekly).toMatchObject([{ sourceId: "Childe", planId: "shenhe" }]);
+  expect(result.plans[1]!.completionDate >= "2026-08-17").toBe(true);
+  const normal = baseInput();
+  const duplicated = { ...normal, sources: [...normal.sources, sources.find((r) => r.kind === "eliteBoss")!] };
+  expect(buildEstimatesView(duplicated)).toEqual(buildEstimatesView(normal));
 });

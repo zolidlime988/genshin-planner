@@ -5,15 +5,18 @@ import { orderQueue } from "../../domain/planning";
 import { verifyPrereleaseAggregate } from "../../domain/prerelease";
 import { calculateCharacterRequirements, calculateTalentRequirements, calculateWeaponRequirements, TALENT_REQUIREMENTS_V1 } from "../../domain/progression";
 import { CAPTURED_RATE_MASTER_V1, getEliteBossRate } from "../../domain/rates";
-import { gameDayKey, scheduleQueue } from "../../domain/scheduler";
+import { gameDayKey, farmCalendar } from "../../domain/scheduler";
+import { weeklySource } from "../providers/weekly-sources";
 import type { MaterialInventory } from "../../shared/inventory";
-import type { ScheduledTaskInput } from "../../shared/scheduler";
+import type { DailyTask, ScheduledTaskInput } from "../../shared/scheduler";
 import { estimateBootstrapInputSchema, estimatesViewSchema, type EstimateBootstrapInput, type EstimatesView, type MaterialEstimateView, type MaterialSource, type ParsedEstimateBootstrapInput, type PersistedPlanEstimate, type PlanEstimateView } from "./schemas";
 
 type Scenario = "expected" | "best" | "conservative";
 type MutableInventory = Record<string, number[]>;
 type FarmTask = Readonly<{
   key: string;
+  kind: DailyTask["kind"];
+  materialId: string;
   estimate: MaterialEstimateView;
   resinPerRun: number;
   discountedResinPerRun?: number;
@@ -133,6 +136,7 @@ const farmingFor = (input: ParsedEstimateBootstrapInput, missing: MaterialInvent
   for (const source of input.sources) {
     const ids = sourceMaterials(source);
     if (!ids.some((id) => hasNeed(missing[id]))) continue;
+    if (ids.every((id) => handled.has(id))) continue;
     if (source.kind === "eliteBoss" && !hasNeed(missing[source.bossMaterialId])) {
       const matchingNeededBoss = input.sources.some((candidate) => candidate.kind === "eliteBoss"
         && candidate.gemMaterialId === source.gemMaterialId
@@ -167,7 +171,7 @@ const farmingFor = (input: ParsedEstimateBootstrapInput, missing: MaterialInvent
       estimate = estimateWeeklyBossRuns({ weeklyMaterial: total(missing[source.weeklyMaterialId]), gemEquivalent: gemEquivalent(source.gemMaterialId === undefined ? undefined : missing[source.gemMaterialId]) }, rate, 0);
       resinPerRun = rate.standardResinCost;
       discountedResinPerRun = rate.discountedResinCost;
-      availability = { kind: "weekly", sourceId: source.sourceId, maxClaimsPerWeek: 1 };
+      availability = { kind: "weekly", sourceId: weeklySource(source.sourceId), maxClaimsPerWeek: 1 };
     } else {
       try {
         estimate = estimateLeyLineRuns(source.kind === "moraLey" ? "mora" : "experience", total(missing[source.materialId]), input.settings.worldLevel);
@@ -178,7 +182,9 @@ const farmingFor = (input: ParsedEstimateBootstrapInput, missing: MaterialInvent
     }
     const key = source.kind === "eliteBoss" || source.kind === "weeklyBoss" ? source.sourceId : source.materialId;
     materials.push({ materialId: key, kind: source.kind, missing: ids.flatMap((id) => vector(missing[id] ?? [])), estimate });
-    tasks.push({ key, estimate, resinPerRun, ...(discountedResinPerRun === undefined ? {} : { discountedResinPerRun }), availability });
+    tasks.push({ key: source.kind === "weeklyBoss" ? source.weeklyMaterialId : key,
+      kind: source.kind, materialId: ids.find((id) => hasNeed(missing[id]))!, estimate, resinPerRun,
+      ...(discountedResinPerRun === undefined ? {} : { discountedResinPerRun }), availability });
   }
   for (const [materialId, amounts] of Object.entries(missing)) {
     if (hasNeed(amounts) && !handled.has(materialId)) blockers.push(`missing-canonical-source: material ${materialId}`);
@@ -210,35 +216,50 @@ export function buildEstimatesView(unparsed: EstimateBootstrapInput): EstimatesV
   const farms = new Map(ordered.map((entry) => [entry.plan.id, farmingFor(input, missingById.get(entry.plan.id) ?? {})]));
   const fatal = (blockers: readonly string[]): boolean => blockers.some((blocker) => blocker.startsWith("missing-canonical") || blocker.startsWith("prerelease-unverified") || blocker.startsWith("invalid-progression") || blocker.startsWith("rates-not-configured"));
   const startDate = gameDayKey(new Date(input.asOf), input.settings.serverTimeZone, input.settings.resetHour);
-  const scenarioSchedules = new Map<Scenario, ReturnType<typeof scheduleQueue>>();
+  // Within a plan, prefer limited claims and rotating domains to always-open activities.
+  const rank = { weekly: 0, domain: 1, always: 2 };
+  const activities = ordered.flatMap((entry) => {
+    const farm = farms.get(entry.plan.id)!;
+    if (fatal([...entry.blockers, ...farm.blockers])) return [];
+    return farm.tasks.sort((left, right) => rank[left.availability.kind] - rank[right.availability.kind])
+      .map((task) => ({ task, planId: entry.plan.id, id: JSON.stringify([entry.plan.id, task.kind, task.key]) }));
+  });
+  const scenarioSchedules = new Map<Scenario, ReturnType<typeof farmCalendar>>();
   for (const scenario of ["expected", "best", "conservative"] as const) {
-    const tasks: ScheduledTaskInput[] = [];
-    for (const entry of ordered) {
-      const farm = farms.get(entry.plan.id)!;
-      if (fatal([...entry.blockers, ...farm.blockers])) continue;
-      farm.tasks.forEach((task, index) => tasks.push({
-        id: `${entry.plan.id}::${index}`, runs: runsFor(task, scenario), resinPerRun: task.resinPerRun,
-        ...(task.discountedResinPerRun === undefined ? {} : { discountedResinPerRun: task.discountedResinPerRun }), availability: task.availability,
-      }));
-    }
-    scenarioSchedules.set(scenario, scheduleQueue(tasks, {
+    const tasks = activities.map(({ id, task }) => ({
+      id, runs: runsFor(task, scenario), resinPerRun: task.resinPerRun,
+      ...(task.discountedResinPerRun === undefined ? {} : { discountedResinPerRun: task.discountedResinPerRun }),
+      availability: task.availability,
+    }));
+    scenarioSchedules.set(scenario, farmCalendar(tasks, {
       startAt: input.asOf, serverTimeZone: input.settings.serverTimeZone, resetHour: input.settings.resetHour,
       dailyResin: input.settings.resinPerDay, resinCap: input.settings.resinCap,
       weeklyDiscountedClaims: input.settings.weeklyDiscountedClaims,
       remainingDiscountedClaims: input.settings.remainingDiscountedClaims,
-    }));
+    }, input.checks));
   }
+  const expected = scenarioSchedules.get("expected")!;
+  const today = {
+    day: startDate, budget: expected.budget, spent: expected.spent,
+    tasks: [...expected.doneToday, ...activities.flatMap(({ id, planId, task }) => {
+      const amount = expected.today.get(id);
+      return amount ? [{ id, planId, day: startDate, kind: task.kind, materialId: task.materialId,
+        sourceId: task.availability.kind === "weekly" ? task.availability.sourceId ?? task.key : task.key,
+        ...amount, checked: false }] : [];
+    })],
+  };
+  const owners = new Map(activities.map(({ id, planId }) => [id, planId]));
   const views: PlanEstimateView[] = [];
-  let previousCompletion = startDate;
   for (const entry of ordered) {
     const missing = missingById.get(entry.plan.id) ?? {};
     const farm = farms.get(entry.plan.id)!;
     const blockers = [...entry.blockers, ...farm.blockers];
-    const scheduleFor = (scenario: Scenario) => scenarioSchedules.get(scenario)!.filter((task) => task.id.startsWith(`${entry.plan.id}::`));
+    const scheduleFor = (scenario: Scenario) => scenarioSchedules.get(scenario)!.schedule.filter((task) => owners.get(task.id) === entry.plan.id && task.resin > 0);
     const expectedSchedule = scheduleFor("expected");
-    const canStartDate = expectedSchedule[0]?.canStartDate ?? previousCompletion;
-    const completionDate = expectedSchedule.at(-1)?.completionDate ?? previousCompletion;
-    previousCompletion = completionDate;
+    const canStartDate = expectedSchedule.map((row) => row.canStartDate).sort()[0] ?? startDate;
+    const completionDate = expectedSchedule.some((row) => !row.completionDate) ? ""
+      : expectedSchedule.map((row) => row.completionDate).sort().at(-1) ?? startDate;
+    if (!completionDate) blockers.push("Increase the daily Resin budget to forecast this plan.");
     const resin = Object.fromEntries((["expected", "best", "conservative"] as const).map((scenario) => [scenario, fatal(blockers) ? 0 : scheduleFor(scenario).reduce((sum, task) => sum + task.resin, 0)])) as PlanEstimateView["resin"];
     views.push({ id: entry.plan.id, characterId: entry.plan.characterId, priority: entry.plan.priority, requirements: entry.requirements, allocation: { missing }, materials: farm.materials, resin, blockers, canStartDate, completionDate });
   }
@@ -249,7 +270,7 @@ export function buildEstimatesView(unparsed: EstimateBootstrapInput): EstimatesV
       conservative: views.reduce((sum, plan) => sum + plan.resin.conservative, 0),
     },
     blockers: views.flatMap((plan) => plan.blockers.map((blocker) => `${plan.id}: ${blocker}`)),
-    completionDate: views.at(-1)?.completionDate ?? startDate,
+    completionDate: views.some((plan) => !plan.completionDate) ? "" : views.map((plan) => plan.completionDate).sort().at(-1) ?? startDate,
   };
-  return estimatesViewSchema.parse({ queue: { mode: input.queue.mode, ids: ordered.map((entry) => entry.plan.id) }, plans: views, totals });
+  return estimatesViewSchema.parse({ today, queue: { mode: input.queue.mode, ids: ordered.map((entry) => entry.plan.id) }, plans: views, totals });
 }

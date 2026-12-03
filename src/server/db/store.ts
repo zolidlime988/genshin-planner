@@ -1,10 +1,17 @@
+import { active, planActions, readyToComplete, statusFor, writeChanges } from "./plan-actions";
+import { discoverCharacters } from "../providers/discover-characters";
+import { gameDayKey, weekKey } from "../../domain/scheduler";
+import { verifyPrereleaseAggregate } from "../../domain/prerelease";
+import type { DailyTask } from "../../shared/scheduler";
+import type { CharacterProgress, ProgressionPoint } from "../../shared/progression";
+import { characterRequirementRecordSchema, weaponRequirementRecordSchema } from "../estimation/schemas";
 import type { ApiStore } from "../api/app";
 import type { AuthenticatedUser } from "../auth";
 import { characterReleaseVersion } from "../providers/character-release-versions";
 import { fetchEnkaPreview } from "../providers/enka";
 import type { QueueOrder } from "../../shared/planning";
 import { buildEstimatesView, type EstimateBootstrapInput, type EstimatesView } from "../estimation";
-import type { BootstrapResponse } from "../../shared/api";
+import type { ApiQueueItem, BootstrapResponse } from "../../shared/api";
 
 const now = (): string => new Date().toISOString();
 const id = (): string => crypto.randomUUID();
@@ -84,13 +91,19 @@ export function createD1Store(database: D1Database): ApiStore {
       database.prepare("INSERT INTO queues (user_id, updated_at) VALUES (?, ?) ON CONFLICT(user_id) DO NOTHING").bind(user.id, timestamp),
     ]);
   };
-  const estimates = async (user: AuthenticatedUser): Promise<EstimatesView> => {
+  const getRevision = async (user: AuthenticatedUser) =>
+    (await one<{ revision: number }>(database.prepare("SELECT revision FROM queues WHERE user_id = ?").bind(user.id)))?.revision ?? 0;
+  const load = async (user: AuthenticatedUser): Promise<{ estimate: EstimatesView; state: BootstrapResponse }> => {
     await ensureUser(user);
-    const [settings, plans, inventoryRows, queue] = await Promise.all([
-      one<{ worldLevel: number; adventureRank: number; serverRegion: "America" | "Europe" | "Asia" | "TW_HK_MO"; serverTimeZone: string; resinPerDay: number; resinCap: number; weeklyDiscountedClaims: number; remainingDiscountedClaims: number }>(database.prepare("SELECT world_level AS worldLevel, adventure_rank AS adventureRank, server_region AS serverRegion, server_time_zone AS serverTimeZone, resin_per_day AS resinPerDay, resin_cap AS resinCap, weekly_discounted_claims AS weeklyDiscountedClaims, remaining_discounted_claims AS remainingDiscountedClaims FROM user_settings WHERE user_id = ?").bind(user.id)),
-      all<{ id: string; characterId: string; priority: "Must" | "Next" | "Later"; orderIndex: number; current: string; target: string; weaponId: string | null; weaponCurrent: string | null; weaponTarget: string | null; weaponRarity: 3 | 4 | 5 | null }>(database.prepare("SELECT plans.id, plans.character_id AS characterId, plans.priority, plans.order_index AS orderIndex, plans.current, plans.target, owned.weapon_id AS weaponId, owned.current AS weaponCurrent, owned.target AS weaponTarget, weapons.rarity AS weaponRarity FROM character_plans AS plans LEFT JOIN owned_weapon_instances AS owned ON owned.id = plans.target_weapon_instance_id AND owned.user_id = plans.user_id LEFT JOIN weapons ON weapons.id = owned.weapon_id WHERE plans.user_id = ?").bind(user.id)),
+    const revision = await getRevision(user);
+    const [settings, plans, inventoryRows, queue, materials, providers, capturedRates] = await Promise.all([
+      one<{ worldLevel: number; adventureRank: number; serverRegion: "America" | "Europe" | "Asia" | "TW_HK_MO"; serverTimeZone: string; displayTimeZone: string; resinPerDay: number; resinCap: number; weeklyDiscountedClaims: number; remainingDiscountedClaims: number; enkaUid: string | null; preferences: string }>(database.prepare("SELECT world_level AS worldLevel, adventure_rank AS adventureRank, server_region AS serverRegion, server_time_zone AS serverTimeZone, display_time_zone AS displayTimeZone, resin_per_day AS resinPerDay, resin_cap AS resinCap, weekly_discounted_claims AS weeklyDiscountedClaims, remaining_discounted_claims AS remainingDiscountedClaims, enka_uid AS enkaUid, preferences FROM user_settings WHERE user_id = ?").bind(user.id)),
+      all<{ id: string; characterId: string; source: string; priority: "Must" | "Next" | "Later"; roleLabel: string | null; intentTier: string; startedAt: string | null; completedAt: string | null; targetWeaponInstanceId: string | null; orderIndex: number; current: string; target: string; name: string; imageUrl: string | null; releaseState: string; version: string; sourceUrl: string; sourceProvider: string | null; sourceChannel: "stable" | "prerelease" | null; fetchedAt: string | null; etag: string | null; lastModified: string | null; verification: string | null; placeholder: number | null; changeMarker: string | null; weaponId: string | null; weaponName: string | null; weaponImageUrl: string | null; weaponRarity: 3 | 4 | 5 | null; weaponCurrent: string | null; weaponTarget: string | null; weaponRefinement: number | null }>(database.prepare("SELECT plans.id, plans.character_id AS characterId, plans.source, plans.priority, plans.role_label AS roleLabel, plans.intent_tier AS intentTier, plans.started_at AS startedAt, plans.completed_at AS completedAt, plans.target_weapon_instance_id AS targetWeaponInstanceId, plans.order_index AS orderIndex, plans.current, plans.target, characters.name, characters.asset_url AS imageUrl, characters.release_state AS releaseState, characters.version, characters.source_url AS sourceUrl, snapshots.provider AS sourceProvider, snapshots.channel AS sourceChannel, snapshots.fetched_at AS fetchedAt, snapshots.etag, snapshots.last_modified AS lastModified, snapshots.verification, COALESCE(json_extract(characters.metadata, '$.placeholder'), snapshots.placeholder) AS placeholder, requirements.change_marker AS changeMarker, owned.weapon_id AS weaponId, weapons.name AS weaponName, weapons.asset_url AS weaponImageUrl, weapons.rarity AS weaponRarity, owned.current AS weaponCurrent, owned.target AS weaponTarget, owned.refinement AS weaponRefinement FROM character_plans AS plans JOIN characters ON characters.id = plans.character_id LEFT JOIN provider_snapshots AS snapshots ON snapshots.id = characters.source_snapshot_id LEFT JOIN requirement_sets AS requirements ON requirements.entity_kind = 'character' AND requirements.entity_id = characters.id AND requirements.active = 1 LEFT JOIN owned_weapon_instances AS owned ON owned.id = plans.target_weapon_instance_id AND owned.user_id = plans.user_id LEFT JOIN weapons ON weapons.id = owned.weapon_id WHERE plans.user_id = ? ORDER BY plans.order_index").bind(user.id)),
       all<{ materialId: string; amounts: string }>(database.prepare("SELECT material_id AS materialId, amounts FROM inventory WHERE user_id = ?").bind(user.id)),
       one<{ mode: "manual" | "automatic"; itemIds: string }>(database.prepare("SELECT mode, item_ids AS itemIds FROM queues WHERE user_id = ?").bind(user.id)),
+      all<{ materialId: string; name: string; kind: string; imageUrl: string | null; sourceUrl: string; sourceStamp: string }>(database.prepare("SELECT id AS materialId, name, kind, json_extract(metadata, '$.imageUrl') AS imageUrl, source_url AS sourceUrl, source_stamp AS sourceStamp FROM materials WHERE active = 1 ORDER BY name")),
+      all<{ provider: string; activeSnapshotId: string | null; lastSuccessAt: string | null; lastError: string | null }>(database.prepare("SELECT provider, active_snapshot_id AS activeSnapshotId, last_success_at AS lastSuccessAt, last_error AS lastError FROM provider_sync_states")),
+      all<{ version: string; source: string; capturedAt: string; immutable: number; id: string }>(database.prepare("SELECT id, version, source, captured_at AS capturedAt, immutable FROM captured_rate_sets ORDER BY captured_at DESC")),
     ]);
     const order: QueueOrder = queue?.mode === "manual" ? { mode: "manual", ids: parse<string[]>(queue.itemIds) } : { mode: "automatic" };
     const inventory = Object.fromEntries(inventoryRows.map((row) => [row.materialId, parse<number[]>(row.amounts)]));
@@ -106,43 +119,100 @@ export function createD1Store(database: D1Database): ApiStore {
       try { const source = parse<{ source?: EstimateBootstrapInput["sources"][number] }>(row.metadata).source; return source === undefined ? [] : [source]; } catch { return []; }
     });
     const weaponRequirements = weaponRows.flatMap((row) => { try { return [{ weaponId: row.entityId, mappings: parse<{ mappings: EstimateBootstrapInput["weaponRequirements"][number]["mappings"] }>(row.requirements).mappings }]; } catch { return []; } });
+    const asOf = now();
+    const day = gameDayKey(new Date(asOf), settings?.serverTimeZone ?? "Asia/Bangkok", 4);
+    const checks = await all<{ task: string }>(database.prepare("SELECT task FROM daily_task_checks WHERE user_id = ? AND game_day BETWEEN ? AND ?").bind(user.id, weekKey(day, 1), day));
+    const resolvedPlans = plans.map((plan) => {
+      let weapon: ApiQueueItem["weapon"] = null;
+      if (plan.targetWeaponInstanceId && plan.weaponId && plan.weaponName && isSupportedWeaponRarity(plan.weaponRarity)
+        && plan.weaponCurrent && plan.weaponTarget) {
+        const current = parse<ProgressionPoint>(plan.weaponCurrent);
+        const target = parse<ProgressionPoint>(plan.weaponTarget);
+        weapon = {
+          instanceId: plan.targetWeaponInstanceId, weaponId: plan.weaponId, name: plan.weaponName,
+          imageUrl: plan.weaponImageUrl, rarity: plan.weaponRarity, refinement: plan.weaponRefinement ?? 1,
+          currentLevel: current.level, currentAscension: current.ascension, targetLevel: target.level, targetAscension: target.ascension,
+        };
+      }
+      const resolved = { ...plan, weapon, current: parse<CharacterProgress>(plan.current), target: parse<CharacterProgress>(plan.target) };
+      return { ...resolved, status: statusFor(resolved) };
+    });
     const input: EstimateBootstrapInput = {
-      asOf: now(), settings: { worldLevel: settings?.worldLevel ?? 8, adventureRank: settings?.adventureRank ?? 60, serverRegion: settings?.serverRegion ?? "Asia", serverTimeZone: settings?.serverTimeZone ?? "Asia/Bangkok", resinPerDay: settings?.resinPerDay ?? 180, resinCap: settings?.resinCap ?? 200, weeklyDiscountedClaims: settings?.weeklyDiscountedClaims ?? 3, remainingDiscountedClaims: settings?.remainingDiscountedClaims ?? 3, resetHour: 4 },
-      queue: order, inventory, plans: plans.map((plan) => ({ id: plan.id, characterId: plan.characterId, priority: plan.priority, orderIndex: plan.orderIndex, current: parse(plan.current), target: parse(plan.target), ...(plan.weaponId === null || plan.weaponCurrent === null || plan.weaponTarget === null || plan.weaponRarity === null ? {} : (() => { const current = parse<{ level: number; ascension: number }>(plan.weaponCurrent); const target = parse<{ level: number; ascension: number }>(plan.weaponTarget); return { weapon: { owned: { weaponId: plan.weaponId, rarity: plan.weaponRarity, currentLevel: current.level, currentAscension: current.ascension, targetLevel: target.level, targetAscension: target.ascension } } }; })()) })), characterRequirements, weaponRequirements, sources,
+      checks: checks.map((row) => parse<DailyTask>(row.task)),
+      asOf, settings: { worldLevel: settings?.worldLevel ?? 8, adventureRank: settings?.adventureRank ?? 60, serverRegion: settings?.serverRegion ?? "Asia", serverTimeZone: settings?.serverTimeZone ?? "Asia/Bangkok", resinPerDay: settings?.resinPerDay ?? 180, resinCap: settings?.resinCap ?? 200, weeklyDiscountedClaims: settings?.weeklyDiscountedClaims ?? 3, remainingDiscountedClaims: settings?.remainingDiscountedClaims ?? 3, resetHour: 4 },
+      queue: order, inventory,
+      plans: resolvedPlans.filter((p) => active(p.status)).map((p) => ({
+        id: p.id, characterId: p.characterId, priority: p.priority, orderIndex: p.orderIndex,
+        current: p.current, target: p.target, ...(p.weapon ? { weapon: { owned: p.weapon } } : {}),
+      })),
+      characterRequirements: characterRequirements.filter((row) => characterRequirementRecordSchema.safeParse(row).success),
+      weaponRequirements: weaponRequirements.filter((row) => weaponRequirementRecordSchema.safeParse(row).success),
+      sources,
     };
-    return buildEstimatesView(input);
-  };
-  const bootstrap = async (user: AuthenticatedUser): Promise<BootstrapResponse> => {
-    await ensureUser(user);
-    const [settings, plans, inventoryRows, queue, materials, providers, capturedRates] = await Promise.all([
-      one<{ worldLevel: number; adventureRank: number; serverRegion: string; serverTimeZone: string; displayTimeZone: string; resinPerDay: number; resinCap: number; weeklyDiscountedClaims: number; remainingDiscountedClaims: number; enkaUid: string | null; preferences: string }>(database.prepare("SELECT world_level AS worldLevel, adventure_rank AS adventureRank, server_region AS serverRegion, server_time_zone AS serverTimeZone, display_time_zone AS displayTimeZone, resin_per_day AS resinPerDay, resin_cap AS resinCap, weekly_discounted_claims AS weeklyDiscountedClaims, remaining_discounted_claims AS remainingDiscountedClaims, enka_uid AS enkaUid, preferences FROM user_settings WHERE user_id = ?").bind(user.id)),
-      all<{ id: string; characterId: string; source: string; priority: string; roleLabel: string | null; intentTier: string; targetWeaponInstanceId: string | null; orderIndex: number; current: string; target: string; name: string; imageUrl: string | null; releaseState: string; version: string; sourceUrl: string; sourceProvider: string | null; sourceChannel: "stable" | "prerelease" | null; fetchedAt: string | null; etag: string | null; lastModified: string | null; verification: string | null; placeholder: number | null; changeMarker: string | null; weaponId: string | null; weaponName: string | null; weaponImageUrl: string | null; weaponRarity: 3 | 4 | 5 | null; weaponCurrent: string | null; weaponTarget: string | null; weaponRefinement: number | null }>(database.prepare("SELECT plans.id, plans.character_id AS characterId, plans.source, plans.priority, plans.role_label AS roleLabel, plans.intent_tier AS intentTier, plans.target_weapon_instance_id AS targetWeaponInstanceId, plans.order_index AS orderIndex, plans.current, plans.target, characters.name, characters.asset_url AS imageUrl, characters.release_state AS releaseState, characters.version, characters.source_url AS sourceUrl, snapshots.provider AS sourceProvider, snapshots.channel AS sourceChannel, snapshots.fetched_at AS fetchedAt, snapshots.etag, snapshots.last_modified AS lastModified, snapshots.verification, COALESCE(json_extract(characters.metadata, '$.placeholder'), snapshots.placeholder) AS placeholder, requirements.change_marker AS changeMarker, owned.weapon_id AS weaponId, weapons.name AS weaponName, weapons.asset_url AS weaponImageUrl, weapons.rarity AS weaponRarity, owned.current AS weaponCurrent, owned.target AS weaponTarget, owned.refinement AS weaponRefinement FROM character_plans AS plans JOIN characters ON characters.id = plans.character_id LEFT JOIN provider_snapshots AS snapshots ON snapshots.id = characters.source_snapshot_id LEFT JOIN requirement_sets AS requirements ON requirements.entity_kind = 'character' AND requirements.entity_id = characters.id AND requirements.active = 1 LEFT JOIN owned_weapon_instances AS owned ON owned.id = plans.target_weapon_instance_id AND owned.user_id = plans.user_id LEFT JOIN weapons ON weapons.id = owned.weapon_id WHERE plans.user_id = ? ORDER BY plans.order_index").bind(user.id)),
-      all<{ materialId: string; amounts: string }>(database.prepare("SELECT material_id AS materialId, amounts FROM inventory WHERE user_id = ?").bind(user.id)),
-      one<{ mode: "manual" | "automatic"; itemIds: string }>(database.prepare("SELECT mode, item_ids AS itemIds FROM queues WHERE user_id = ?").bind(user.id)),
-      all<{ materialId: string; name: string; kind: string; imageUrl: string | null; sourceUrl: string; sourceStamp: string }>(database.prepare("SELECT id AS materialId, name, kind, json_extract(metadata, '$.imageUrl') AS imageUrl, source_url AS sourceUrl, source_stamp AS sourceStamp FROM materials WHERE active = 1 ORDER BY name")),
-      all<{ provider: string; activeSnapshotId: string | null; lastSuccessAt: string | null; lastError: string | null }>(database.prepare("SELECT provider, active_snapshot_id AS activeSnapshotId, last_success_at AS lastSuccessAt, last_error AS lastError FROM provider_sync_states")),
-      all<{ version: string; source: string; capturedAt: string; immutable: number; id: string }>(database.prepare("SELECT id, version, source, captured_at AS capturedAt, immutable FROM captured_rate_sets ORDER BY captured_at DESC")),
-    ]);
-    const estimate = await estimates(user);
+    const estimate = buildEstimatesView(input);
     const estimateById = new Map(estimate.plans.map((plan) => [plan.id, plan]));
-    const enrichedPlans = alignRowsToOrder(plans, estimate.plans.map((plan) => plan.id)).map((plan) => ({ ...plan, current: parse(plan.current), target: parse(plan.target), estimate: estimateById.get(plan.id) }));
+    const enrichedPlans = alignRowsToOrder(resolvedPlans, estimate.queue.ids)
+      .map((plan) => ({ ...plan, estimate: estimateById.get(plan.id) }));
     const inventoryByMaterial = new Map(inventoryRows.map((row) => [row.materialId, parse<number[]>(row.amounts)]));
     const normalizedSettings = settings === undefined ? { worldLevel: 8, adventureRank: 60, serverRegion: "Asia", serverTimeZone: "Asia/Bangkok", displayTimeZone: "Asia/Bangkok", resinPerDay: 180, resinCap: 200, weeklyDiscountedClaims: 3, remainingDiscountedClaims: 3, enkaUid: null } : { worldLevel: settings.worldLevel, adventureRank: settings.adventureRank, serverRegion: settings.serverRegion, serverTimeZone: settings.serverTimeZone, displayTimeZone: settings.displayTimeZone, resinPerDay: settings.resinPerDay, resinCap: settings.resinCap, weeklyDiscountedClaims: settings.weeklyDiscountedClaims, remainingDiscountedClaims: settings.remainingDiscountedClaims, enkaUid: settings.enkaUid };
     const totalNeeded = estimate.plans.reduce<Record<string, number[]>>((result, plan) => { for (const [materialId, amounts] of Object.entries(plan.allocation.missing)) { const current = result[materialId] ?? []; result[materialId] = Array.from({ length: Math.max(current.length, amounts.length) }, (_, index) => (current[index] ?? 0) + (amounts[index] ?? 0)); } return result; }, {});
     const inventoryItems = materials.filter((material) => inventoryByMaterial.has(material.materialId) || totalNeeded[material.materialId]?.some((amount) => amount > 0)).map((material) => ({ materialId: material.materialId, name: material.name, kind: material.kind, imageUrl: material.imageUrl, owned: inventoryByMaterial.get(material.materialId) ?? [], needed: totalNeeded[material.materialId] ?? [], source: { provider: null, channel: null, version: material.sourceStamp, sourceUrl: material.sourceUrl, fetchedAt: null, etag: null, lastModified: null, verification: null, placeholder: null } }));
     const rateRows = await all<{ setId: string; family: string; key: string; payload: string }>(database.prepare("SELECT set_id AS setId, family, key, payload FROM captured_rates ORDER BY family, key"));
-    return { user: { id: user.id, email: user.email }, settings: normalizedSettings, queueMode: queue?.mode ?? "automatic", queue: enrichedPlans.map((plan) => ({ id: plan.id, characterId: plan.characterId, name: plan.name, imageUrl: plan.imageUrl, releaseState: plan.releaseState as "released" | "prerelease" | "archived", version: plan.version, releaseVersion: characterReleaseVersion(plan.characterId, plan.releaseState), source: { provider: plan.sourceProvider, channel: plan.sourceChannel, version: plan.version, sourceUrl: plan.sourceUrl, fetchedAt: plan.fetchedAt, etag: plan.etag, lastModified: plan.lastModified, verification: plan.verification, placeholder: plan.placeholder === null ? null : plan.placeholder === 1 }, changeMarker: plan.changeMarker, priority: plan.priority as "Must" | "Next" | "Later", orderIndex: plan.orderIndex, roleLabel: plan.roleLabel, current: plan.current as never, target: plan.target as never, weapon: plan.targetWeaponInstanceId === null || plan.weaponId === null || plan.weaponName === null || plan.weaponRarity === null || plan.weaponCurrent === null || plan.weaponTarget === null ? null : (() => { const current = parse<{ level: number; ascension: number }>(plan.weaponCurrent); const target = parse<{ level: number; ascension: number }>(plan.weaponTarget); return { instanceId: plan.targetWeaponInstanceId, weaponId: plan.weaponId, name: plan.weaponName, imageUrl: plan.weaponImageUrl, rarity: plan.weaponRarity, refinement: plan.weaponRefinement ?? 1, currentLevel: current.level, currentAscension: current.ascension, targetLevel: target.level, targetAscension: target.ascension }; })(), estimate: { expectedResin: plan.estimate?.resin.expected ?? 0, bestResin: plan.estimate?.resin.best ?? 0, conservativeResin: plan.estimate?.resin.conservative ?? 0, blockers: plan.estimate?.blockers ?? [], canStartDate: plan.estimate?.canStartDate ?? "", completionDate: plan.estimate?.completionDate ?? "", allocationMissing: plan.estimate?.allocation.missing ?? {} } })), inventory: Object.fromEntries(inventoryItems.map((item) => [item.materialId, item.owned])), inventoryItems, estimates: { expectedResin: estimate.totals.resin.expected, blockers: estimate.totals.blockers, schedule: estimate.plans.map((plan) => ({ id: plan.id, completionDate: plan.completionDate, resin: plan.resin.expected })) }, dataStatus: { providers }, capturedRates: capturedRates.map((rate) => ({ version: rate.version, source: rate.source, capturedAt: rate.capturedAt, immutable: rate.immutable === 1, rows: rateRows.filter((row) => row.setId === rate.id).map(({ family, key, payload }) => ({ family, key, payload })) })) };
+    const items: ApiQueueItem[] = enrichedPlans.map((plan) => {
+      const { weapon } = plan;
+      const blockers = [...(plan.estimate?.blockers ?? [])];
+      if (active(plan.status)) {
+        const preview = input.characterRequirements.find((r) => r.characterId === plan.characterId)?.prerelease;
+        if (!blockers.length && (plan.placeholder || plan.releaseState === "archived" ||
+          (plan.releaseState === "prerelease" && (!preview || verifyPrereleaseAggregate(preview).status !== "verified")))) {
+          blockers.push("Progression data is unverified. Review this plan individually.");
+        }
+        if (plan.targetWeaponInstanceId && !weapon) blockers.push("Selected weapon progress is unavailable.");
+      }
+      const item: ApiQueueItem = {
+        id: plan.id, characterId: plan.characterId, name: plan.name, imageUrl: plan.imageUrl,
+        releaseState: plan.releaseState as ApiQueueItem["releaseState"], version: plan.version,
+        releaseVersion: characterReleaseVersion(plan.characterId, plan.releaseState), source: catalogSource(plan),
+        changeMarker: plan.changeMarker, priority: plan.priority, orderIndex: plan.orderIndex, roleLabel: plan.roleLabel,
+        current: plan.current, target: plan.target, weapon, status: plan.status, completedAt: plan.completedAt, ready: false,
+        estimate: {
+          expectedResin: plan.estimate?.resin.expected ?? 0, bestResin: plan.estimate?.resin.best ?? 0,
+          conservativeResin: plan.estimate?.resin.conservative ?? 0, blockers,
+          canStartDate: plan.estimate?.canStartDate ?? "", completionDate: plan.estimate?.completionDate ?? "",
+          allocationMissing: plan.estimate?.allocation.missing ?? {},
+        },
+      };
+      if (active(item.status) && item.weapon && plans.some((p) =>
+        p.id !== item.id && p.targetWeaponInstanceId === item.weapon?.instanceId)) {
+        blockers.push("This weapon instance is shared. Choose a separate weapon to close this plan.");
+      }
+      return { ...item, ready: readyToComplete(item) };
+    });
+    const today = { ...estimate.today, tasks: estimate.today.tasks.map((task) => {
+      const material = materials.find((row) => row.materialId === task.materialId);
+      return { ...task, materialName: material?.name ?? task.materialId, imageUrl: material?.imageUrl ?? null };
+    }) };
+    const state: BootstrapResponse = {
+      revision, today, user: { id: user.id, email: user.email }, settings: normalizedSettings,
+      queueMode: queue?.mode ?? "automatic", queue: items.filter((p) => active(p.status)), inactivePlans: items.filter((p) => !active(p.status)),
+      inventory: Object.fromEntries(inventoryItems.map((item) => [item.materialId, item.owned])), inventoryItems, estimates: { expectedResin: estimate.totals.resin.expected, blockers: items.flatMap((p) => p.estimate.blockers.map((b) => `${p.id}: ${b}`)), schedule: estimate.plans.map((plan) => ({ id: plan.id, completionDate: plan.completionDate, resin: plan.resin.expected })) }, dataStatus: { providers }, capturedRates: capturedRates.map((rate) => ({ version: rate.version, source: rate.source, capturedAt: rate.capturedAt, immutable: rate.immutable === 1, rows: rateRows.filter((row) => row.setId === rate.id).map(({ family, key, payload }) => ({ family, key, payload })) })) };
+    return { state, estimate };
   };
+  const bootstrap = async (user: AuthenticatedUser) => (await load(user)).state;
+  const estimates = async (user: AuthenticatedUser) => (await load(user)).estimate;
   const withBootstrap = async (user: AuthenticatedUser): Promise<unknown> => bootstrap(user);
   const requireOwnedWeaponInstance = async (user: AuthenticatedUser, instanceId: string): Promise<void> => {
     const owned = await one<{ id: string }>(database.prepare("SELECT id FROM owned_weapon_instances WHERE id = ? AND user_id = ?").bind(instanceId, user.id));
+    if (await one(database.prepare("SELECT id FROM character_plans WHERE target_weapon_instance_id = ? AND user_id = ? AND completed_at IS NOT NULL").bind(instanceId, user.id))) {
+      throw errorResponse("PLAN_DONE", "Reopen the completed plan before editing its weapon.", 409);
+    }
     if (owned === undefined) throw errorResponse("OWNED_WEAPON_NOT_FOUND", "Owned weapon instance was not found for this user", 404);
   };
   const requireEquipableWeapon = async (weaponId: string): Promise<void> => {
     const weapon = await one<{ rarity: number }>(database.prepare("SELECT rarity FROM weapons WHERE id = ?").bind(weaponId));
     if (weapon === undefined || !isSupportedWeaponRarity(weapon.rarity)) throw errorResponse("WEAPON_NOT_EQUIPPABLE", "Weapon catalog data is missing a supported rarity", 422);
   };
-  const validatePlanWeapon = async (user: AuthenticatedUser, plan: { weapon?: { instanceId?: string | undefined; weaponId: string } | undefined; targetWeaponInstanceId?: string | undefined }, fallbackId: string | null): Promise<void> => {
+  const validatePlanWeapon = async (user: AuthenticatedUser, plan: { weapon?: { instanceId?: string | undefined; weaponId: string } | undefined; targetWeaponInstanceId?: string | null | undefined }, fallbackId: string | null): Promise<void> => {
     if (plan.weapon !== undefined) {
       await requireEquipableWeapon(plan.weapon.weaponId);
       if (plan.weapon.instanceId !== undefined) await requireOwnedWeaponInstance(user, plan.weapon.instanceId);
@@ -153,6 +223,8 @@ export function createD1Store(database: D1Database): ApiStore {
   };
   return {
     bootstrap,
+    ...planActions(database, bootstrap),
+    discoverCharacters: () => discoverCharacters(database),
     catalogs: async () => {
       const [characters, weapons] = await Promise.all([
         all<{ id: string; name: string; releaseState: "released" | "prerelease" | "archived"; version: string; assetUrl: string | null } & CatalogSourceRow>(database.prepare("SELECT characters.id, characters.name, characters.release_state AS releaseState, characters.version, characters.asset_url AS assetUrl, characters.source_url AS sourceUrl, snapshots.provider AS sourceProvider, snapshots.channel AS sourceChannel, snapshots.fetched_at AS fetchedAt, snapshots.etag, snapshots.last_modified AS lastModified, snapshots.verification, COALESCE(json_extract(characters.metadata, '$.placeholder'), snapshots.placeholder) AS placeholder FROM characters LEFT JOIN provider_snapshots AS snapshots ON snapshots.id = characters.source_snapshot_id WHERE characters.release_state != 'archived' ORDER BY characters.name")),
@@ -165,20 +237,24 @@ export function createD1Store(database: D1Database): ApiStore {
     },
     createPlan: async (user, plan) => {
       await ensureUser(user);
+      const revision = await getRevision(user);
+      if (await one(database.prepare("SELECT id FROM character_plans WHERE user_id = ? AND character_id = ?").bind(user.id, plan.characterId))) {
+        throw errorResponse("EXISTING_PLAN", "This character already has a plan. Check Wishlist and Done.", 409);
+      }
       const planId = id(); const timestamp = now();
       const weaponInstanceId = plan.weapon?.instanceId ?? (plan.weapon === undefined ? plan.targetWeaponInstanceId ?? null : id());
       await validatePlanWeapon(user, plan, null);
       const statements: D1PreparedStatement[] = [];
       if (plan.weapon !== undefined && weaponInstanceId !== null) statements.push(database.prepare("INSERT INTO owned_weapon_instances (id,user_id,weapon_id,current,target,level,ascension,refinement,equipped_character_id,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET weapon_id=excluded.weapon_id,current=excluded.current,target=excluded.target,level=excluded.level,ascension=excluded.ascension,refinement=excluded.refinement,equipped_character_id=excluded.equipped_character_id,updated_at=excluded.updated_at").bind(weaponInstanceId, user.id, plan.weapon.weaponId, json({ level: plan.weapon.currentLevel, ascension: plan.weapon.currentAscension }), json({ level: plan.weapon.targetLevel, ascension: plan.weapon.targetAscension }), plan.weapon.currentLevel, plan.weapon.currentAscension, plan.weapon.refinement, plan.characterId, timestamp, timestamp));
       statements.push(database.prepare("INSERT INTO character_plans (id, user_id, character_id, source, priority, role_label, intent_tier, target_weapon_instance_id, order_index, current, target, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(planId, user.id, plan.characterId, plan.source, plan.priority, plan.roleLabel ?? null, plan.intentTier, weaponInstanceId, plan.orderIndex, json(plan.current), json(plan.target), timestamp, timestamp));
-      await database.batch(statements);
+      await writeChanges(database, user, statements, revision);
       return { planId, state: await withBootstrap(user) };
     },
     createAllPlans: async (user) => {
       await ensureUser(user);
       const catalog = await one<{ total: number }>(database.prepare("SELECT COUNT(*) AS total FROM characters WHERE release_state != 'archived' AND id NOT IN ('10000134', '10000135') AND (id NOT GLOB '1000000[57]_*' OR id = '10000005_CRYO')"));
-      const result = await database.prepare(ADD_ALL_PLANS_SQL).bind(...addAllPlanBindings(user.id, now())).run();
-      const createdCount = Number(result.meta.changes ?? 0);
+      const [result] = await writeChanges(database, user, [database.prepare(ADD_ALL_PLANS_SQL).bind(...addAllPlanBindings(user.id, now()))]);
+      const createdCount = Number(result?.meta.changes ?? 0);
       return {
         createdCount,
         skippedCount: Math.max(0, (catalog?.total ?? 0) - createdCount),
@@ -186,29 +262,31 @@ export function createD1Store(database: D1Database): ApiStore {
       };
     },
     updatePlan: async (user, planId, plan) => {
-      const existing = await one<{ id: string; current: string; target: string; source: "manual" | "enka"; priority: "Must" | "Next" | "Later"; order_index: number; character_id: string; role_label: string | null; intent_tier: "build" | "farm" | "wishlist"; target_weapon_instance_id: string | null }>(database.prepare("SELECT id, current, target, source, priority, order_index, character_id, role_label, intent_tier, target_weapon_instance_id FROM character_plans WHERE id = ? AND user_id = ?").bind(planId, user.id));
+      const revision = await getRevision(user);
+      const existing = await one<{ id: string; completed_at: string | null; current: string; target: string; source: "manual" | "enka"; priority: "Must" | "Next" | "Later"; order_index: number; character_id: string; role_label: string | null; intent_tier: "build" | "farm" | "wishlist"; target_weapon_instance_id: string | null }>(database.prepare("SELECT id, completed_at, current, target, source, priority, order_index, character_id, role_label, intent_tier, target_weapon_instance_id FROM character_plans WHERE id = ? AND user_id = ?").bind(planId, user.id));
       if (existing === undefined) return null;
+      if (existing.completed_at) throw errorResponse("PLAN_DONE", "Reopen this plan before editing it.", 409);
       const timestamp = now();
-      const weaponInstanceId = plan.weapon?.instanceId ?? (plan.weapon === undefined ? plan.targetWeaponInstanceId ?? existing.target_weapon_instance_id : id());
+      const weaponInstanceId = plan.weapon?.instanceId ?? (plan.weapon === undefined ? (plan.targetWeaponInstanceId === undefined ? existing.target_weapon_instance_id : plan.targetWeaponInstanceId) : id());
       await validatePlanWeapon(user, plan, existing.target_weapon_instance_id);
       const statements: D1PreparedStatement[] = [];
       if (plan.weapon !== undefined && weaponInstanceId !== null) statements.push(database.prepare("INSERT INTO owned_weapon_instances (id,user_id,weapon_id,current,target,level,ascension,refinement,equipped_character_id,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET weapon_id=excluded.weapon_id,current=excluded.current,target=excluded.target,level=excluded.level,ascension=excluded.ascension,refinement=excluded.refinement,equipped_character_id=excluded.equipped_character_id,updated_at=excluded.updated_at").bind(weaponInstanceId, user.id, plan.weapon.weaponId, json({ level: plan.weapon.currentLevel, ascension: plan.weapon.currentAscension }), json({ level: plan.weapon.targetLevel, ascension: plan.weapon.targetAscension }), plan.weapon.currentLevel, plan.weapon.currentAscension, plan.weapon.refinement, plan.characterId ?? existing.character_id, timestamp, timestamp));
       if (plan.weapon === undefined && plan.characterId !== undefined && plan.characterId !== existing.character_id && weaponInstanceId !== null) statements.push(database.prepare("UPDATE owned_weapon_instances SET equipped_character_id = ?, updated_at = ? WHERE id = ? AND user_id = ?").bind(plan.characterId, timestamp, weaponInstanceId, user.id));
-      statements.push(database.prepare("UPDATE character_plans SET character_id = ?, source = ?, priority = ?, role_label = ?, intent_tier = ?, target_weapon_instance_id = ?, order_index = ?, current = ?, target = ?, updated_at = ? WHERE id = ? AND user_id = ?").bind(plan.characterId ?? existing.character_id, plan.source ?? existing.source, plan.priority ?? existing.priority, plan.roleLabel ?? existing.role_label, plan.intentTier ?? existing.intent_tier, weaponInstanceId, plan.orderIndex ?? existing.order_index, json(plan.current ?? parse(existing.current)), json(plan.target ?? parse(existing.target)), timestamp, planId, user.id));
-      await database.batch(statements);
+      statements.push(database.prepare("UPDATE character_plans SET character_id = ?, source = ?, priority = ?, role_label = ?, intent_tier = ?, target_weapon_instance_id = ?, order_index = ?, current = ?, target = ?, updated_at = ? WHERE id = ? AND user_id = ?").bind(plan.characterId ?? existing.character_id, plan.source ?? existing.source, plan.priority ?? existing.priority, plan.roleLabel ?? (existing.role_label === "Wishlist" && (plan.target || plan.weapon) ? null : existing.role_label), plan.intentTier ?? ((plan.target || plan.weapon) && existing.intent_tier === "wishlist" ? "build" : existing.intent_tier), weaponInstanceId, plan.orderIndex ?? existing.order_index, json(plan.current ?? parse(existing.current)), json(plan.target ?? parse(existing.target)), timestamp, planId, user.id));
+      await writeChanges(database, user, statements, revision);
       return { planId, state: await withBootstrap(user) };
     },
     deletePlan: async (user, planId) => {
-      const result = await database.prepare("DELETE FROM character_plans WHERE id = ? AND user_id = ?").bind(planId, user.id).run();
-      return result.meta.changes > 0 ? { planId, state: await withBootstrap(user) } : null;
+      const [result] = await writeChanges(database, user, [database.prepare("DELETE FROM character_plans WHERE id = ? AND user_id = ? AND completed_at IS NULL").bind(planId, user.id)]);
+      return result!.meta.changes > 0 ? { planId, state: await withBootstrap(user) } : null;
     },
     putInventory: async (user, materialId, amounts) => {
       await ensureUser(user); const timestamp = now();
-      await database.prepare("INSERT INTO inventory (user_id, material_id, amounts, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(user_id, material_id) DO UPDATE SET amounts = excluded.amounts, updated_at = excluded.updated_at").bind(user.id, materialId, json(amounts), timestamp).run();
+      await writeChanges(database, user, [database.prepare("INSERT INTO inventory (user_id, material_id, amounts, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(user_id, material_id) DO UPDATE SET amounts = excluded.amounts, updated_at = excluded.updated_at").bind(user.id, materialId, json(amounts), timestamp)]);
       return withBootstrap(user);
     },
-    putQueue: async (user, queue) => { await ensureUser(user); await database.prepare("UPDATE queues SET mode = ?, item_ids = ?, updated_at = ? WHERE user_id = ?").bind(queue.mode, json(queue.mode === "manual" ? queue.ids : []), now(), user.id).run(); return withBootstrap(user); },
-    resetQueue: async (user) => { await ensureUser(user); await database.prepare("UPDATE queues SET mode = 'automatic', item_ids = '[]', updated_at = ? WHERE user_id = ?").bind(now(), user.id).run(); return withBootstrap(user); },
+    putQueue: async (user, queue) => { await ensureUser(user); await database.prepare("UPDATE queues SET revision = revision + 1, mode = ?, item_ids = ?, updated_at = ? WHERE user_id = ?").bind(queue.mode, json(queue.mode === "manual" ? queue.ids : []), now(), user.id).run(); return withBootstrap(user); },
+    resetQueue: async (user) => { await ensureUser(user); await database.prepare("UPDATE queues SET revision = revision + 1, mode = 'automatic', item_ids = '[]', updated_at = ? WHERE user_id = ?").bind(now(), user.id).run(); return withBootstrap(user); },
     saveEnkaPreview: async (user, preview) => {
       await ensureUser(user);
       const mappings = await all<{ id: string; metadata: string }>(database.prepare("SELECT id, metadata FROM characters")).then((rows) => new Map(rows.flatMap((row) => {
@@ -228,20 +306,27 @@ export function createD1Store(database: D1Database): ApiStore {
     },
     applyEnkaPreview: async (user, input) => {
       await ensureUser(user);
+      const revision = await getRevision(user);
       const stored = await one<{ payload: string; appliedAt: string | null }>(database.prepare("SELECT payload, applied_at AS appliedAt FROM enka_previews WHERE id = ? AND user_id = ?").bind(input.previewId, user.id));
       if (stored === undefined) throw new Response(JSON.stringify({ error: { code: "NOT_FOUND", message: "Enka preview was not found for this user" } }), { status: 404, headers: { "content-type": "application/json" } });
       if (stored.appliedAt !== null) throw errorResponse("ENKA_PREVIEW_ALREADY_APPLIED", "This Enka preview has already been applied", 409);
       const imported = parse<{ preview: { characters: { characterId: string; level: number; ascension: number; talents: readonly [number, number, number] }[] }; weapons: { itemId: string; equippedCharacterId: string; level: number; ascension: number; refinement: number }[]; reviewBlockedCharacterIds?: string[] }>(stored.payload);
       const preview = imported.preview;
-      const plans = await all<{ id: string; characterId: string; source: "manual" | "enka"; priority: string; target: string; current: string }>(database.prepare("SELECT id, character_id AS characterId, source, priority, target, current FROM character_plans WHERE user_id = ?").bind(user.id));
+      const plans = await all<{ id: string; characterId: string; source: "manual" | "enka"; priority: string; target: string; current: string; completed_at: string | null }>(database.prepare("SELECT id, character_id AS characterId, source, priority, target, current, completed_at FROM character_plans WHERE user_id = ?").bind(user.id));
       const selected = new Set(input.selectedPlanIds);
       const selectedCharacters = new Set(input.selectedCharacterIds);
       for (const plan of plans) if (selected.has(plan.id)) selectedCharacters.add(plan.characterId);
       const timestamp = now();
+      if (plans.some((plan) => plan.completed_at && selectedCharacters.has(plan.characterId))) {
+        throw errorResponse("PLAN_DONE", "Reopen completed plans before importing changes.", 409);
+      }
       const updates = plans.flatMap((plan) => {
         const character = preview.characters.find((row) => row.characterId === plan.characterId);
         if (character === undefined || !selected.has(plan.id)) return [];
-        return [database.prepare("UPDATE character_plans SET current = ?, updated_at = ? WHERE id = ? AND user_id = ?").bind(json({ level: character.level, ascension: character.ascension, talents: character.talents }), timestamp, plan.id, user.id)];
+        const current = json({ level: character.level, ascension: character.ascension, talents: character.talents });
+        return [database.prepare(`UPDATE character_plans SET
+          target = CASE WHEN intent_tier = 'wishlist' AND current = target THEN ?1 ELSE target END,
+          current = ?1, updated_at = ?2 WHERE id = ?3 AND user_id = ?4`).bind(current, timestamp, plan.id, user.id)];
       });
       const existingCharacterIds = new Set(plans.map((plan) => plan.characterId));
       const planIdsByCharacter = new Map(plans.map((plan) => [plan.characterId, plan.id]));
@@ -250,7 +335,7 @@ export function createD1Store(database: D1Database): ApiStore {
         const planId = `enka:${input.previewId}:${character.characterId}`;
         planIdsByCharacter.set(character.characterId, planId);
         const current = { level: character.level, ascension: character.ascension, talents: character.talents };
-        return [database.prepare("INSERT INTO character_plans (id, user_id, character_id, source, priority, order_index, current, target, created_at, updated_at) VALUES (?, ?, ?, 'enka', 'Next', ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING").bind(planId, user.id, character.characterId, plans.length + index, json(current), json(current), timestamp, timestamp)];
+        return [database.prepare("INSERT INTO character_plans (id, user_id, character_id, source, priority, intent_tier, order_index, current, target, created_at, updated_at) VALUES (?, ?, ?, 'enka', 'Next', 'wishlist', ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING").bind(planId, user.id, character.characterId, plans.length + index, json(current), json(current), timestamp, timestamp)];
       });
       const knownWeapons = new Map((await all<{ id: string; rarity: number }>(database.prepare("SELECT id, rarity FROM weapons"))).filter((weapon) => isSupportedWeaponRarity(weapon.rarity)).map((weapon) => [weapon.id, weapon]));
       const weaponAdds = imported.weapons.flatMap((weapon) => {
@@ -263,7 +348,7 @@ export function createD1Store(database: D1Database): ApiStore {
           database.prepare("UPDATE character_plans SET target_weapon_instance_id = ?, updated_at = ? WHERE id = ? AND user_id = ?").bind(instanceId, timestamp, planId, user.id),
         ];
       });
-      await database.batch([...updates, ...additions, ...weaponAdds, database.prepare("UPDATE enka_previews SET applied_at = ? WHERE id = ? AND user_id = ? AND applied_at IS NULL").bind(timestamp, input.previewId, user.id)]);
+      await writeChanges(database, user, [...updates, ...additions, ...weaponAdds, database.prepare("UPDATE enka_previews SET applied_at = ? WHERE id = ? AND user_id = ? AND applied_at IS NULL").bind(timestamp, input.previewId, user.id)], revision);
       return withBootstrap(user);
     },
     estimates,
@@ -274,7 +359,7 @@ export function createD1Store(database: D1Database): ApiStore {
         worldLevel: "world_level", adventureRank: "adventure_rank", serverRegion: "server_region", serverTimeZone: "server_time_zone", displayTimeZone: "display_time_zone", resinPerDay: "resin_per_day", resinCap: "resin_cap", weeklyDiscountedClaims: "weekly_discounted_claims", remainingDiscountedClaims: "remaining_discounted_claims", enkaUid: "enka_uid", preferences: "preferences",
       } as const;
       const entries = Object.entries(settings).map(([key, value]) => [columns[key as keyof typeof columns], key === "preferences" ? json(value) : value] as const);
-      await database.prepare(`UPDATE user_settings SET ${entries.map(([column]) => `${column} = ?`).join(", ")}, updated_at = ? WHERE user_id = ?`).bind(...entries.map(([, value]) => value), now(), user.id).run();
+      await writeChanges(database, user, [database.prepare(`UPDATE user_settings SET ${entries.map(([column]) => `${column} = ?`).join(", ")}, updated_at = ? WHERE user_id = ?`).bind(...entries.map(([, value]) => value), now(), user.id)]);
       return withBootstrap(user);
     },
   };

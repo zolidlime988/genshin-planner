@@ -1,0 +1,111 @@
+import { HTTPException } from "hono/http-exception";
+import type { ApiQueueItem, BootstrapResponse, PlanStatus } from "../../shared/api";
+import { characterPlanSchema, weaponDeltaSchema } from "../../shared/progression";
+import type { ApiStore } from "../api/app";
+import type { AuthenticatedUser } from "../auth";
+
+type ProgressRow = Pick<ApiQueueItem, "current" | "target" | "weapon" | "completedAt"> & {
+  intentTier: string;
+  startedAt: string | null;
+};
+
+export function statusFor({ completedAt, startedAt, current, target, weapon, intentTier }: ProgressRow): PlanStatus {
+  if (completedAt) return "done";
+  const goal = target.level > 1 || target.ascension > 0 || target.talents.some((n) => n > 1)
+    || (weapon && (weapon.targetLevel > 1 || weapon.targetAscension > 0));
+  // Imported progress without a goal and untouched bulk additions are dormant.
+  // Older edits may have retained intent_tier = 'wishlist' despite a real delta.
+  const delta = current.level !== target.level || current.ascension !== target.ascension
+    || current.talents.some((n, i) => n !== target.talents[i])
+    || weapon?.currentLevel !== weapon?.targetLevel || weapon?.currentAscension !== weapon?.targetAscension;
+  if (!goal || (intentTier === "wishlist" && !delta && !startedAt)) return "wishlist";
+  return startedAt ? "in-progress" : "queued";
+}
+
+export const active = (status: PlanStatus) => status === "queued" || status === "in-progress";
+const valid = (p: ApiQueueItem) => characterPlanSchema.safeParse(p).success
+  && (!p.weapon || weaponDeltaSchema.safeParse(p.weapon).success);
+
+export function readyToComplete(p: ApiQueueItem): boolean {
+  return active(p.status) && valid(p) && p.estimate.expectedResin === 0 && !p.estimate.blockers.length
+    && !Object.values(p.estimate.allocationMissing).some((grades) => grades.some((n) => n > 0));
+}
+
+const conflict = (message = "Your plans or inventory changed. Review the updated list and try again.") =>
+  new HTTPException(409, { message });
+
+/** D1 batches are atomic. The revision trigger aborts the whole batch on a concurrent edit. */
+export async function writeChanges(db: D1Database, user: AuthenticatedUser, changes: D1PreparedStatement[], revision?: number) {
+  const guard = db.prepare("UPDATE queues SET revision = COALESCE(?, revision) + 1 WHERE user_id = ?")
+    .bind(revision ?? null, user.id);
+  try {
+    return (await db.batch([guard, ...changes])).slice(1);
+  } catch (error) {
+    if (String(error).includes("STALE_PLANNER_REVISION")) throw conflict();
+    throw error;
+  }
+}
+
+export function planActions(db: D1Database, bootstrap: (user: AuthenticatedUser) => Promise<BootstrapResponse>): Pick<ApiStore, "planAction" | "taskCheck"> {
+  return {
+    async planAction(user, { ids, action, revision }) {
+      const state = await bootstrap(user);
+      const all = [...state.queue, ...state.inactivePlans];
+      const selected = all.filter((p) => ids.includes(p.id));
+      if (selected.length !== ids.length) throw new HTTPException(404, { message: "Plan not found." });
+      if (revision !== state.revision) throw conflict();
+      const finishing = action === "complete" || action === "complete-ready";
+      if (selected.some((p) => action === "start" ? p.status !== "queued"
+        : finishing ? !active(p.status) || (action === "complete-ready" && !p.ready)
+        : p.status !== "done")) throw conflict();
+      if (finishing && selected.some((p) => !valid(p))) throw conflict("Check the current and target values before completing this plan.");
+      if ((finishing || action === "undo") && selected.some((p) => p.weapon &&
+        all.some((other) => other.id !== p.id && other.weapon?.instanceId === p.weapon?.instanceId))) {
+        throw conflict("This weapon instance is shared. Choose a separate weapon before changing its progress.");
+      }
+      const timestamp = new Date().toISOString();
+      const statements: D1PreparedStatement[] = [];
+      const add = (sql: string) => statements.push(db.prepare(sql).bind(user.id, JSON.stringify(ids), timestamp));
+      const plans = "user_id = ?1 AND id IN (SELECT value FROM json_each(?2))";
+      const weapons = `user_id = ?1 AND id IN (SELECT target_weapon_instance_id FROM character_plans WHERE ${plans})`;
+      if (action === "start") {
+        add(`UPDATE character_plans SET started_at = ?3, updated_at = ?3 WHERE ${plans}`);
+      } else if (finishing) {
+        add(`UPDATE character_plans SET completion_snapshot = json_object(
+          'current', current, 'weapon', (SELECT current FROM owned_weapon_instances WHERE id = target_weapon_instance_id AND user_id = ?1)
+        ), current = target, completed_at = ?3, updated_at = ?3 WHERE ${plans}`);
+        add(`UPDATE owned_weapon_instances SET current = target,
+          level = json_extract(target, '$.level'), ascension = json_extract(target, '$.ascension'), updated_at = ?3 WHERE ${weapons}`);
+      } else {
+        if (action === "undo") {
+          add(`UPDATE owned_weapon_instances SET current = (
+            SELECT json_extract(completion_snapshot, '$.weapon') FROM character_plans
+            WHERE ${plans} AND target_weapon_instance_id = owned_weapon_instances.id
+          ), updated_at = ?3 WHERE ${weapons}`);
+          add(`UPDATE owned_weapon_instances SET level = json_extract(current, '$.level'),
+            ascension = json_extract(current, '$.ascension'), updated_at = ?3 WHERE ${weapons}`);
+        }
+        const restore = action === "undo" ? "current = json_extract(completion_snapshot, '$.current')" : "started_at = NULL, intent_tier = 'build'";
+        add(`UPDATE character_plans SET ${restore}, completion_snapshot = NULL, completed_at = NULL, updated_at = ?3 WHERE ${plans}`);
+      }
+      await writeChanges(db, user, statements, revision);
+      return bootstrap(user);
+    },
+    async taskCheck(user, { day, id, checked, revision }) {
+      const state = await bootstrap(user);
+      const task = state.today.tasks.find((row) => row.id === id);
+      if (day !== state.today.day || !task) throw conflict("Today's tasks changed. Review the new list.");
+      if (task.checked === checked) return state;
+      if (revision !== state.revision) throw conflict();
+      const timestamp = new Date().toISOString();
+      const changes = checked ? [
+        db.prepare("INSERT INTO daily_task_checks (user_id, game_day, task_id, task) VALUES (?, ?, ?, ?)")
+          .bind(user.id, day, id, JSON.stringify({ ...task, checked: true, characterName: state.queue.find((p) => p.id === task.planId)?.name })),
+        db.prepare("UPDATE character_plans SET started_at = COALESCE(started_at, ?), updated_at = ? WHERE user_id = ? AND id = ?")
+          .bind(timestamp, timestamp, user.id, task.planId),
+      ] : [db.prepare("DELETE FROM daily_task_checks WHERE user_id = ? AND game_day = ? AND task_id = ?").bind(user.id, day, id)];
+      await writeChanges(db, user, changes, revision);
+      return bootstrap(user);
+    },
+  };
+}

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { execFile } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -5,6 +6,11 @@ import { resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { afterEach, describe, expect, it } from "vitest";
+import { getPlatformProxy } from "wrangler";
+import { createD1Store } from "./store";
+import { createApiApp } from "../api/app";
+import { discoverCharacters } from "../providers/discover-characters";
+import type { BootstrapResponse, PlanAction } from "../../shared/api";
 
 const run = promisify(execFile);
 const roots: string[] = [];
@@ -35,3 +41,133 @@ describe("local D1 migration integration", () => {
     expect(rows[0]?.results).toEqual([{ active_snapshot_id: "good", last_error: "validation failed" }]);
   }, 20_000);
 });
+it("checks tasks, completes and restores actual weapon instances without changing inventory in local D1", async () => {
+  const root = await fixture();
+  const proxy = await getPlatformProxy<Env>({ persist: { path: resolve(root, "v3") } });
+  try {
+    const db = proxy.env.RESIN_DB;
+    const user = { id: "dev:demo@resin.runway", email: "demo@resin.runway" };
+    const store = createD1Store(db);
+    const app = createApiApp({ identity: async () => user, store });
+    const load = async () => await store.bootstrap(user) as BootstrapResponse;
+    const request = (path: string, body: unknown, method = "POST") =>
+      app.request(path, { method, body: JSON.stringify(body), headers: { "content-type": "application/json" } });
+    const send = (action: PlanAction, ids: string[], revision: number) =>
+      request("/api/character-plans/actions", { action, ids, revision });
+    const initial = await load();
+    const first = initial.queue.find((p) => p.id === "demo-shenhe")!;
+    const ids = [first.id];
+    expect(first.ready).toBe(false);
+    expect((await send("complete-ready", ids, initial.revision)).status).toBe(409);
+    const task = initial.today.tasks[0]!;
+    expect(task).toBeDefined();
+    const check = { id: task.id, day: task.day, checked: true, revision: initial.revision };
+    expect((await request("/api/daily-tasks", { ...check, day: "2000-01-01" }, "PUT")).status).toBe(409);
+    expect((await request("/api/daily-tasks", check, "PUT")).status).toBe(200);
+    expect((await request("/api/daily-tasks", check, "PUT")).status).toBe(200);
+    expect((await send("complete", ids, initial.revision)).status).toBe(409);
+    const logged = await load();
+    expect(logged.today.spent).toBe(task.resin);
+    expect(logged.queue.find((p) => p.id === task.planId)?.status).toBe("in-progress");
+    await store.putQueue(user, { mode: "manual", ids: [...initial.queue].reverse().map((p) => p.id) });
+    const reordered = await load();
+    expect(reordered.today.tasks.filter((t) => t.id === task.id)).toMatchObject([{ checked: true }]);
+    const inventory = async () => (await db.prepare("SELECT material_id, amounts FROM inventory WHERE user_id = ?").bind(user.id).all()).results;
+    const stock = await inventory();
+    const finish = await send("complete", ids, reordered.revision);
+    expect(finish.status).toBe(200);
+    const completed = await load();
+    const done = completed.inactivePlans.find((p) => p.id === first.id)!;
+    expect(done).toMatchObject({ status: "done", current: first.target, weapon: { instanceId: first.weapon!.instanceId, currentLevel: first.weapon!.targetLevel } });
+    expect(done.completedAt).toBeTruthy();
+    expect(completed.queue.some((p) => p.id === first.id)).toBe(false);
+    expect(completed.today.spent).toBe(task.resin);
+    expect((await send("undo", ids, completed.revision)).status).toBe(200);
+    const restored = await load();
+    expect(restored.queue.find((p) => p.id === first.id)).toMatchObject({ current: first.current, weapon: first.weapon });
+    expect(await inventory()).toEqual(stock);
+    expect((await request("/api/daily-tasks", { ...check, checked: false, revision: restored.revision }, "PUT")).status).toBe(200);
+    expect((await load()).today.spent).toBe(0);
+
+    // An unrelated user cannot check this user's tasks or complete their plans.
+    const other = { id: "other", email: "other@example.test" };
+    await expect(store.planAction(other, { action: "complete", ids, revision: 0 })).rejects.toMatchObject({ status: 404 });
+    await expect(store.taskCheck(other, check)).rejects.toMatchObject({ status: 409 });
+
+    await store.updatePlan(user, first.id, { current: first.target, weapon: {
+      ...first.weapon!, currentLevel: first.weapon!.targetLevel, currentAscension: first.weapon!.targetAscension,
+    } });
+    const ready = await load();
+    expect(ready.queue.find((p) => p.id === first.id)?.ready).toBe(true);
+    const stale = await send("complete-ready", [first.id, "demo-zhongli"], ready.revision);
+    expect(stale.status).toBe(409);
+    expect((await load()).queue.some((p) => p.id === first.id)).toBe(true);
+    expect((await send("complete-ready", ids, ready.revision)).status).toBe(200);
+    expect((await send("reopen", ids, (await load()).revision)).status).toBe(200);
+    expect((await load()).queue.find((p) => p.id === first.id)).toMatchObject({ status: "queued", current: first.target });
+    expect(await inventory()).toEqual(stock);
+
+    // A weapon-only goal is active. Owning the books is insufficient when non-Resin EXP is missing.
+    const levelOne = { level: 1, ascension: 0, talents: [1, 1, 1] as [number, number, number] };
+    await store.updatePlan(user, first.id, { current: levelOne, target: levelOne, intentTier: "wishlist",
+      weapon: { ...first.weapon!, currentLevel: 1, currentAscension: 0, targetLevel: 2, targetAscension: 0 } });
+    await store.putQueue(user, { mode: "manual", ids });
+    const weaponOnly = (await load()).queue[0]!;
+    expect(weaponOnly).toMatchObject({ id: first.id, status: "queued", ready: false, estimate: { expectedResin: 0 } });
+    expect(weaponOnly.estimate.blockers.length).toBeGreaterThan(0);
+    await store.putInventory(user, "weapon-xp", [100_000]);
+    const enough = await load();
+    expect(enough.queue[0]?.ready).toBe(true);
+    await store.putInventory(user, "weapon-xp", [0]);
+    expect((await send("complete-ready", ids, enough.revision)).status).toBe(409);
+    expect((await load()).queue[0]?.ready).toBe(false);
+
+    const second = initial.queue.find((p) => p.id === "demo-zhongli")!;
+    await store.putInventory(user, "weapon-xp", [100_000]);
+    await store.updatePlan(user, second.id, { current: second.target, targetWeaponInstanceId: null });
+    const group = [first.id, second.id];
+    const bulk = await load();
+    expect((await send("complete-ready", group, bulk.revision)).status).toBe(200);
+    expect((await load()).inactivePlans.filter((p) => group.includes(p.id) && p.status === "done")).toHaveLength(2);
+    expect((await send("undo", group, (await load()).revision)).status).toBe(200);
+    expect((await load()).queue).toEqual(bulk.queue);
+  } finally { await proxy.dispose(); }
+}, 35_000);
+
+it("discovers new prerelease characters without creating plans or replacing verified data", async () => {
+  const root = await fixture();
+  const proxy = await getPlatformProxy<Env>({ persist: { path: resolve(root, "v3") } });
+  try {
+    const db = proxy.env.RESIN_DB;
+    let calls = 0;
+    const provider: typeof fetch = async (url) => {
+      calls++;
+      if (typeof url !== "string") throw new Error("Expected a catalog URL");
+      if (url.endsWith("version.json")) return Response.json({ version: "7.2.54", timestamp: "1", versions: ["7.2"] });
+      return Response.json({ "10000063": { name: "Ignore this replacement" },
+        ...(url.includes("7.2.54") ? { "99990001": { name: "Anastasya" }, "99990002": { name: "Danica" } } : {}) });
+    };
+    const store = createD1Store(db);
+    const user = { id: "dev:demo@resin.runway", email: "demo@resin.runway" };
+    const before = await store.bootstrap(user) as BootstrapResponse;
+    expect(await discoverCharacters(db, provider)).toEqual({ changed: true });
+    expect(await discoverCharacters(db, provider)).toEqual({ changed: false });
+    expect(calls).toBe(3);
+    const after = await store.bootstrap(user) as BootstrapResponse;
+    expect(after.queue).toEqual(before.queue);
+    expect(after.inactivePlans).toEqual(before.inactivePlans);
+    const rows = async () => (await db.prepare("SELECT name,release_state FROM characters WHERE id IN ('99990001','99990002') ORDER BY id").all()).results;
+    const prerelease = await rows();
+    expect(prerelease).toEqual([{ name: "Anastasya", release_state: "prerelease" }, { name: "Danica", release_state: "prerelease" }]);
+    await store.createAllPlans(user);
+    const wish = (await store.bootstrap(user) as BootstrapResponse).inactivePlans.find((p) => p.name === "Anastasya")!;
+    expect(wish).toMatchObject({ status: "wishlist", ready: false });
+    await store.updatePlan(user, wish.id, { target: { level: 20, ascension: 0, talents: [1, 1, 1] } });
+    const unverified = (await store.bootstrap(user) as BootstrapResponse).queue.find((p) => p.id === wish.id)!;
+    expect(unverified).toMatchObject({ status: "queued", ready: false, estimate: { expectedResin: 0 } });
+    expect(unverified.estimate.blockers.length).toBeGreaterThan(0);
+    await db.prepare("UPDATE provider_sync_states SET last_success_at='2000', updated_at='2000' WHERE provider='lunaris-character-list'").run();
+    expect(await discoverCharacters(db, async () => new Response("", { status: 503 }))).toEqual({ changed: false, offline: true });
+    expect(await rows()).toEqual(prerelease);
+  } finally { await proxy.dispose(); }
+}, 25_000);

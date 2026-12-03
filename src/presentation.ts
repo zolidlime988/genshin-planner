@@ -1,0 +1,105 @@
+import type { ApiInventoryItem, ApiQueueItem, CatalogResponse } from "./shared/api";
+import type { CollectionFilterOption, CollectionSortOption } from "./useCollection";
+import { CRYO_TRAVELER_CHARACTER_ID, isGenericTravelerId, parseTravelerProfileId } from "./shared/traveler";
+
+export const sum = (amounts: readonly number[]): number => amounts.reduce((total, amount) => total + amount, 0);
+export const formatNumber = (value: number): string => value.toLocaleString("en-US");
+export function releaseLabel(character: Pick<ApiQueueItem, "releaseState" | "version" | "releaseVersion">): string {
+  if (character.releaseState === "prerelease") return `Prerelease · v${character.version}`;
+  const label = character.releaseState === "archived" ? "Archived" : "Released";
+  return character.releaseVersion ? `${label} · v${character.releaseVersion}` : label;
+}
+export const sourceLabel = (plan: ApiQueueItem): string => {
+  const label = releaseLabel(plan);
+  return plan.releaseState === "released" && plan.source.placeholder ? `${label} · Placeholder data` : label;
+};
+export const materialName = (item: ApiInventoryItem): string => item.kind === "experience" ? "Character EXP points" : item.kind === "weapon-xp" ? "Weapon EXP points" : item.name;
+export const humanizeBlocker = (blocker: string, inventory: ReadonlyArray<ApiInventoryItem>): string => {
+  if (/^missing-canonical-requirements: character \S+$/.test(blocker)) return "The active provider has no verified progression data for this character. Review the goal before closing this plan.";
+  if (/^missing-canonical-requirements: weapon \S+$/.test(blocker)) return "The active provider has no verified progression data for the selected weapon. Review the weapon before closing this plan.";
+  if (blocker.startsWith("prerelease-unverified:")) return "Prerelease requirements are not verified yet. Data may change.";
+  const missingSource = blocker.match(/^missing-canonical-source: material (\S+)$/);
+  if (missingSource) {
+    const materialId = missingSource[1] ?? "material";
+    const item = inventory.find((row) => row.materialId === materialId);
+    return `A farming source is not verified for ${item ? materialName(item) : materialId.replaceAll("-", " ")}.`;
+  }
+  const obtain = blocker.match(/^Obtain ([\d.]+) (\S+) outside resin farming$/);
+  if (obtain) {
+    const rawAmount = obtain[1] ?? "";
+    const materialId = obtain[2] ?? "";
+    const item = inventory.find((row) => row.materialId === materialId);
+    const amount = Number(rawAmount);
+    return `Obtain ${Number.isFinite(amount) ? formatNumber(amount) : rawAmount} ${item ? materialName(item) : materialId.replaceAll("-", " ")} outside Resin activities`;
+  }
+  return inventory.reduce((text, item) => text.replaceAll(item.materialId, materialName(item)), blocker);
+};
+
+export const compareText = (left: string, right: string): number => left.localeCompare(right, "en", { numeric: true, sensitivity: "base" });
+const versionParts = (version: string): ReadonlyArray<number> => version.match(/\d+/g)?.map(Number) ?? [];
+const compareVersion = (left: string, right: string): number => {
+  const leftParts = versionParts(left);
+  const rightParts = versionParts(right);
+  const length = Math.max(leftParts.length, rightParts.length);
+  for (let index = 0; index < length; index += 1) {
+    const compared = (leftParts[index] ?? 0) - (rightParts[index] ?? 0);
+    if (compared !== 0) return compared;
+  }
+  return 0;
+};
+type ReleaseVersion = Pick<ApiQueueItem, "releaseVersion">;
+const compareReleaseVersion = (left: ReleaseVersion, right: ReleaseVersion, direction: 1 | -1): number => {
+  const leftVersion = left.releaseVersion ?? "";
+  const rightVersion = right.releaseVersion ?? "";
+  if (leftVersion === rightVersion) return 0;
+  if (!leftVersion) return 1;
+  if (!rightVersion) return -1;
+  return direction * compareVersion(leftVersion, rightVersion);
+};
+export const releaseSortOptions: ReadonlyArray<CollectionSortOption<ReleaseVersion>> = [
+  { value: "version-desc", label: "Release version · Newest", compare: (left, right) => compareReleaseVersion(left, right, -1) },
+  { value: "version-asc", label: "Release version · Oldest", compare: (left, right) => compareReleaseVersion(left, right, 1) },
+];
+const planProgress = ({current, target, weapon}: ApiQueueItem): number =>
+  (current.level + current.ascension + sum(current.talents) + (weapon ? weapon.currentLevel + weapon.currentAscension : 0))
+  / (target.level + target.ascension + sum(target.talents) + (weapon ? weapon.targetLevel + weapon.targetAscension : 0));
+export const planSearchText = (plan: ApiQueueItem): string => [plan.name, plan.roleLabel, plan.priority, plan.weapon?.name, releaseLabel(plan), ...plan.estimate.blockers].filter(Boolean).join(" ");
+export const planSortOptions: ReadonlyArray<CollectionSortOption<ApiQueueItem>> = [
+  // The bootstrap response already follows the scheduler's queue order.
+  { value: "queue", label: "Queue order", compare: () => 0 },
+  { value: "name-asc", label: "Name · A to Z", compare: (left, right) => compareText(left.name, right.name) },
+  { value: "name-desc", label: "Name · Z to A", compare: (left, right) => compareText(right.name, left.name) },
+  ...releaseSortOptions,
+  { value: "resin-asc", label: "Remaining Resin · Lowest", compare: (left, right) => left.estimate.expectedResin - right.estimate.expectedResin },
+  { value: "resin-desc", label: "Remaining Resin · Highest", compare: (left, right) => right.estimate.expectedResin - left.estimate.expectedResin },
+  { value: "level-desc", label: "Current level · Highest", compare: (left, right) => right.current.level - left.current.level },
+  { value: "level-asc", label: "Current level · Lowest", compare: (left, right) => left.current.level - right.current.level },
+  { value: "progress-desc", label: "Progress · Highest", compare: (left, right) => planProgress(right) - planProgress(left) },
+  { value: "progress-asc", label: "Progress · Lowest", compare: (left, right) => planProgress(left) - planProgress(right) },
+];
+export function planFilterOptions(plans: ReadonlyArray<ApiQueueItem>): ReadonlyArray<CollectionFilterOption<ApiQueueItem>> {
+  const roles = [...new Set(plans.map((plan) => plan.roleLabel?.trim()).filter((role): role is string => Boolean(role)))].sort(compareText);
+  return [
+    ...(["Must", "Next", "Later"] as const).map((priority) => ({ value: `priority:${priority}`, label: priority, group: "Intent", matches: (plan: ApiQueueItem) => plan.priority === priority })),
+    ...roles.map((role) => ({ value: `role:${role}`, label: role, group: "Role tags", matches: (plan: ApiQueueItem) => plan.roleLabel === role })),
+    { value: "release:released", label: "Released", group: "Release state", matches: (plan) => plan.releaseState === "released" },
+    { value: "release:prerelease", label: "Prerelease", group: "Release state", matches: (plan) => plan.releaseState === "prerelease" },
+    { value: "state:blocked", label: "Blocked", group: "Planning state", matches: (plan) => plan.estimate.blockers.length > 0 },
+    { value: "state:ready", label: "Ready to mark done", group: "Planning state", matches: (plan) => plan.ready },
+    { value: "state:missing-weapon", label: "Missing weapon", group: "Planning state", matches: (plan) => plan.weapon === null },
+    { value: "state:changed", label: "Requirements changed", group: "Planning state", matches: (plan) => Boolean(plan.changeMarker) },
+  ];
+}
+
+export const catalogCharacters = (rows: CatalogResponse["characters"]) => rows.filter((row) =>
+  row.releaseState !== "archived" && !isGenericTravelerId(row.id) && (!parseTravelerProfileId(row.id) || row.id === CRYO_TRAVELER_CHARACTER_ID));
+export type CatalogCharacter = CatalogResponse["characters"][number];
+export const catalogSort: ReadonlyArray<CollectionSortOption<CatalogCharacter>> = [
+    { value: "name-asc", label: "Name · A to Z", compare: (left, right) => compareText(left.name, right.name) },
+    { value: "name-desc", label: "Name · Z to A", compare: (left, right) => compareText(right.name, left.name) },
+    ...releaseSortOptions,
+  ];
+export const catalogFilters: ReadonlyArray<CollectionFilterOption<CatalogCharacter>> = [
+    { value: "release:released", label: "Released", group: "Release state", matches: (row) => row.releaseState === "released" },
+    { value: "release:prerelease", label: "Prerelease", group: "Release state", matches: (row) => row.releaseState === "prerelease" },
+  ];

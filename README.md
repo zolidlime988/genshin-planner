@@ -28,6 +28,10 @@ After creating a D1 database, replace the placeholder `database_id` in `wrangler
 
 `bun run sync:providers --dry-run` validates the Lunaris manifest, stable and prerelease lists, progression details, material metadata, weapon aggregates, and released domain calendars without writing to D1.
 
+Characters automatically checks Lunaris for new names and portraits when opened and periodically while visible. D1 shares successful checks for six hours and keeps the saved catalog if a check fails. New prereleases appear without a plan. The full sync below is still required to verify progression costs.
+
+Planner manages the active queue, Wishlist and Done. Dashboard tasks and forecast dates use the same calendar with a 04:00 server reset. Checking runs spends today's planned Resin and starts a plan. Add actual drops to Inventory separately. Completing a plan copies the character and weapon targets to Current without spending inventory. Undo restores the earlier values, while Reopen keeps the achieved values. Apply the additive D1 migrations before running an updated app.
+
 Run `bun run sync:providers:local` to load the catalog and verified requirement mappings into the local `RESIN_DB`. This command needs no remote database ID. Add `--force` to reimport data when the provider's ETag is unchanged.
 
 The GitHub Actions workflow runs on manual dispatch. It reads ETag and Last-Modified values from D1, stages the new rows, preserves plan foreign keys, and archives removed prerelease entries. A failed sync leaves the active snapshot intact. Entries with missing details, aggregates, materials, or enrichment stay searchable as placeholders until their requirements can be verified.

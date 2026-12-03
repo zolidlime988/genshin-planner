@@ -1,3 +1,4 @@
+import { HTTPException } from "hono/http-exception";
 import { Hono } from "hono";
 import { z } from "zod";
 
@@ -15,9 +16,9 @@ const planFieldsSchema = z.object({
   source: z.enum(["manual", "enka"]).default("manual"),
   priority: prioritySchema.default("Next"),
   orderIndex: z.number().int().nonnegative().default(0),
-  roleLabel: z.string().min(1).max(80).optional(),
+  roleLabel: z.string().trim().max(80).optional(),
   intentTier: z.enum(["build", "farm", "wishlist"]).default("build"),
-  targetWeaponInstanceId: z.string().min(1).optional(),
+  targetWeaponInstanceId: z.string().min(1).nullable().optional(),
   weapon: z.object({ instanceId: z.string().min(1).optional(), weaponId: z.string().regex(/^\d+$/), currentLevel: z.number().int().min(1).max(90), currentAscension: z.number().int().min(0).max(6), targetLevel: z.number().int().min(1).max(90), targetAscension: z.number().int().min(0).max(6), refinement: z.number().int().min(1).max(5) }).superRefine((weapon, context) => {
     if (weapon.targetLevel < weapon.currentLevel || weapon.targetAscension < weapon.currentAscension) context.addIssue({ code: "custom", message: "Weapon target cannot be behind current progress" });
   }).optional(),
@@ -37,10 +38,21 @@ const planPatchSchema = planFieldsSchema.partial().superRefine((value, context) 
 const settingsSchema = z.object({ worldLevel: z.number().int().min(0).max(11).optional(), adventureRank: z.number().int().min(1).max(60).optional(), serverRegion: z.enum(["America", "Europe", "Asia", "TW_HK_MO"]).optional(), serverTimeZone: z.string().min(1).optional(), displayTimeZone: z.string().min(1).optional(), resinPerDay: z.number().int().min(0).max(360).optional(), resinCap: z.number().int().min(160).max(200).optional(), weeklyDiscountedClaims: z.number().int().min(0).max(3).optional(), remainingDiscountedClaims: z.number().int().min(0).max(3).optional(), enkaUid: z.string().regex(/^\d+$/).optional(), preferences: z.record(z.string(), z.unknown()).optional() }).refine((value) => Object.keys(value).length > 0, "At least one setting is required");
 const enkaPreviewRequestSchema = z.object({ uid: z.string().regex(/^\d+$/) });
 const enkaApplySchema = z.object({ previewId: z.string().min(1), selectedPlanIds: z.array(z.string().min(1)).default([]), selectedCharacterIds: z.array(z.string().regex(/^\d+$/)).default([]) });
+const revision = z.number().int().nonnegative();
+const planActionSchema = z.object({
+  revision,
+  action: z.enum(["start", "complete", "complete-ready", "undo", "reopen"]),
+  ids: z.array(z.string().min(1)).min(1).max(500),
+}).refine(({ ids, action }) => new Set(ids).size === ids.length
+  && (ids.length === 1 || action === "complete-ready" || action === "undo"));
+const taskCheckSchema = z.object({ revision, day: z.iso.date(), id: z.string().min(1), checked: z.boolean() });
 
 export type ApiStore = Readonly<{
   bootstrap(user: AuthenticatedUser): Promise<unknown>;
   catalogs(): Promise<unknown>;
+  discoverCharacters(): Promise<unknown>;
+  planAction(user: AuthenticatedUser, command: z.infer<typeof planActionSchema>): Promise<unknown>;
+  taskCheck(user: AuthenticatedUser, check: z.infer<typeof taskCheckSchema>): Promise<unknown>;
   createPlan(user: AuthenticatedUser, plan: z.infer<typeof planSchema>): Promise<unknown>;
   createAllPlans(user: AuthenticatedUser): Promise<unknown>;
   updatePlan(user: AuthenticatedUser, id: string, plan: z.infer<typeof planPatchSchema>): Promise<object | null>;
@@ -77,6 +89,11 @@ const parseBody = async <T extends z.ZodType>(request: Request, schema: T): Prom
 
 export function createApiApp(options: Readonly<{ store: ApiStore; identity: IdentityResolver }>) {
   const app = new Hono<AppBindings>();
+  app.onError((error) => {
+    if (error instanceof HTTPException) return failure(error.status === 409 ? "PLANNER_CONFLICT" : "REQUEST_ERROR", error.message, error.status);
+    if (error instanceof Response) return error;
+    return failure("REQUEST_FAILED", "Could not load or update your planner. Please try again.", 500);
+  });
   app.use("/api/*", async (context, next) => {
     try {
       context.set("user", await options.identity(context.req.raw));
@@ -88,6 +105,15 @@ export function createApiApp(options: Readonly<{ store: ApiStore; identity: Iden
   });
   app.get("/api/bootstrap", async (context) => context.json(await options.store.bootstrap(context.get("user"))));
   app.get("/api/catalog/characters", async (context) => context.json((await options.store.catalogs() as { characters: unknown }).characters));
+  app.post("/api/catalog/characters/discover", async (context) => context.json(await options.store.discoverCharacters()));
+  app.post("/api/character-plans/actions", async (context) => {
+    const command = await parseBody(context.req.raw, planActionSchema);
+    return command instanceof Response ? command : context.json(await options.store.planAction(context.get("user"), command));
+  });
+  app.put("/api/daily-tasks", async (context) => {
+    const check = await parseBody(context.req.raw, taskCheckSchema);
+    return check instanceof Response ? check : context.json(await options.store.taskCheck(context.get("user"), check));
+  });
   app.get("/api/catalog/weapons", async (context) => context.json((await options.store.catalogs() as { weapons: unknown }).weapons));
   app.post("/api/character-plans", async (context) => {
     const plan = await parseBody(context.req.raw, planSchema);

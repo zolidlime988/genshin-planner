@@ -132,6 +132,9 @@ export const characterPlans = sqliteTable("character_plans", {
   intentTier: text("intent_tier", { enum: ["build", "farm", "wishlist"] }).notNull().default("build"),
   targetWeaponInstanceId: text("target_weapon_instance_id").references(() => ownedWeaponInstances.id),
   orderIndex: integer("order_index").notNull().default(0),
+  startedAt: text("started_at"),
+  completedAt: text("completed_at"),
+  completionSnapshot: text("completion_snapshot"),
   current: text("current").notNull(),
   target: text("target").notNull(),
   ...timestamps,
@@ -145,11 +148,19 @@ export const inventory = sqliteTable("inventory", {
 }, (table) => [primaryKey({ columns: [table.userId, table.materialId] })]);
 
 export const queues = sqliteTable("queues", {
+  revision: integer("revision").notNull().default(0),
   userId: text("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
   mode: text("mode", { enum: ["manual", "automatic"] }).notNull().default("automatic"),
   itemIds: text("item_ids").notNull().default("[]"),
   updatedAt: text("updated_at").notNull(),
 });
+
+export const dailyTaskChecks = sqliteTable("daily_task_checks", {
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  gameDay: text("game_day").notNull(),
+  taskId: text("task_id").notNull(),
+  task: text("task").notNull(),
+}, (table) => [primaryKey({ columns: [table.userId, table.gameDay, table.taskId] })]);
 
 export const worldLevels = sqliteTable("world_levels", {
   worldLevel: integer("world_level").primaryKey(),
