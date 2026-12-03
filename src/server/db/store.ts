@@ -137,6 +137,8 @@ export function createD1Store(database: D1Database): ApiStore {
         }
         if (plan.targetWeaponInstanceId && !weapon) blockers.push("Selected weapon progress is unavailable.");
       }
+      const incompleteCosts = blockers.some((blocker) => /^(missing-canonical-requirements|prerelease-unverified|invalid-progression|Progression data is unverified|Selected weapon progress is unavailable)/.test(blocker));
+      const moraRequired = incompleteCosts ? undefined : plan.estimate?.requirements.mora?.[0];
       const item: ApiQueueItem = {
         id: plan.id, characterId: plan.characterId, name: plan.name, imageUrl: plan.imageUrl,
         releaseState: plan.releaseState as ApiQueueItem["releaseState"], version: plan.version,
@@ -148,6 +150,7 @@ export function createD1Store(database: D1Database): ApiStore {
           conservativeResin: plan.estimate?.resin.conservative ?? 0, blockers,
           canStartDate: plan.estimate?.canStartDate ?? "", completionDate: plan.estimate?.completionDate ?? "",
           allocationMissing: plan.estimate?.allocation.missing ?? {},
+          ...(moraRequired === undefined ? {} : { moraRequired }),
         },
       };
       if (active(item.status) && item.weapon && plans.some((p) =>

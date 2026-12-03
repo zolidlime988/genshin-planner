@@ -10,7 +10,13 @@ export type ApiQueueItem = Readonly<{
   status: PlanStatus;
   ready: boolean;
   completedAt: string | null;
-  id: string; characterId: string; name: string; imageUrl: string | null; releaseState: "released" | "prerelease" | "archived"; version: string; releaseVersion: string | null; source: ApiSourceMetadata; changeMarker: string | null; priority: Priority; orderIndex: number; roleLabel: string | null; current: CharacterProgress; target: CharacterProgress; weapon: WeaponDisplay | null; estimate: Readonly<{ expectedResin: number; bestResin: number; conservativeResin: number; blockers: ReadonlyArray<string>; canStartDate: string; completionDate: string; allocationMissing: Readonly<Record<string, ReadonlyArray<number>>> }> }>;
+  id: string; characterId: string; name: string; imageUrl: string | null; releaseState: "released" | "prerelease" | "archived"; version: string; releaseVersion: string | null; source: ApiSourceMetadata; changeMarker: string | null; priority: Priority; orderIndex: number; roleLabel: string | null; current: CharacterProgress; target: CharacterProgress; weapon: WeaponDisplay | null;
+  estimate: Readonly<{
+    expectedResin: number; bestResin: number; conservativeResin: number; blockers: ReadonlyArray<string>;
+    canStartDate: string; completionDate: string; allocationMissing: Readonly<Record<string, ReadonlyArray<number>>>;
+    moraRequired?: number;
+  }>;
+}>;
 export type ApiInventoryItem = Readonly<{ materialId: string; name: string; kind: string; imageUrl: string | null; owned: ReadonlyArray<number>; needed: ReadonlyArray<number>; source: ApiSourceMetadata }>;
 export type BootstrapResponse = Readonly<{
   revision: number;

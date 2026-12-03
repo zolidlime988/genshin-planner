@@ -131,16 +131,52 @@ describe("Resin Runway UI", () => {
     fireEvent.click(screen.getByRole("button", { name: "Planner" }));
     fireEvent.click(screen.getByRole("button", { name: "Details for Traveler · Cryo" }));
 
-    const card = screen.getByText("Ascended Sample: Queen").closest<HTMLElement>(".material")!;
+    const weeklyBossMaterials = screen.getByRole("region", { name: "Weekly Boss Material" });
+    const card = within(weeklyBossMaterials).getByRole("listitem");
+    expect(within(card).getByText("Ascended Sample: Queen")).toBeInTheDocument();
     const img = () => card.querySelector("img")!;
     for (const url of [missingEnkaUrl, nanoka, lunaris]) {
       expect(img()).toHaveAttribute("src", url);
       fireEvent.error(img());
     }
     expect(within(card).getByRole("img", { name: "Artwork unavailable" })).toBeInTheDocument();
-    expect(within(card).getByText("Weekly Boss Material")).toBeInTheDocument();
-    expect(screen.getByText("Character EXP points").closest(".material")?.querySelector("img"))
+    expect(within(weeklyBossMaterials).getByRole("heading", { name: "Weekly Boss Material" })).toBeInTheDocument();
+    const experience = screen.getByRole("region", { name: "Character EXP" });
+    expect(within(experience).getByRole("listitem").querySelector("img"))
       .toHaveAttribute("src", "https://enka.network/ui/UI_ItemIcon_104003.png");
+  });
+
+  it.each([
+    { moraMissing: 0, covered: "5,397,530" },
+    { moraMissing: 397_530, covered: "5,000,000" },
+  ])("groups shortages by material type and shows Mora when $moraMissing is still needed", ({ moraMissing, covered }) => {
+    const gem = { materialId: "104161", name: "Shivada Jade Sliver", kind: "gem", imageUrl: null, owned: [0, 9, 0, 0], needed: [1, 0, 9, 6], source };
+    const boss = { ...gem, materialId: "113001", name: "Boss drop", kind: "boss-drop", owned: [], needed: [46] };
+    const plan = {
+      ...shenhe,
+      estimate: {
+        ...shenhe.estimate,
+        moraRequired: 5_397_530,
+        allocationMissing: { mora: [moraMissing], [gem.materialId]: gem.needed, [boss.materialId]: boss.needed },
+      },
+    };
+    render(<App initialData={{ ...dashboard, queue: [plan], inventoryItems: [gem, boss] }} client={client} />);
+    fireEvent.click(screen.getByRole("button", { name: "Planner" }));
+    fireEvent.click(screen.getByRole("button", { name: "Details for Shenhe" }));
+
+    const materials = screen.getByRole("region", { name: "Materials still needed" });
+    const currency = within(materials).getByRole("region", { name: "Currency" });
+    expect(within(currency).getByText("Mora")).toBeInTheDocument();
+    expect(within(currency).getByText(`${moraMissing.toLocaleString("en-US")} needed`)).toBeInTheDocument();
+    expect(within(currency).getByText(`5,397,530 required · ${covered} covered by Inventory`)).toBeInTheDocument();
+
+    const gems = within(materials).getByRole("region", { name: "Ascension Gem" });
+    expect(within(gems).getByText("Shivada Jade")).toBeInTheDocument();
+    for (const [grade, amount] of [["Sliver", "1"], ["Fragment", "0"], ["Chunk", "9"], ["Gemstone", "6"]] as const) {
+      expect(within(gems).getByText(grade).nextElementSibling).toHaveTextContent(amount);
+    }
+    const bosses = within(materials).getByRole("region", { name: "Boss Material" });
+    expect(within(bosses).getByText("46 needed")).toBeInTheDocument();
   });
 
   it("moves every queue item and persists manual order", async () => {

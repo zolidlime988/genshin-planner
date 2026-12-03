@@ -182,6 +182,7 @@ it("discovers new prerelease characters without creating plans or replacing veri
     const unverified = (await store.bootstrap(user) as BootstrapResponse).queue.find((p) => p.id === wish.id)!;
     expect(unverified).toMatchObject({ status: "queued", ready: false, estimate: { expectedResin: 0 } });
     expect(unverified.estimate.blockers.length).toBeGreaterThan(0);
+    expect(unverified.estimate.moraRequired).toBeUndefined();
     await db.prepare("UPDATE provider_sync_states SET last_success_at='2000', updated_at='2000' WHERE provider='lunaris-character-list'").run();
     expect(await discoverCharacters(db, async () => new Response("", { status: 503 }))).toEqual({ changed: false, offline: true });
     expect(await rows()).toEqual(prerelease);
@@ -220,7 +221,15 @@ it("publishes a full master and its change report together under actual D1 restr
     const current = { level:1, ascension:0, talents:[1,1,1] as [number,number,number] };
     const target = { level:90, ascension:6, talents:[10,10,10] as [number,number,number] };
     const { planId, state } = await store.createPlan(user,{ characterId:"10000999", source:"manual", intentTier:"build", priority:"Next", orderIndex:0, current, target }) as { planId:string; state:BootstrapResponse };
-    expect(state.queue[0]).toMatchObject({ releaseState:"prerelease", source:{ placeholder:false }, estimate:{ expectedResin:0, allocationMissing:{ "105":[46], "110":[9,63,114], "113095":[18] } } });
+    expect(state.queue[0]).toMatchObject({
+      releaseState: "prerelease",
+      source: { placeholder: false },
+      estimate: {
+        expectedResin: 0,
+        moraRequired: 7_050_030,
+        allocationMissing: { "105": [46], "110": [9, 63, 114], "113095": [18], mora: [7_050_030] },
+      },
+    });
     expect(state.queue[0]?.estimate.blockers).toContain("missing-canonical-source: material 113095");
     expect(state.inventoryItems).toContainEqual(expect.objectContaining({ materialId:"113095", name:"Material #113095", needed:[18] }));
     await store.updatePlan(user,planId,{ target:{ ...target, talents:[6,6,6] } });

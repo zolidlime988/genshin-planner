@@ -100,11 +100,21 @@
 .row-buttons { margin-left: auto; }
 .remove-plan { color: #914622; }
 .plan-details .hero-progress { margin: 12px 0; }
-.plan-details .materials { display: flex; flex-wrap: wrap; gap: 12px; overflow: visible; }
-.plan-details .material { flex-basis: 102px; align-content: start; }
-.plan-details .material-name { width: 100%; white-space: normal; overflow-wrap: anywhere; font-size: 12px; }
-.plan-details .material-kind { color: #4b5e72; font-size: 10px; line-height: 1.25; text-wrap: balance; }
 .plan-details h3 { font-size: 16px; }
+.material-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr)); gap: 9px; margin-top: 10px; }
+.material-group { min-width: 0; padding: 10px; border: 1px solid #e2d5bf; border-radius: 8px; background: #fffcf6; }
+.material-group h4 { margin: 0 0 8px; color: #70502b; font-size: 12px; }
+.material-group ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.material-need { display: grid; grid-template-columns: 42px minmax(0, 1fr); align-items: start; gap: 8px; }
+.material-need .material-art { width: 42px; height: 42px; object-fit: contain; border: 2px solid #58728c; border-radius: 7px; background: #234769; }
+.material-name { display: block; color: #23354b; font-size: 12px; font-weight: 700; overflow-wrap: anywhere; }
+.material-need strong, .material-need small { display: block; margin-top: 2px; }
+.material-need strong { font-size: 12px; }
+.material-need small { color: #4b5e72; font-size: 11px; }
+.material-grades { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 0; font-size: 11px; }
+.material-grades > div { display: flex; gap: 4px; padding: 2px 5px; border-radius: 4px; background: #f3ecdf; }
+.material-grades dt { color: #4b5e72; }
+.material-grades dd { margin: 0; font-weight: 800; font-variant-numeric: tabular-nums; }
 .plan-row .blocker-note { width: fit-content; border-radius: 5px; color: #8d4121; padding: 5px 9px; margin: 10px 0 0; }
 .detail-stats { padding: 12px; gap: 8px 20px; color: #526276; font-size: 13px; }
 .detail-stats strong { color: #70502b; }

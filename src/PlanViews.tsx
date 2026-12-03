@@ -13,20 +13,68 @@ import { MaterialGuide } from "./MaterialGuide";
 import { useCollection, type CollectionSortOption } from "./useCollection";
 import {
   catalogCharacters, catalogFilters, catalogSort, formatNumber, humanizeBlocker, materialKindLabel, materialName,
-  planFilterOptions, planSearchText, planSortOptions, releaseLabel, releaseSortOptions, sourceLabel, sum, type CatalogCharacter,
+  planFilterOptions, planSearchText, planSortOptions, releaseLabel, releaseSortOptions, sourceLabel, type CatalogCharacter,
 } from "./presentation";
 
 function ProgressMetric({ label, current, target, visual = "bar", icon: MetricIcon }: { label: string; current: number; target: number; visual?: "bar" | "ascension" | "talent"; icon?: Icon }) {
   const percent = Math.min(100, Math.round((current / Math.max(1, target)) * 100));
   return <div className={`progress-metric ${visual}`}><span>{label}</span>{visual === "ascension" && <div className="ascension-marks" aria-hidden="true">{Array.from({ length: 6 }, (_, index) => <Diamond key={index} weight={index < current ? "fill" : "regular"} />)}</div>}{visual === "talent" && MetricIcon && <MetricIcon className="talent-icon" size={28} weight="duotone" aria-hidden="true" />}<strong>{current} <small>/ {target}</small></strong>{visual === "bar" && <i><b style={{ width: `${percent}%` }} /></i>}</div>;
 }
-function MaterialChip({ item, missing }: { item: ApiInventoryItem; missing: readonly number[] }) {
-  return <div className="material">
-    <MaterialAssetImage src={item.imageUrl} materialId={item.materialId} />
-    <span className="material-name">{materialName(item)}</span>
-    <small className="material-kind">{materialKindLabel(item.kind)}</small>
-    <strong>{formatNumber(sum(missing))} needed</strong>
-  </div>;
+const materialGrades = new Map([
+  ["gem", ["Sliver", "Fragment", "Chunk", "Gemstone"]],
+  ["talent-book", ["Teachings", "Guide", "Philosophies"]],
+]);
+type MaterialNeed = {
+  id: string; name: string; kind: string; imageUrl: string | null;
+  missing: readonly number[]; totalRequired?: number;
+};
+
+function MaterialNeeds({ estimate, inventoryItems }: { estimate: ApiQueueItem["estimate"]; inventoryItems: BootstrapResponse["inventoryItems"] }) {
+  const { allocationMissing, moraRequired } = estimate;
+  const moraMissing = allocationMissing.mora?.[0] ?? 0;
+  const groups = new Map<string, MaterialNeed[]>();
+  if (moraRequired !== undefined || moraMissing > 0) {
+    groups.set(materialKindLabel("currency"), [{
+      id: "mora", name: "Mora", kind: "currency",
+      imageUrl: inventoryItems.find((item) => item.materialId === "mora")?.imageUrl ?? null,
+      missing: [moraMissing], ...(moraRequired === undefined ? {} : { totalRequired: moraRequired }),
+    }]);
+  }
+  for (const item of inventoryItems) {
+    const missing = allocationMissing[item.materialId];
+    if (item.materialId === "mora" || !missing?.some((amount) => amount > 0)) continue;
+    const kind = item.kind;
+    let name = materialName(item);
+    if (missing.length > 1 && kind === "gem") name = name.replace(/ (Sliver|Fragment|Chunk|Gemstone)$/, "");
+    if (missing.length > 1 && kind === "talent-book") name = name.replace(/^(Teachings|Guide|Philosophies) of /, "");
+    const entry = { id: item.materialId, name, kind, imageUrl: item.imageUrl, missing };
+    const category = materialKindLabel(kind);
+    const group = groups.get(category);
+    if (group) group.push(entry);
+    else groups.set(category, [entry]);
+  }
+  if (!groups.size) return null;
+  return <section className="needed-materials" aria-label="Materials still needed">
+    <h3>Materials still needed</h3>
+    <div className="material-groups">{[...groups].map(([category, items]) => <section className="material-group" aria-label={category} key={category}>
+      <h4>{category}</h4>
+      <ul>{items.map(({ id, name, kind, imageUrl, missing, totalRequired }) => <li className="material-need" key={id}>
+        <MaterialAssetImage src={imageUrl} materialId={id} />
+        <div>
+          <span className="material-name">{name}</span>
+          {missing.length > 1 ? <dl className="material-grades" aria-label={`${name} needed by grade`}>
+            {missing.map((amount, index) => {
+              const grade = materialGrades.get(kind)?.[index] ?? `Grade ${index + 1}`;
+              return <div key={grade}><dt>{grade}</dt><dd>{formatNumber(amount)}</dd></div>;
+            })}
+          </dl> : <strong>{formatNumber(missing[0] ?? 0)} needed</strong>}
+          {totalRequired !== undefined && <small>
+            {formatNumber(totalRequired)} required · {formatNumber(totalRequired - (missing[0] ?? 0))} covered by Inventory
+          </small>}
+        </div>
+      </li>)}</ul>
+    </section>)}</div>
+  </section>;
 }
 
 const states: Record<PlanStatus, { label: string; icon: Icon }> = {
@@ -186,8 +234,6 @@ export function Dashboard(props: ScreenProps) {
 }
 
 function PlanDetails({ plan, data }: { plan: ApiQueueItem; data: BootstrapResponse }) {
-  const missing = plan.estimate.allocationMissing;
-  const items = data.inventoryItems.filter((item) => sum(missing[item.materialId] ?? []) > 0);
   return <div className="plan-details">
     <div className="hero-progress">
       <ProgressMetric label="Level" current={plan.current.level} target={plan.target.level} />
@@ -201,9 +247,7 @@ function PlanDetails({ plan, data }: { plan: ApiQueueItem; data: BootstrapRespon
         {plan.weapon && <small>Lv. {plan.weapon.currentLevel} → {plan.weapon.targetLevel} · R{plan.weapon.refinement}</small>}
       </div>
     </div>
-    {items.length > 0 && <><h3>Materials still needed</h3><div className="materials">
-      {items.map((item) => <MaterialChip key={item.materialId} item={item} missing={missing[item.materialId]!} />)}
-    </div></>}
+    <MaterialNeeds estimate={plan.estimate} inventoryItems={data.inventoryItems} />
     {plan.status !== "wishlist" && plan.status !== "done" && !unknownCost(plan) && <div className="detail-stats">
       <strong>Estimated Resin Needed · {formatNumber(plan.estimate.expectedResin)}</strong>
       <span>{budgetDays(plan.estimate.expectedResin, data.settings.resinPerDay)}</span>
