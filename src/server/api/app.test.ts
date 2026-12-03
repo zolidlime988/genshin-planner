@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import { syncTestDB } from "../../test/master-sync-fixtures";
+import { launchSync, syncHistory } from "../master-sync/runs";
 import { createApiApp, type ApiStore } from "./app";
 
 const store: ApiStore = {
@@ -85,5 +87,26 @@ describe("Task 3 API contracts", () => {
   it("rejects a weapon target behind current progress", async () => {
     const response = await app.request("https://resin-runway.test/api/character-plans", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ characterId: "10000063", weapon: { weaponId: "13507", currentLevel: 80, currentAscension: 6, targetLevel: 70, targetAscension: 5, refinement: 1 } }) });
     expect(response.status).toBe(422);
+  });
+});
+
+describe("Settings master sync endpoints", () => {
+  it("requires identity and same-origin writes and assigns the manual trigger on the server", async () => {
+    const {db,sqlite} = syncTestDB(), dispatch=vi.fn(() => Promise.resolve());
+    const masterSync={history:(cursor: string | null)=>syncHistory(db,cursor),start:()=>launchSync(db,dispatch,"manual")};
+    const denied=createApiApp({store,masterSync,identity:()=>Promise.reject(new Error("Access denied"))});
+    const url="https://resin-runway.test/api/master-sync/runs";
+    expect((await denied.request(url,{method:"POST"})).status).toBe(401);
+    expect((await denied.request(url)).status).toBe(401);
+    const signed=createApiApp({store,masterSync,identity:()=>Promise.resolve({id:"me",email:"me@example.test"})});
+    expect((await signed.request(url,{method:"POST",headers:{origin:"https://other.example"}})).status).toBe(403);
+    expect(dispatch).not.toHaveBeenCalled();
+    const manual=await signed.request(url,{method:"POST",headers:{origin:"https://resin-runway.test"},body:'{"trigger":"scheduled"}'});
+    expect(manual.status).toBe(202);
+    await expect(manual.json()).resolves.toMatchObject({joined:false,run:{trigger:"manual",origin:"settings"}});
+    expect((await signed.request(url,{method:"POST"})).status).toBe(200);
+    const history=await signed.request(url); expect(history.headers.get("cache-control")).toBe("no-store");
+    await expect(history.json()).resolves.toMatchObject({active:{status:"queued"},runs:[{trigger:"manual"}]});
+    expect(dispatch).toHaveBeenCalledTimes(1); sqlite.close();
   });
 });

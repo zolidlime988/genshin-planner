@@ -14,6 +14,7 @@ import { useCollection, type CollectionFilterOption, type CollectionSortOption }
 
 import { catalogCharacters, catalogFilters, catalogSort, compareText, formatNumber, materialName, releaseLabel, sourceLabel, sum } from "./presentation";
 import { CharactersPage, Dashboard, Planner, CompletionReview, type PlanView, type PlanControls } from "./PlanViews";
+import { MasterSyncPanel } from "./MasterSyncPanel";
 import { gameDayKey } from "./domain/scheduler";
 
 
@@ -291,7 +292,48 @@ function RatesPage({ data, kind }: { data: BootstrapResponse; kind: "Domains" | 
     <CollectionRegion label={label} model={collection} surface="rates" bodyClassName="rate-table-wrap"><table><thead><tr><th>Activity</th><th>Tier</th><th>Runs sampled</th><th>Resin</th><th>Captured mean</th><th>Observed range</th></tr></thead><tbody>{collection.items.map(({ row, value }) => { const grades = Array.isArray(value.grades) ? value.grades as Array<Record<string, unknown>> : []; const boss = typeof value.bossMaterial === "object" && value.bossMaterial ? value.bossMaterial as Record<string, unknown> : null; const weekly = typeof value.weeklyMaterial === "object" && value.weeklyMaterial ? value.weeklyMaterial as Record<string, unknown> : null; const mean = grades.length ? grades.map((grade) => `T${printable(grade.grade)} ${printable(grade.mean)}`).join(" · ") : boss ? `${printable(boss.mean)} boss · ${printable(value.gemEquivalentMean)} gem eq.` : weekly ? `${printable(weekly.mean)} weekly · ${printable(value.gemEquivalentMean)} gem eq.` : "—"; const range = grades.length ? grades.map((grade) => `${printable(grade.min)}–${printable(grade.max)}`).join(" · ") : boss ? `${printable(boss.min)}–${printable(boss.max)}` : weekly?.min == null ? "unavailable" : `${printable(weekly.min)}–${printable(weekly.max)}`; return <tr key={`${row.family}-${row.key}`}><td>{activityLabel(row.family)}</td><td>{row.family === "eliteBoss" ? `WL ${row.key}` : row.family === "weeklyBoss" ? `AR ${row.key}` : `DL ${row.key}`}</td><td>{printable(value.sampleRuns)}</td><td>{printable(value.resinCost ?? value.standardResinCost)}</td><td>{mean}</td><td>{range}</td></tr>; })}</tbody></table></CollectionRegion>
   </div>;
 }
-function SettingsPage({ data, client, setNotice, refresh, notice }: { data: BootstrapResponse; client: Api; setNotice: (value: string) => void; refresh: () => Promise<void>; notice: string }) { const save = async (event: FormEvent<HTMLFormElement>): Promise<void> => { event.preventDefault(); const form = new FormData(event.currentTarget); const body = { adventureRank: Number(formValue(form, "adventureRank")), worldLevel: Number(formValue(form, "worldLevel")), serverRegion: formValue(form, "serverRegion"), serverTimeZone: formValue(form, "serverTimeZone"), displayTimeZone: formValue(form, "displayTimeZone"), resinPerDay: Number(formValue(form, "resinPerDay")), resinCap: Number(formValue(form, "resinCap")), weeklyDiscountedClaims: Number(formValue(form, "weeklyDiscountedClaims")), remainingDiscountedClaims: Number(formValue(form, "remainingDiscountedClaims")), ...(formValue(form, "enkaUid") ? { enkaUid: formValue(form, "enkaUid") } : {}) }; try { await client.send("PATCH", "/api/settings", body); await refresh(); setNotice("Settings saved."); } catch (error) { setNotice(error instanceof Error ? error.message : "Settings could not be saved."); } }; return <div className="data-page"><PageHeader eyebrow="Account settings" title="Forecast configuration" /><form className="settings-form" onSubmit={(event) => { void save(event); }}><label>Adventure Rank<input name="adventureRank" type="number" min="1" max="60" defaultValue={data.settings.adventureRank} /></label><label>World Level<select name="worldLevel" defaultValue={data.settings.worldLevel}>{Array.from({ length: 12 }, (_, level) => <option key={level} value={level}>{level}{level >= 9 ? " · not configured" : ""}</option>)}</select></label><label>Server region<select name="serverRegion" defaultValue={data.settings.serverRegion}>{["Asia", "America", "Europe", "TW_HK_MO"].map((region) => <option key={region}>{region}</option>)}</select></label><label>Server timezone<input name="serverTimeZone" defaultValue={data.settings.serverTimeZone} /></label><label>Display timezone<input name="displayTimeZone" defaultValue={data.settings.displayTimeZone} /></label><label>Resin budget / day<input name="resinPerDay" type="number" min="0" max="360" defaultValue={data.settings.resinPerDay} /></label><label>Resin cap<input name="resinCap" type="number" min="160" max="200" defaultValue={data.settings.resinCap} /></label><label>Weekly discounted claims<input name="weeklyDiscountedClaims" type="number" min="0" max="3" defaultValue={data.settings.weeklyDiscountedClaims} /></label><label>Discounts remaining<input name="remainingDiscountedClaims" type="number" min="0" max="3" defaultValue={data.settings.remainingDiscountedClaims} /></label><label>Enka UID<input name="enkaUid" inputMode="numeric" defaultValue={data.settings.enkaUid ?? ""} /></label><button className="gold">Save settings</button></form><div className="data-status"><h2>Data freshness</h2>{data.dataStatus.providers.length ? data.dataStatus.providers.map((provider) => <p key={provider.provider}><strong>{provider.provider}</strong> · {provider.lastSuccessAt ?? "Not synchronized"}{provider.lastError && ` · ${provider.lastError}`}</p>) : <p>Local fixture data active. Production provider sync has not run.</p>}</div><p className="notice" aria-live="polite">{notice}</p></div>; }
+function SettingsPage({ data, client, setNotice, refresh, notice }: { data: BootstrapResponse; client: Api; setNotice: (value: string) => void; refresh: () => Promise<void>; notice: string }) {
+  const { settings } = data;
+  const otherProviders = data.dataStatus.providers.filter((p) => p.provider !== "lunaris");
+  const save = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const value = (name: string) => formValue(form, name);
+    const body = {
+      adventureRank: Number(value("adventureRank")), worldLevel: Number(value("worldLevel")),
+      serverRegion: value("serverRegion"), serverTimeZone: value("serverTimeZone"), displayTimeZone: value("displayTimeZone"),
+      resinPerDay: Number(value("resinPerDay")), resinCap: Number(value("resinCap")),
+      weeklyDiscountedClaims: Number(value("weeklyDiscountedClaims")), remainingDiscountedClaims: Number(value("remainingDiscountedClaims")),
+      ...(value("enkaUid") ? { enkaUid: value("enkaUid") } : {}),
+    };
+    try { await client.send("PATCH", "/api/settings", body); await refresh(); setNotice("Settings saved."); }
+    catch (error) { setNotice(error instanceof Error ? error.message : "Settings could not be saved."); }
+  };
+  return <div className="data-page">
+    <PageHeader eyebrow="Account" title="Settings" />
+    <MasterSyncPanel client={client} zone={settings.displayTimeZone} onUpdated={refresh} />
+    <h2 className="settings-subtitle">Forecast configuration</h2>
+    <form className="settings-form" onSubmit={(event) => { void save(event); }}>
+      <label>Adventure Rank<input name="adventureRank" type="number" min="1" max="60" defaultValue={settings.adventureRank} /></label>
+      <label>World Level<select name="worldLevel" defaultValue={settings.worldLevel}>{Array.from({ length: 12 }, (_, level) => <option key={level} value={level}>{level}{level >= 9 ? " · not configured" : ""}</option>)}</select></label>
+      <label>Server region<select name="serverRegion" defaultValue={settings.serverRegion}>{["Asia", "America", "Europe", "TW_HK_MO"].map((region) => <option key={region}>{region}</option>)}</select></label>
+      <label>Server timezone<input name="serverTimeZone" defaultValue={settings.serverTimeZone} /></label>
+      <label>Display timezone<input name="displayTimeZone" defaultValue={settings.displayTimeZone} /></label>
+      <label>Resin budget / day<input name="resinPerDay" type="number" min="0" max="360" defaultValue={settings.resinPerDay} /></label>
+      <label>Resin cap<input name="resinCap" type="number" min="160" max="200" defaultValue={settings.resinCap} /></label>
+      <label>Weekly discounted claims<input name="weeklyDiscountedClaims" type="number" min="0" max="3" defaultValue={settings.weeklyDiscountedClaims} /></label>
+      <label>Discounts remaining<input name="remainingDiscountedClaims" type="number" min="0" max="3" defaultValue={settings.remainingDiscountedClaims} /></label>
+      <label>Enka UID<input name="enkaUid" inputMode="numeric" defaultValue={settings.enkaUid ?? ""} /></label>
+      <button className="gold">Save settings</button>
+    </form>
+    {otherProviders.length > 0 && <section className="data-status"><h2>Other data sources</h2>
+      {otherProviders.map((p) => <p key={p.provider}>
+        <strong>{p.provider === "lunaris-character-list" ? "Character discovery" : p.provider}</strong> · {p.lastSuccessAt ?? "No successful check yet"}{p.lastError && ` · ${p.lastError}`}
+      </p>)}
+    </section>}
+    <p className="notice" aria-live="polite">{notice}</p>
+  </div>;
+}
 
 function AddPlanForm({ client, existingCharacterIds, onDone }: { client: Api; existingCharacterIds: readonly string[]; onDone: (message: string) => Promise<void> }) {
   const [rows, setRows] = useState<CatalogResponse["characters"]>([]);

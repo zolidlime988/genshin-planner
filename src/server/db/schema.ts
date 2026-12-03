@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 const timestamps = {
@@ -194,3 +195,16 @@ export const enkaPreviews = sqliteTable("enka_previews", {
   fetchedAt: text("fetched_at").notNull(),
   appliedAt: text("applied_at"),
 }, (table) => [index("enka_previews_user").on(table.userId, table.fetchedAt)]);
+
+export const masterSyncRuns = sqliteTable("master_sync_runs", {
+  id: text("id").primaryKey(), trigger: text("trigger").notNull(), origin: text("origin").notNull(),
+  status: text("status").notNull(), result: text("result"), stage: text("stage").notNull(),
+  startedAt: text("started_at").notNull(), finishedAt: text("finished_at"), touchedAt: text("touched_at").notNull(),
+  liveVersion: text("live_version"), prereleaseVersion: text("prerelease_version"), summary: text("summary").notNull().default("[]"), error: text("error"),
+}, (t) => [index("master_sync_newest").on(sql`${t.startedAt} DESC`, sql`${t.id} DESC`),
+  uniqueIndex("master_sync_one_active").on(sql`(1)`).where(sql`status IN ('queued','running')`)]);
+
+export const masterSyncStage = sqliteTable("master_sync_stage", {
+  runId: text("run_id").notNull().references(() => masterSyncRuns.id, { onDelete: "cascade" }), kind: text("kind").notNull(),
+  entityId: text("entity_id").notNull(), name: text("name").notNull(), data: text("data").notNull(),
+}, (t) => [primaryKey({ columns: [t.runId,t.kind,t.entityId] })]);

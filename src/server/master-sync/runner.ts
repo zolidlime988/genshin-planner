@@ -1,0 +1,47 @@
+import { fetchLunarisManifest, type FetchLike } from "../providers/lunaris";
+import { activate, stageRows, unchanged } from "./activation";
+import { type MasterDB, sql } from "./db";
+import { failRun, progress } from "./runs";
+import { inline, manifestUrl, prepareSnapshot, timedFetch, type Checkpoint } from "./source";
+
+export type RunOptions = { fetcher?: FetchLike; step?: Checkpoint; url?: string; force?: boolean };
+export async function runMasterSync(db: MasterDB, id: string, options: RunOptions = {}) {
+  const { step = inline, fetcher = timedFetch, url = manifestUrl } = options;
+  const checked: Checkpoint = (name, work) => step(name, async () => { await progress(db,id,name); return work(); });
+  const succeeded = async () => (await db.rows(sql("SELECT id FROM master_sync_runs WHERE id=? AND status='succeeded'", id))).length > 0;
+  try {
+    const update = await checked("Checking the Lunaris manifest", async () => {
+      const [state] = await db.rows<{ etag: string | null; lastModified: string | null; stamp: string; live: string; preview: string }>(sql(`SELECT p.etag,p.last_modified AS lastModified,s.source_stamp AS stamp,s.version AS live,b.version AS preview
+        FROM provider_sync_states p JOIN provider_snapshots s ON s.id=p.active_snapshot_id AND s.state='active'
+        JOIN provider_snapshots b ON b.provider=p.provider AND b.channel='prerelease' AND b.state='active'
+        WHERE p.provider='lunaris' AND s.source_url=?`, url));
+      const previous = !options.force && state ? { ...(state.etag ? { etag: state.etag } : {}), ...(state.lastModified ? { lastModified: state.lastModified } : {}) } : undefined;
+      const result = await fetchLunarisManifest(fetcher, url, previous);
+      if (result.status === "unchanged" && !previous?.etag && !previous?.lastModified) throw new Error("Unexpected HTTP 304 without an active master snapshot");
+      // Some CDNs return 200 for a conditional GET. Trust matching validators
+      // only when both published channel versions and the manifest stamp also match.
+      if (!options.force && state && result.status === "updated" && (state.etag || state.lastModified) &&
+        state.etag === result.etag && state.lastModified === result.lastModified && state.stamp === result.manifest.timestamp &&
+        state.live === result.manifest.liveVersion && state.preview === result.manifest.prereleaseVersion) return { status: "unchanged" } as const;
+      if (result.status === "updated") await db.write([sql("UPDATE master_sync_runs SET live_version=?,prerelease_version=? WHERE id=? AND status='running'",
+        result.manifest.liveVersion, result.manifest.prereleaseVersion, id)]);
+      return result;
+    });
+    if (update.status === "unchanged") {
+      await step("Recording unchanged master data", async () => { if (!await succeeded()) await unchanged(db,id); return true; });
+      return;
+    }
+    const prepared = await prepareSnapshot(update.manifest,fetcher,checked);
+    await checked("Staging verified master records", async () => { await stageRows(db,id,prepared.rows); return true; });
+    await step("Publishing the verified master", async () => {
+      if (!await succeeded()) { await progress(db,id,"Publishing the verified master"); await activate(db,id,update,url,prepared); }
+      return true;
+    });
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "";
+    const detail = /^(Lunaris (?:manifest|detail|catalog list|material list) request failed|genshin-db (?:character|material) request failed|No released character requirements passed verification|A Lunaris catalog is empty|Invalid Lunaris version)/.test(reason)
+      ? reason.slice(0,160) : "The provider data could not be fetched, verified, or saved.";
+    await step("Recording sync failure", async () => { await failRun(db,id,detail); return false; });
+    throw error;
+  }
+}

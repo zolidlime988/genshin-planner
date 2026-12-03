@@ -34,7 +34,9 @@ Planner manages the active queue, Wishlist and Done. Dashboard tasks and forecas
 
 Run `bun run sync:providers:local` to load the catalog and verified requirement mappings into the local `RESIN_DB`. This command needs no remote database ID. Add `--force` to reimport data when the provider's ETag is unchanged.
 
-The GitHub Actions workflow runs on manual dispatch. It reads ETag and Last-Modified values from D1, stages the new rows, preserves plan foreign keys, and archives removed prerelease entries. A failed sync leaves the active snapshot intact. Entries with missing details, aggregates, materials, or enrichment stay searchable as placeholders until their requirements can be verified.
+**Settings → Master data → Sync now** checks both Lunaris channels in a background workflow. Runs continue after leaving the page. Scheduled checks use the same importer every six hours at minute 17 UTC (01:17, 07:17, 13:17 and 19:17 in Bangkok). Vite dispatches these checks while the local dev server is running. After Worker deployment, Cloudflare Cron Triggers own the schedule; GitHub Actions remains manual-only.
+
+Sync history records the trigger, start time, duration, status, versions, result and committed changes by category, with example names. An unchanged manifest skips catalog downloads. A failed import keeps the previous verified snapshot, inventory and plans. Removed prerelease entries are archived and unverified costs stay unavailable. CLI runs share this history, except read-only dry runs. Lightweight character discovery is independent.
 
 ## Production checklist
 

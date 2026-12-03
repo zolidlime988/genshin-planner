@@ -1,8 +1,7 @@
 name: Provider sync
 
 on:
-  # schedule:
-  #   - cron: '17 */6 * * *'
+  # The Worker owns the six-hour schedule. This entry point is for manual CLI runs.
   workflow_dispatch:
 
 permissions:

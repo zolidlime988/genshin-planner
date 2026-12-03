@@ -10,6 +10,10 @@ import { getPlatformProxy } from "wrangler";
 import { createD1Store } from "./store";
 import { createApiApp } from "../api/app";
 import { discoverCharacters } from "../providers/discover-characters";
+import { lunarisFeed } from "../../test/master-sync-fixtures";
+import { d1MasterDB } from "../master-sync/db";
+import { claimRun, syncHistory } from "../master-sync/runs";
+import { runMasterSync } from "../master-sync/runner";
 import type { BootstrapResponse, PlanAction } from "../../shared/api";
 
 const run = promisify(execFile);
@@ -171,3 +175,20 @@ it("discovers new prerelease characters without creating plans or replacing veri
     expect(await rows()).toEqual(prerelease);
   } finally { await proxy.dispose(); }
 }, 25_000);
+
+it("publishes a full master and its change report together under actual D1 restrictions", async () => {
+  const root = await fixture();
+  const proxy = await getPlatformProxy<Env>({ persist: { path: resolve(root, "v3") } });
+  try {
+    const db = d1MasterDB(proxy.env.RESIN_DB), feed = lunarisFeed();
+    const first = await claimRun(db,"manual","settings");
+    await runMasterSync(db,first.run.id,{fetcher:feed.fetcher,force:true});
+    const history=await syncHistory(db);
+    expect(history.runs[0]).toMatchObject({status:"succeeded",result:"updated",trigger:"manual"});
+    expect(history.runs[0]?.summary).toContainEqual({category:"Characters",action:"added",count:2,examples:["Prerelease Hero","Stable Hero"]});
+    feed.state.unchanged=true;
+    const second=await claimRun(db,"scheduled","cron");
+    await runMasterSync(db,second.run.id,{fetcher:feed.fetcher});
+    expect((await syncHistory(db)).runs[0]).toMatchObject({result:"unchanged",trigger:"scheduled",summary:[]});
+  } finally { await proxy.dispose(); }
+},25_000);

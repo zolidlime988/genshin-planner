@@ -1,0 +1,15 @@
+import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
+import { d1MasterDB } from "./server/master-sync/db";
+import { runMasterSync } from "./server/master-sync/runner";
+import type { Checkpoint } from "./server/master-sync/source";
+
+export { default } from "./worker";
+
+export class MasterSyncWorkflow extends WorkflowEntrypoint<Env, { runId: string }> {
+  override async run(event: WorkflowEvent<{ runId: string }>, step: WorkflowStep) {
+    const checkpoint: Checkpoint = async <T>(name: string, work: () => Promise<T>) => JSON.parse(await step.do(name,
+      { retries: { limit: 2, delay: "3 seconds", backoff: "exponential" }, timeout: "3 minutes" },
+      async () => JSON.stringify(await work()))) as T;
+    await runMasterSync(d1MasterDB(this.env.RESIN_DB), event.payload.runId, { step: checkpoint });
+  }
+}

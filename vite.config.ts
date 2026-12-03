@@ -2,6 +2,8 @@ import { cloudflare } from "@cloudflare/vite-plugin";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
+import { localSyncClock } from "./scripts/local-sync-clock.ts";
+
 export default defineConfig({
   build: {
     outDir: "dist",
@@ -9,7 +11,7 @@ export default defineConfig({
   optimizeDeps: {
     include: ["react", "react-dom/client"],
   },
-  plugins: [react(), cloudflare()],
+  plugins: [react(), cloudflare(), localSyncClock()],
   server: {
     allowedHosts: ["terminal.local"],
     host: "0.0.0.0",

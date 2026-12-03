@@ -1,7 +1,11 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "resin-runway",
-  "main": "./src/worker.ts",
+  "main": "./src/worker-entry.ts",
+  "workflows": [
+    { "binding": "LUNARIS_SYNC", "name": "resin-runway-lunaris-sync", "class_name": "MasterSyncWorkflow" }
+  ],
+  "triggers": { "crons": ["17 */6 * * *"] },
   "compatibility_date": "2026-08-13",
   "compatibility_flags": ["nodejs_compat"],
   "vars": {

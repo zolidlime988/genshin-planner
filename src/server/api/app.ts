@@ -2,6 +2,7 @@ import { HTTPException } from "hono/http-exception";
 import { Hono } from "hono";
 import { z } from "zod";
 
+import type { SyncHistory, SyncStart } from "../../shared/master-sync";
 import type { AuthenticatedUser } from "../auth";
 import { applyEnkaPreview } from "../providers/enka";
 import { prioritySchema, queueOrderSchema } from "../../shared/planning";
@@ -87,7 +88,7 @@ const parseBody = async <T extends z.ZodType>(request: Request, schema: T): Prom
     : Response.json({ error: { code: "VALIDATION_ERROR", message: "Request data did not match the required contract", issues: parsed.error.issues } }, { status: 422 });
 };
 
-export function createApiApp(options: Readonly<{ store: ApiStore; identity: IdentityResolver }>) {
+export function createApiApp(options: Readonly<{ store: ApiStore; identity: IdentityResolver; masterSync?: { history(cursor: string | null): Promise<SyncHistory>; start(): Promise<SyncStart> } }>) {
   const app = new Hono<AppBindings>();
   app.onError((error) => {
     if (error instanceof HTTPException) return failure(error.status === 409 ? "PLANNER_CONFLICT" : "REQUEST_ERROR", error.message, error.status);
@@ -102,6 +103,18 @@ export function createApiApp(options: Readonly<{ store: ApiStore; identity: Iden
       if (error instanceof Response) return error;
       return failure("AUTHENTICATION_ERROR", "Unable to authenticate this request", 401);
     }
+  });
+  app.get("/api/master-sync/runs", async (context) => {
+    if (!options.masterSync) return failure("SYNC_UNAVAILABLE", "Master sync is unavailable.", 503);
+    context.header("Cache-Control", "no-store");
+    return context.json(await options.masterSync.history(context.req.query("before") ?? null));
+  });
+  app.post("/api/master-sync/runs", async (context) => {
+    if (!options.masterSync) return failure("SYNC_UNAVAILABLE", "Master sync is unavailable.", 503);
+    const origin = context.req.header("origin");
+    if (origin && origin !== new URL(context.req.url).origin) return failure("INVALID_ORIGIN", "Use Settings to start a sync.", 403);
+    const sync = await options.masterSync.start();
+    return context.json(sync, sync.joined ? 200 : 202);
   });
   app.get("/api/bootstrap", async (context) => context.json(await options.store.bootstrap(context.get("user"))));
   app.get("/api/catalog/characters", async (context) => context.json((await options.store.catalogs() as { characters: unknown }).characters));

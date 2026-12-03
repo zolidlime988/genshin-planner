@@ -1,115 +1,89 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
+import { lunarisFeed, syncTestDB } from "../../test/master-sync-fixtures";
+import { claimRun, syncHistory } from "../master-sync/runs";
+import { runMasterSync } from "../master-sync/runner";
 
-const capture = vi.hoisted(() => ({ sql: "" }));
-
-vi.mock("node:child_process", () => {
-  const execFileSync = vi.fn((_command: string, args: string[]) => args.includes("--json")
-    ? JSON.stringify([{ results: [] }])
-    : "");
-  return { default: { execFileSync }, execFileSync };
-});
-
-vi.mock("node:fs", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("node:fs")>();
-  const writeFileSync = (_path: string, data: string) => {
-    capture.sql = data;
-  };
-  return {
-    ...actual,
-    default: { ...actual, writeFileSync },
-    writeFileSync,
-  };
-});
-
-vi.mock("./genshin-db", () => ({
-  fetchGenshinDbCharacter: vi.fn().mockResolvedValue({ name: "Stable Hero" }),
-  fetchGenshinDbMaterial: vi.fn().mockResolvedValue({ id: "book", name: "Book", dropDomainName: "Domain", weekdays: [1, 4] }),
-}));
-
-vi.mock("./lunaris", () => ({
-  extractLunarisCharacterCosts: vi.fn().mockReturnValue({
-    mora: 7_049_900,
-    crown: 3,
-    gem: { gem: 6 },
-    boss: { boss: 46 },
-    specialty: { specialty: 168 },
-    enemy: { enemy: 36 },
-    books: { book: 114 },
-    weekly: { weekly: 18 },
-  }),
-  extractLunarisWeaponCosts: vi.fn().mockReturnValue({ mora: 225_000, domain: { domain: 6 }, elite: { elite: 41 }, enemy: { enemy: 27 } }),
-  fetchLunarisMaterialList: vi.fn().mockResolvedValue([
-    { stableId: "gem", name: "Gem", icon: "UI_ItemIcon_gem", assetUrl: null, type: "MATERIAL", qualityType: "QUALITY_GREEN" },
-    { stableId: "boss", name: "Boss", icon: "UI_ItemIcon_boss", assetUrl: null, type: "MATERIAL", qualityType: "QUALITY_PURPLE" },
-    { stableId: "specialty", name: "Specialty", icon: "UI_ItemIcon_specialty", assetUrl: null, type: "MATERIAL", qualityType: "QUALITY_GREEN" },
-    { stableId: "enemy", name: "Enemy", icon: "UI_ItemIcon_enemy", assetUrl: null, type: "MATERIAL", qualityType: "QUALITY_GREEN" },
-    { stableId: "book", name: "Book", icon: "UI_ItemIcon_book", assetUrl: null, type: "MATERIAL", qualityType: "QUALITY_GREEN" },
-    { stableId: "weekly", name: "Weekly", icon: "UI_ItemIcon_weekly", assetUrl: null, type: "MATERIAL", qualityType: "QUALITY_PURPLE" },
-    { stableId: "domain", name: "Domain", icon: "UI_ItemIcon_domain", assetUrl: null, type: "MATERIAL", qualityType: "QUALITY_GREEN" },
-    { stableId: "elite", name: "Elite", icon: "UI_ItemIcon_elite", assetUrl: null, type: "MATERIAL", qualityType: "QUALITY_GREEN" },
-  ]),
-  fetchLunarisCatalogLists: vi.fn()
-    .mockResolvedValueOnce({
-      characters: [{ stableId: "10000001", name: "Stable Hero", version: "7.0.0", assetUrl: null, rarity: null, weaponType: null }],
-      weapons: [{ stableId: "11101", name: "Stable Sword", version: "7.0.0", assetUrl: null, rarity: 5, weaponType: "WEAPON_SWORD_ONE_HAND" }],
-    })
-    .mockResolvedValueOnce({
-      characters: [
-        { stableId: "10000001", name: "Stable Hero", version: "7.0.0", assetUrl: null, rarity: null, weaponType: null },
-        { stableId: "10000999", name: "Prerelease Hero", version: "7.0.50", assetUrl: null, rarity: null, weaponType: null },
-      ],
-      weapons: [
-        { stableId: "11101", name: "Stable Sword", version: "7.0.0", assetUrl: null, rarity: 5, weaponType: "WEAPON_SWORD_ONE_HAND" },
-        { stableId: "11999", name: "Prerelease Sword", version: "7.0.50", assetUrl: null, rarity: 5, weaponType: "WEAPON_SWORD_ONE_HAND" },
-      ],
-    }),
-  fetchLunarisManifest: vi.fn().mockResolvedValue({
-    status: "changed",
-    manifest: { timestamp: "manifest-fixture", liveVersion: "7.0.0", prereleaseVersion: "7.0.50", versions: ["7.0.0", "7.0.50"] },
-    etag: "fixture-etag",
-    lastModified: "Thu, 13 Aug 2026 00:00:00 GMT",
-  }),
-  verifyLunarisProgressionTotals: vi.fn().mockReturnValue(true),
-  verifyLunarisWeaponProgressionTotals: vi.fn().mockReturnValue(true),
-}));
-
-describe("provider sync activation transaction", () => {
-  const priorDatabaseId = process.env.D1_DATABASE_ID;
-  const priorDryRun = process.env.SYNC_DRY_RUN;
-  const priorExitCode = process.exitCode;
-
-  beforeEach(() => {
-    capture.sql = "";
-    process.env.D1_DATABASE_ID = "fixture-database";
-    process.env.SYNC_DRY_RUN = "false";
-    process.exitCode = undefined;
-    vi.stubGlobal("fetch", vi.fn().mockImplementation(() => Promise.resolve(new Response(JSON.stringify({ detail: true }), { status: 200 }))));
+describe("full Lunaris master synchronization", () => {
+  it("activates both channels, reports real differences, protects personal state and skips unchanged downloads", async () => {
+    const { db, sqlite } = syncTestDB(), feed = lunarisFeed();
+    const run = async (force = false) => {
+      const { run } = await claimRun(db,"manual","settings");
+      await runMasterSync(db,run.id,{ fetcher: feed.fetcher, force });
+      return (await syncHistory(db)).runs.find((r) => r.id === run.id)!;
+    };
+    const first = await run();
+    expect(first).toMatchObject({ status:"succeeded",result:"updated",liveVersion:"7.0.0",prereleaseVersion:"7.0.50" });
+    expect(first.summary).toEqual(expect.arrayContaining([
+      { category:"Characters",action:"added",count:2,examples:["Prerelease Hero","Stable Hero"] },
+      { category:"Weapons",action:"added",count:2,examples:["Prerelease Sword","Stable Sword"] },
+      { category:"Character costs",action:"added",count:1,examples:["Stable Hero"] },
+      { category:"Weapon costs",action:"added",count:1,examples:["Stable Sword"] }, expect.objectContaining({category:"Materials",action:"added"}),
+    ]));
+    const stable = "lunaris:7.0.0:one", preview = "lunaris:7.0.50:one:prerelease";
+    expect(sqlite.prepare("SELECT source_snapshot_id s,release_state r FROM characters ORDER BY id").all()).toEqual([{s:stable,r:"released"},{s:preview,r:"prerelease"}]);
+    expect(sqlite.prepare("SELECT source_snapshot_id s FROM weapons ORDER BY id").all()).toEqual([{s:stable},{s:preview}]);
+    expect(sqlite.prepare("SELECT channel FROM provider_snapshots WHERE state='active' ORDER BY channel").all()).toEqual([{channel:"prerelease"},{channel:"stable"}]);
+    expect(sqlite.prepare("SELECT requirements->>'$.mappings.characterXp' c,requirements->>'$.mappings.weaponXp' w FROM requirement_sets ORDER BY entity_kind").all()).toEqual([{c:"character-xp",w:null},{c:null,w:"weapon-xp"}]);
+    sqlite.exec(`INSERT INTO users VALUES ('me','me@example.test','then','then');
+      INSERT INTO queues(user_id,updated_at) VALUES ('me','then');
+      INSERT INTO character_plans(id,user_id,character_id,current,target,created_at,updated_at) VALUES ('plan','me','10000001','{}','{}','then','then');
+      INSERT INTO inventory VALUES ('me','mora','{"count":50}','then');
+      UPDATE characters SET metadata=json_set(metadata,'$.enkaId','keep') WHERE id='10000001';`);
+    // A 200 with the same validators and publication stamp is also a cheap no-op.
+    feed.requests.length = 0;
+    expect(await run()).toMatchObject({result:"unchanged",summary:[]}); expect(feed.requests).toEqual(["/data/version.json"]);
+    feed.state.unchanged = true; feed.requests.length = 0;
+    expect(await run()).toMatchObject({result:"unchanged",summary:[],liveVersion:"7.0.0",prereleaseVersion:"7.0.50"});
+    expect(feed.validators.at(-1)).toBe("one"); expect(feed.requests).toEqual(["/data/version.json"]);
+    feed.state.unchanged = false; feed.state.stamp = "two";
+    expect(await run(true)).toMatchObject({result:"unchanged",summary:[]}); expect(feed.validators.at(-1)).toBe("");
+    expect(sqlite.prepare("SELECT revision FROM queues").get()).toEqual({revision:0});
+    feed.state.preview = false; feed.state.hero = "Traveler’s friend"; feed.state.invalidWeapon = true; feed.state.stamp = "three";
+    const delta = await run();
+    expect(delta.summary).toEqual(expect.arrayContaining([
+      {category:"Characters",action:"updated",count:1,examples:["Traveler’s friend"]},
+      {category:"Characters",action:"archived",count:1,examples:["Prerelease Hero"]},
+      {category:"Weapons",action:"archived",count:1,examples:["Prerelease Sword"]},
+      {category:"Weapon costs",action:"deactivated",count:1,examples:["Stable Sword"]},
+    ]));
+    expect(sqlite.prepare("SELECT metadata->>'enkaId' e FROM characters WHERE id='10000001'").get()).toEqual({e:"keep"});
+    expect(sqlite.prepare("SELECT active FROM requirement_sets WHERE entity_kind='weapon' AND active=1").get()).toBeUndefined();
+    expect(sqlite.prepare("SELECT revision FROM queues").get()).toEqual({revision:1});
+    expect(sqlite.prepare("SELECT id,updated_at FROM character_plans").get()).toEqual({id:"plan",updated_at:"then"});
+    expect(sqlite.prepare("SELECT amounts,updated_at FROM inventory").get()).toEqual({amounts:'{"count":50}',updated_at:"then"});
+    expect(sqlite.prepare("SELECT count(*) n FROM master_sync_stage").get()).toEqual({n:0});
+    sqlite.close();
   });
 
-  afterEach(() => {
-    if (priorDatabaseId === undefined) delete process.env.D1_DATABASE_ID;
-    else process.env.D1_DATABASE_ID = priorDatabaseId;
-    if (priorDryRun === undefined) delete process.env.SYNC_DRY_RUN;
-    else process.env.SYNC_DRY_RUN = priorDryRun;
-    process.exitCode = priorExitCode;
-    vi.unstubAllGlobals();
+  it("deactivates only the fetched records that lost verification and leaves unrelated requirements active", async () => {
+    const { db, sqlite } = syncTestDB(), feed = lunarisFeed();
+    const go = async () => { const {run} = await claimRun(db,"manual","settings"); await runMasterSync(db,run.id,{fetcher:feed.fetcher,force:true}); };
+    feed.state.secondHero = true; await go();
+    sqlite.exec(`INSERT INTO requirement_sets(id,entity_kind,entity_id,version,requirements,source_stamp,source_url,active,created_at,updated_at)
+      VALUES ('other-set','character','other','demo','{}','demo','demo',1,'then','then')`);
+    feed.state.stamp="next"; feed.state.invalidSecond=true; feed.state.invalidWeapon=true; await go();
+    expect(sqlite.prepare("SELECT entity_id FROM requirement_sets WHERE active=1 ORDER BY entity_id").all()).toEqual([{entity_id:"10000001"},{entity_id:"other"}]);
+    expect(sqlite.prepare("SELECT metadata->>'placeholder' p FROM characters WHERE id='10000002'").get()).toEqual({p:1});
+    expect((await syncHistory(db)).runs[0]?.summary).toContainEqual({category:"Character costs",action:"deactivated",count:1,examples:["Second Hero"]});
+    sqlite.close();
   });
 
-  it("persists distinct stable and prerelease snapshots and links each record to its channel", async () => {
-    await import("../../../scripts/sync-providers");
-
-    const stableMatch = capture.sql.match(/VALUES \('([^']+)','lunaris','stable','7\.0\.0'/);
-    const prereleaseMatch = capture.sql.match(/VALUES \('([^']+)','lunaris','prerelease','7\.0\.50'/);
-    expect(stableMatch?.[1]).toBeTruthy();
-    expect(prereleaseMatch?.[1]).toBeTruthy();
-
-    const stableId = stableMatch![1]!;
-    const prereleaseId = prereleaseMatch![1]!;
-    const prereleaseCharacter = capture.sql.split("\n").find((line) => line.includes("Prerelease Hero"));
-    const prereleaseWeapon = capture.sql.split("\n").find((line) => line.includes("Prerelease Sword"));
-    expect(prereleaseCharacter).toContain(`'${prereleaseId}'`);
-    expect(prereleaseWeapon).toContain(`'${prereleaseId}'`);
-    expect(capture.sql).toContain(`source_snapshot_id != '${prereleaseId}'`);
-    expect(capture.sql).toContain(`WHERE id IN ('${stableId}','${prereleaseId}')`);
+  it("keeps the last good snapshot for upstream, verification and atomic publication failures", async () => {
+    const { db, sqlite } = syncTestDB(), feed = lunarisFeed();
+    const go = async () => { const claim = await claimRun(db,"scheduled","cron"); return runMasterSync(db,claim.run.id,{fetcher:feed.fetcher,force:true}); };
+    await go(); feed.state.stamp="two"; feed.state.fail=true;
+    await expect(go()).rejects.toThrow("503"); feed.state.fail=false; feed.state.invalidChar=true;
+    await expect(go()).rejects.toThrow("passed verification"); feed.state.invalidChar=false;
+    sqlite.exec("CREATE TRIGGER fixture_failure BEFORE UPDATE OF name ON weapons BEGIN SELECT RAISE(ABORT,'fixture write failure'); END");
+    feed.state.hero="Should roll back";
+    await expect(go()).rejects.toThrow("fixture write failure");
+    expect(sqlite.prepare("SELECT distinct source_snapshot_id s FROM characters WHERE release_state='released'").get()).toEqual({s:"lunaris:7.0.0:one"});
+    expect(sqlite.prepare("SELECT name FROM characters WHERE id='10000001'").get()).toEqual({name:"Stable Hero"});
+    expect(sqlite.prepare("SELECT count(*) n FROM provider_snapshots").get()).toEqual({n:2});
+    expect(sqlite.prepare("SELECT count(*) n FROM master_sync_stage").get()).toEqual({n:0});
+    const history = await syncHistory(db);
+    expect(history.active).toBeNull(); expect(history.runs.filter((r) => r.status==="failed")).toHaveLength(3);
+    expect(history.runs[0]).toMatchObject({result:"error",trigger:"scheduled",summary:[]});
+    sqlite.close();
   });
 });
