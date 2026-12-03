@@ -121,13 +121,16 @@
 .review-search input { flex: 1; padding: 10px; border: 1px solid #c8b89c; border-radius: 7px; }
 .catalog-count { color: #645537; }
 .portrait-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 13px; padding-bottom: 8px; }
-.catalog-portrait { text-align: center; overflow: hidden; padding-bottom: 13px; }
-.catalog-portrait > div { background: radial-gradient(ellipse at 50% 110%,#507b9cef,#153250b3),url("/assets/celestial-navigation-bg.webp") center/cover; border-bottom: 2px solid #b58c4a; }
+.catalog-portrait { display: flex; flex-direction: column; align-items: center; text-align: center; overflow: hidden; padding-bottom: 13px; }
+.catalog-portrait > div { align-self: stretch; background: radial-gradient(ellipse at 50% 110%,#507b9cef,#153250b3),url("/assets/celestial-navigation-bg.webp") center/cover; border-bottom: 2px solid #b58c4a; }
 .catalog-portrait.prerelease > div { background: radial-gradient(ellipse at 50% 110%,#9380a6ef,#323159a6),url("/assets/celestial-navigation-bg.webp") center/cover; }
 .catalog-portrait img { display: block; width: 100%; height: clamp(105px, 12vw, 178px); object-fit: contain; padding-top: 7px; }
 .catalog-portrait h2 { font-size: 19px; margin: 12px 6px 8px; }
-.catalog-portrait .source-badge { font-size: 12px; font-weight: 700; }
+.catalog-portrait .source-badge { margin-inline: 4px; font-size: 12px; font-weight: 700; }
 .catalog-portrait small { display: block; margin-top: 4px; color: #795321; font-size: 11px; }
+.catalog-plan-action { margin-top: auto; padding: 9px 6px 0; }
+.catalog-plan-action .character-plan-button { position: relative; min-height: 36px; font-size: 12px; }
+.character-plan-button.in-plan { border-color: #b6c9b9; color: #245745; background: #edf5ed; box-shadow: none; opacity: 1; cursor: default; }
 @media (hover: hover) {
   .subtle-button:hover:not(:disabled), .status-tabs button[aria-pressed=false]:hover, .arrange button:hover:not(:disabled), .overview button:hover { background: #f5e9d1; }
   .text-button:hover:not(:disabled) { text-decoration: underline; }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, ArrowSquareOut, ArrowUpRight, ArrowsClockwise, BookOpenText, CircleNotch, Coins,
   Crosshair, Diamond, Drop, Fire, Info, Leaf, Lightning, MagicWand, Mountains, Package,
   Snowflake, Star, StarFour, Sword, Wind, type Icon } from "@phosphor-icons/react";
@@ -53,7 +53,7 @@ function CharacterArt({ artUrl, portraitUrl, catalogPortrait }: { artUrl?: strin
     decoding="async" onError={() => setFailed((previous) => [...previous, src])} /> : null;
 }
 
-export function MaterialGuide({ character, client, onBack }: { character: CatalogCharacter; client: Api; onBack: () => void }) {
+export function MaterialGuide({ character, client, onBack, planAction }: { character: CatalogCharacter; client: Api; onBack: () => void; planAction: ReactNode }) {
   const [guide, setGuide] = useState<CharacterMaterialGuide | null>(null), [error, setError] = useState(false), [attempt, setAttempt] = useState(0);
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => { title.current?.focus({ preventScroll: true }); }, []);
@@ -75,7 +75,10 @@ export function MaterialGuide({ character, client, onBack }: { character: Catalo
   const hasItems = guide && groups.some(({ key }) => guide[key].length > 0);
   return <article className="material-guide" data-element={element} aria-labelledby="mg-name"
     onKeyDown={(event) => { if (event.key === "Escape" && !event.defaultPrevented) { event.stopPropagation(); onBack(); } }}>
-    <div className="mg-nav"><button type="button" onClick={onBack}><ArrowLeft aria-hidden="true" weight="bold" />Back to characters</button></div>
+    <div className="mg-nav">
+      <button type="button" className="mg-back" onClick={onBack}><ArrowLeft aria-hidden="true" weight="bold" />Back to characters</button>
+      {planAction}
+    </div>
     <div className="mg-sheet">
       <header className="mg-hero">
         <CharacterArt artUrl={guide?.artUrl ?? null} portraitUrl={guide?.portraitUrl ?? null} catalogPortrait={character.assetUrl} />

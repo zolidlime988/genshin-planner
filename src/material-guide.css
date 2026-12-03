@@ -14,9 +14,11 @@
 .material-guide[data-element="geo"] { --mg-accent: #ffdc95; --mg-ink: #443827; --mg-wash: #55412e; }
 .material-guide[data-element="hydro"] { --mg-accent: #a6d6ff; --mg-ink: #143854; --mg-wash: #1b4775; }
 .material-guide[data-element="dendro"] { --mg-accent: #d0e99c; --mg-ink: #303e2f; --mg-wash: #3c5037; }
-.mg-nav { display: flex; align-items: center; margin: 2px 0 12px; }
-.mg-nav button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; padding: 6px 11px; border: 1px solid #d5c6ad; border-radius: 7px; background: #fffcf5; color: #354457; font: 700 13px Manrope, sans-serif; }
-.mg-nav button:hover { background: #fff5de; border-color: #ac8547; }
+.mg-nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 2px 0 12px; }
+.mg-back { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; padding: 6px 11px; border: 1px solid #d5c6ad; border-radius: 7px; background: #fffcf5; color: #354457; font: 700 13px Manrope, sans-serif; }
+.mg-back:hover { background: #fff5de; border-color: #ac8547; }
+.mg-nav .character-plan-button { min-height: 42px; padding-inline: 12px; font-size: 13px; font-weight: 700; }
+.mg-nav .character-plan-button:not(.in-plan) { background: #946526; }
 .mg-sheet { position: relative; isolation: isolate; overflow: hidden; min-width: 0; border-radius: 12px; padding: 3px; border: 1px solid #42576b; background: linear-gradient(125deg,#081827 8%,#101a2b 65%,var(--mg-ink)); box-shadow: 0 8px 23px #18273426; }
 .mg-sheet::after { content: ""; position: absolute; pointer-events: none; z-index: 3; inset: 5px; border: 1px solid #aabec054; border-radius: 8px; }
 .mg-hero { position: relative; isolation: isolate; overflow: hidden; display: grid; grid-template-rows: auto 1fr; min-height: clamp(235px, 23vw, 320px); background: linear-gradient(105deg,#081623f2 2%,#112335b8 47%,transparent 92%), linear-gradient(0deg,#0e1c2d 0%,transparent 75%), var(--mg-ink) url("/assets/celestial-navigation-bg.webp") center 48% / cover; }

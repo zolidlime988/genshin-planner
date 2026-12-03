@@ -519,6 +519,45 @@ describe("Resin Runway UI", () => {
     expect(sent).toContainEqual({ method: "POST", path: "/api/character-plans", body: { characterId: "10000031" } });
   });
 
+  it.each(["catalog", "material guide"])("adds the selected prerelease from the %s directly to the queue", async (entryPoint) => {
+    const user = userEvent.setup();
+    const anastasya: ApiQueueItem = {
+      ...shenhe, id: "anastasya-plan", name: "Anastasya", characterId: "10000991",
+      releaseState: "prerelease", releaseVersion: null, weapon: null, version: "7.2.54",
+    };
+    const initialData = { ...dashboard, queue: [shenhe], inactivePlans: [{ ...zhongli, status: "done" as const }] };
+    const state = { ...initialData, revision: 2, queue: [shenhe, anastasya] };
+    const roster = rosterClient([shenhe, zhongli, anastasya].map((plan) => ({ ...plan, id: plan.characterId })));
+    const catalogClient: Api = {
+      ...roster,
+      get: async <T,>(path: string) => path.endsWith("/material-guide")
+        ? { status: "unavailable", ascension: [], talents: [], common: [] } as T : roster.get<T>(path),
+      send: async <T,>(method: Parameters<Api["send"]>[0], path: string, body?: unknown) => {
+        await client.send(method, path, body);
+        return (path === "/api/character-plans" ? { state } : { changed: false }) as T;
+      },
+    };
+    render(<App initialData={initialData} client={catalogClient} />);
+    await user.click(screen.getByRole("button", { name: "Characters" }));
+    expect(await screen.findByRole("button", { name: "In plan: Shenhe" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "In plan: Zhongli" })).toBeDisabled();
+    if (entryPoint === "material guide") await user.click(screen.getByRole("button", { name: "View Anastasya material guide" }));
+
+    await user.click(screen.getByRole("button", { name: "Add to plan: Anastasya" }));
+
+    expect(await screen.findByRole("button", { name: "In plan: Anastasya" })).toBeDisabled();
+    expect(screen.getByText("Anastasya added to the build queue.")).toBeVisible();
+    expect(sent.filter(({ path }) => path === "/api/character-plans")).toEqual([
+      { method: "POST", path: "/api/character-plans", body: { characterId: anastasya.characterId } },
+    ]);
+    if (entryPoint === "material guide") {
+      await user.click(screen.getByRole("button", { name: "Back to characters" }));
+      expect(screen.getByRole("button", { name: "In plan: Anastasya" })).toBeDisabled();
+    }
+    await user.click(screen.getByRole("button", { name: "Planner" }));
+    expect(screen.getByRole("heading", { name: "Anastasya" })).toBeVisible();
+  });
+
   it("keeps an empty planner empty until a character is explicitly added", async () => {
     const user = userEvent.setup();
     render(<App initialData={{ ...dashboard, queue: [], inactivePlans: [] }} client={client} />);
@@ -582,25 +621,33 @@ describe("Resin Runway UI", () => {
     expect(screen.getByRole("option", { name: /^Catalog 1Released/ })).toBeInTheDocument();
   });
 
-  it("sorts and filters the add-character catalog", async () => {
+  it("defaults to newest version across released and prerelease characters and allows narrowing", async () => {
     const user = userEvent.setup();
     const catalogClient: Api = {
       ...client,
       get: async <T,>() => ([
-        { id: "released", name: "Albedo", releaseState: "released", version: "1.2.0", assetUrl: "albedo.webp", source },
-        { id: "prerelease", name: "Vesna", releaseState: "prerelease", version: "7.1.50", assetUrl: "vesna.webp", source: { ...source, channel: "prerelease", placeholder: true } },
+        { id: "albedo", name: "Albedo", releaseState: "released", releaseVersion: "1.2", version: "7.2.0", assetUrl: "albedo.webp", source },
+        { id: "mitya", name: "Mitya", releaseState: "released", releaseVersion: "7.2", version: "7.2.0", assetUrl: "mitya.webp", source },
+        { id: "anastasya", name: "Anastasya", releaseState: "prerelease", releaseVersion: null, version: "7.2.54", assetUrl: "anastasya.webp", source: { ...source, channel: "prerelease", placeholder: true } },
       ]) as T,
     };
     render(<App initialData={dashboard} client={catalogClient} />);
     fireEvent.click(screen.getByRole("button", { name: "Planner" }));
 
     await user.click(screen.getByRole("button", { name: "Add character" }));
-    await user.selectOptions(await screen.findByLabelText("Order character catalog by"), "name-desc");
-    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(expect.arrayContaining([expect.stringMatching(/^Vesna/), expect.stringMatching(/^Albedo/)]));
+    const characterNames = () => within(screen.getByRole("listbox", { name: "Character catalog" }))
+      .getAllByRole("option").map((option) => option.querySelector("strong")?.textContent);
+    const order = await screen.findByLabelText("Order character catalog by");
+    expect(order).toHaveValue("version-desc");
+    expect(characterNames()).toEqual(["Anastasya", "Mitya", "Albedo"]);
+    await user.selectOptions(order, "name-desc");
+    expect(characterNames()).toEqual(["Mitya", "Anastasya", "Albedo"]);
     await user.click(screen.getByRole("button", { name: "Filter character catalog" }));
-    await user.click(screen.getByRole("checkbox", { name: "Prerelease" }));
-    expect(screen.getByRole("option", { name: /Vesna/ })).toBeInTheDocument();
-    expect(screen.queryByRole("option", { name: /Albedo/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Prerelease" })).toBeChecked();
+    const released = screen.getByRole("checkbox", { name: "Released" });
+    expect(released).toBeChecked();
+    await user.click(released);
+    expect(characterNames()).toEqual(["Anastasya"]);
   });
 
   it("opens the full World Level pill and saves a selected level", async () => {

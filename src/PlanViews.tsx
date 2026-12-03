@@ -372,7 +372,12 @@ export function CompletionReview({ plans, bulk, controls, revision, inventory }:
   </div>;
 }
 
-export function CharactersPage({ client }: { client: Api }) {
+export function CharactersPage({ client, existingCharacterIds, adding, onAdd }: {
+  client: Api;
+  existingCharacterIds: ReadonlySet<string>;
+  adding: boolean;
+  onAdd: (character: CatalogCharacter) => Promise<void>;
+}) {
   const [rows, setRows] = useState<CatalogCharacter[] | null>(null);
   const [message, setMessage] = useState("");
   const [character, setCharacter] = useState<CatalogCharacter | null>(null);
@@ -412,6 +417,14 @@ export function CharactersPage({ client }: { client: Api }) {
     ...catalogSort,
   ];
   const collection = useCollection(rows ?? [], { searchText: (row) => `${row.name} ${releaseLabel(row)}`, sortOptions, filterOptions: catalogFilters, defaultSort: "featured" });
+  const planAction = (row: CatalogCharacter, style: "subtle-button" | "gold") => {
+    const inPlan = existingCharacterIds.has(row.id);
+    const ActionIcon = inPlan ? Check : Plus;
+    return <button type="button" className={`${style} character-plan-button${inPlan ? " in-plan" : ""}`} disabled={inPlan || adding}
+      aria-label={inPlan ? `In plan: ${row.name}` : `Add to plan: ${row.name}`} onClick={() => void onAdd(row)}>
+      <ActionIcon weight="bold" aria-hidden="true" />{inPlan ? "In plan" : "Add to plan"}
+    </button>;
+  };
   return <><div className="workspace-view catalog-page" hidden={character !== null}>
     <PageHeader eyebrow="Characters" title="Character catalog">
       {rows && <span className="catalog-count"><UsersThree />{rows.length} characters · {rows.filter((r) => r.releaseState === "prerelease").length} prerelease</span>}
@@ -427,7 +440,9 @@ export function CharactersPage({ client }: { client: Api }) {
           origin.current = { trigger, scroller, top: scroller?.scrollTop ?? 0, results, resultsTop: results?.scrollTop ?? 0 };
           setCharacter(row);
         }}><span aria-hidden="true"><ArrowUpRight weight="bold" /></span></button>
+        <footer className="catalog-plan-action">{planAction(row, "subtle-button")}</footer>
       </article>)}</div>
     </CollectionRegion>}
-  </div>{character && <MaterialGuide key={character.id} character={character} client={client} onBack={() => setCharacter(null)} />}</>;
+  </div>{character && <MaterialGuide key={character.id} character={character} client={client} onBack={() => setCharacter(null)}
+    planAction={planAction(character, "gold")} />}</>;
 }

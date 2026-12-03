@@ -47,19 +47,17 @@ const compareVersion = (left: string, right: string): number => {
   }
   return 0;
 };
-type ReleaseVersion = Pick<ApiQueueItem, "releaseVersion">;
-const compareReleaseVersion = (left: ReleaseVersion, right: ReleaseVersion, direction: 1 | -1): number => {
-  const leftVersion = left.releaseVersion ?? "";
-  const rightVersion = right.releaseVersion ?? "";
+const compareReleaseVersion = (leftVersion: string | null, rightVersion: string | null, direction: 1 | -1): number => {
   if (leftVersion === rightVersion) return 0;
   if (!leftVersion) return 1;
   if (!rightVersion) return -1;
   return direction * compareVersion(leftVersion, rightVersion);
 };
-export const releaseSortOptions: ReadonlyArray<CollectionSortOption<ReleaseVersion>> = [
-  { value: "version-desc", label: "Release version · Newest", compare: (left, right) => compareReleaseVersion(left, right, -1) },
-  { value: "version-asc", label: "Release version · Oldest", compare: (left, right) => compareReleaseVersion(left, right, 1) },
+const releaseSortBy = <T,>(versionOf: (row: T) => string | null): ReadonlyArray<CollectionSortOption<T>> => [
+  { value: "version-desc", label: "Release version · Newest", compare: (left, right) => compareReleaseVersion(versionOf(left), versionOf(right), -1) },
+  { value: "version-asc", label: "Release version · Oldest", compare: (left, right) => compareReleaseVersion(versionOf(left), versionOf(right), 1) },
 ];
+export const releaseSortOptions = releaseSortBy((row: Pick<ApiQueueItem, "releaseVersion">) => row.releaseVersion ?? null);
 const planProgress = ({current, target, weapon}: ApiQueueItem): number =>
   (current.level + current.ascension + sum(current.talents) + (weapon ? weapon.currentLevel + weapon.currentAscension : 0))
   / (target.level + target.ascension + sum(target.talents) + (weapon ? weapon.targetLevel + weapon.targetAscension : 0));
@@ -97,7 +95,7 @@ export type CatalogCharacter = CatalogResponse["characters"][number];
 export const catalogSort: ReadonlyArray<CollectionSortOption<CatalogCharacter>> = [
     { value: "name-asc", label: "Name · A to Z", compare: (left, right) => compareText(left.name, right.name) },
     { value: "name-desc", label: "Name · Z to A", compare: (left, right) => compareText(right.name, left.name) },
-    ...releaseSortOptions,
+    ...releaseSortBy((row: CatalogCharacter) => row.releaseState === "prerelease" ? row.version : row.releaseVersion ?? null),
   ];
 export const catalogFilters: ReadonlyArray<CollectionFilterOption<CatalogCharacter>> = [
     { value: "release:released", label: "Released", group: "Release state", matches: (row) => row.releaseState === "released" },

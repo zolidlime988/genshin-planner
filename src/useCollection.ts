@@ -42,6 +42,7 @@ type CollectionConfig<T> = Readonly<{
   sortOptions: ReadonlyArray<CollectionSortOption<T>>;
   filterOptions?: ReadonlyArray<CollectionFilterOption<T>>;
   defaultSort: string;
+  defaultFilters?: ReadonlyArray<string>;
 }>;
 
 export const collectionPageSizes = [10, 25, 50] as const;
@@ -52,7 +53,7 @@ export function useCollection<T>(items: ReadonlyArray<T>, config: CollectionConf
   const [pageSize, setPageSizeValue] = useState<number>(collectionPageSizes[0]);
   const [query, setQueryValue] = useState("");
   const [sortValue, setSort] = useState(config.defaultSort);
-  const [activeFilterValues, setActiveFilterValues] = useState<ReadonlyArray<string>>([]);
+  const [activeFilterValues, setActiveFilterValues] = useState<ReadonlyArray<string>>(config.defaultFilters ?? []);
   const scrollId = useId();
   const filterOptions = config.filterOptions ?? [];
   const normalizedQuery = normalize(query);

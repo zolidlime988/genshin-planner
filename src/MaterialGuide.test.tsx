@@ -19,13 +19,14 @@ const guide: CharacterMaterialGuide = {
   common: [{ id: "3", name: "Mora", quantity: 7_049_900, imageUrl: "/mora.png", rarity: 3 }],
 };
 const path = (id: string) => `/api/catalog/characters/${id}/material-guide`;
+const planActions = { existingCharacterIds: new Set<string>(), adding: false, onAdd: async () => {} };
 afterEach(cleanup);
 
 describe("read-only character guide", () => {
   it("opens from a focused card, groups named materials with exact quantities, and returns to the same search and focus", async () => {
     const user = userEvent.setup(), get = vi.fn((p: string) => Promise.resolve(p === path(character.id) ? guide : [character]));
     const send = vi.fn(() => Promise.resolve({ changed: false }));
-    render(<CharactersPage client={{ get, send } as unknown as Api} />);
+    render(<CharactersPage client={{ get, send } as unknown as Api} {...planActions} />);
     await user.type(await screen.findByRole("searchbox", { name: "Search characters" }), "Anast");
     const card = screen.getByRole("button", { name: "View Anastasya material guide" }); card.focus(); await user.keyboard("{Enter}");
     const title = await screen.findByRole("heading", { level: 1, name: "Anastasya" });
@@ -49,7 +50,7 @@ describe("read-only character guide", () => {
     const delayed = new Promise<CharacterMaterialGuide>((r) => { resolve = r; });
     const get = vi.fn((p: string) => p === "/api/catalog/characters" ? Promise.resolve(rows) :
       p === path(rows[10]!.id) ? delayed : Promise.resolve({...guide,characterId:rows[11]!.id,name:rows[11]!.name}));
-    render(<CharactersPage client={{ get, send: () => Promise.resolve({changed:false}) } as unknown as Api} />);
+    render(<CharactersPage client={{ get, send: () => Promise.resolve({changed:false}) } as unknown as Api} {...planActions} />);
     const order = await screen.findByLabelText("Order characters by");
     fireEvent.change(order,{target:{value:"name-asc"}});
     fireEvent.click(screen.getByRole("button",{name:"Page 2"}));
@@ -67,7 +68,7 @@ describe("read-only character guide", () => {
   it("retries a failed read, handles missing materials explicitly and keeps navigation available", async () => {
     const user=userEvent.setup(), get=vi.fn().mockResolvedValueOnce([character]).mockRejectedValueOnce(new Error("offline"))
       .mockResolvedValueOnce({...guide, status:"unavailable", ascension:[],talents:[],common:[],artUrl:null,rarity:null,note:"No source quantities."});
-    render(<CharactersPage client={{get,send:()=>Promise.resolve({changed:false})} as unknown as Api}/>);
+    render(<CharactersPage client={{get,send:()=>Promise.resolve({changed:false})} as unknown as Api} {...planActions} />);
     await user.click(await screen.findByRole("button",{name:"View Anastasya material guide"}));
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t load this guide");
     await user.click(screen.getByRole("button",{name:"Retry"}));
@@ -83,7 +84,7 @@ describe("read-only character guide", () => {
     ["partial", "An item name is still unconfirmed.", "Prerelease data may change before release.An item name is still unconfirmed."],
   ])("keeps the prerelease notice concise for %s materials", async (status, note, displayed) => {
     const get = vi.fn().mockResolvedValueOnce([character]).mockResolvedValueOnce({...guide, status, note});
-    render(<CharactersPage client={{get, send: () => Promise.resolve({changed:false})} as unknown as Api} />);
+    render(<CharactersPage client={{get, send: () => Promise.resolve({changed:false})} as unknown as Api} {...planActions} />);
     fireEvent.click(await screen.findByRole("button", {name:"View Anastasya material guide"}));
     expect((await screen.findByRole("note")).textContent).toBe(displayed);
   });
