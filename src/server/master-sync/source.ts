@@ -1,4 +1,5 @@
 import { fetchGenshinDbCharacter, fetchGenshinDbMaterial } from "../providers/genshin-db";
+import { buildMaterialGuide, readGuideParts } from "../providers/character-material-guide";
 import { releasedDomainWeekdays } from "../providers/domain-schedule-master";
 import { buildCharacterProgressionRecord, buildWeaponProgressionRecord, type ProviderMaterialRecord } from "../providers/progression-records";
 import {
@@ -57,7 +58,7 @@ async function inspect(fetcher: FetchLike, candidate: Candidate, version: string
   const char = detail && enrichment && kind === "character" && channel === "stable" && (!traveler || entry.stableId === CRYO_TRAVELER_CHARACTER_ID)
     ? extractLunarisCharacterCosts(detail) : null;
   const weapon = detail && kind === "weapon" && channel === "stable" && entry.rarity ? extractLunarisWeaponCosts(detail, entry.rarity) : null;
-  return { ...candidate, detailHash: detail ? hash(detail) : null, enrichmentHash: enrichment ? hash(enrichment) : null,
+  return { ...candidate, guideParts: kind === "character" ? readGuideParts(detail, entry.stableId) : null, detailHash: detail ? hash(detail) : null, enrichmentHash: enrichment ? hash(enrichment) : null,
     characterCosts: char && verifyLunarisProgressionTotals(char, { ignoreMora: true, characterId: entry.stableId }) ? char : null,
     weaponCosts: weapon && entry.rarity && verifyLunarisWeaponProgressionTotals(weapon, entry.rarity) ? weapon : null };
 }
@@ -80,6 +81,13 @@ export async function prepareSnapshot(manifest: LunarisManifest, fetcher: FetchL
   const details = await inGroups(candidates, "Checking character and weapon details", step,
     (c) => inspect(fetcher, c, c.channel === "stable" ? liveVersion : prereleaseVersion));
   const materialIds = new Set<string>(["202","104319",...CRYO_TRAVELER_TALENT_BOOK_FAMILY_IDS]);
+  const previewIds = new Set<string>();
+  for (const {channel,guideParts} of details) {
+    if (!guideParts) continue;
+    for (const item of [...guideParts.ascension,...guideParts.talents,...guideParts.common]) {
+      (channel === "stable" ? materialIds : previewIds).add(item.id);
+    }
+  }
   const scheduled = new Set<string>();
   for (const { entry, characterCosts, weaponCosts } of details) {
     for (const group of Object.values(characterCosts ?? weaponCosts ?? {})) {
@@ -93,6 +101,9 @@ export async function prepareSnapshot(manifest: LunarisManifest, fetcher: FetchL
   }
   const materials = new Map((await step("Reading progression materials", async () =>
     (await fetchLunarisMaterialList(fetcher, root, liveVersion)).filter((m) => materialIds.has(m.stableId)))).map((m) => [m.stableId, m]));
+  // Beta-only materials can be absent from the live dictionary. Keep these names and icons out of Planner costs.
+  const previewMaterials = previewIds.size ? new Map((await step("Reading prerelease guide materials", async () =>
+    (await fetchLunarisMaterialList(fetcher, root, prereleaseVersion)).filter((m) => previewIds.has(m.stableId)))).map((m) => [m.stableId,m])) : materials;
   const schedules = await inGroups([...scheduled], "Checking domain schedules", step, async (id) => {
     const material = materials.get(id);
     if (material) {
@@ -110,7 +121,7 @@ export async function prepareSnapshot(manifest: LunarisManifest, fetcher: FetchL
   const rows: StageRow[] = [];
   const used = new Map<string, ProviderMaterialRecord>();
   let characters = 0, weapons = 0, previewDetails = 0;
-  for (const { entry, kind, channel, detailHash, enrichmentHash, characterCosts, weaponCosts } of details) {
+  for (const { entry, kind, channel, detailHash, enrichmentHash, characterCosts, weaponCosts, guideParts } of details) {
     const { stableId: id, name, version, assetUrl } = entry;
     const traveler = kind === "character" ? parseTravelerProfileId(id) : null;
     const record = characterCosts ? buildCharacterProgressionRecord(characterCosts, materials, days, { characterId: id }) :
@@ -118,7 +129,10 @@ export async function prepareSnapshot(manifest: LunarisManifest, fetcher: FetchL
     const metadata = { detailHash, placeholder: !record, channel, ...(kind === "character"
       ? { enrichmentHash, changeDetection: "stable-id+detail-hash", ...(traveler ? { travelerElement: traveler.label, travelerAvatarId: traveler.avatarId } : {}) }
       : { changeDetection: "stable-numeric-id+detail-hash", rarityVerified: entry.rarity !== null }) };
-    rows.push({ kind, id, name, data: { channel, version, assetUrl, releaseState: channel === "stable" ? "released" : "prerelease", rarity: entry.rarity ?? 0, weaponType: entry.weaponType ?? "unknown", metadata } });
+    const releaseState = channel === "stable" ? "released" : "prerelease";
+    const guide = guideParts ? buildMaterialGuide({characterId:id, name, state:releaseState, portraitUrl:assetUrl,
+      version:channel === "stable" ? liveVersion : prereleaseVersion}, guideParts, channel === "stable" ? materials : previewMaterials, !!record) : null;
+    rows.push({ kind, id, name, data: { channel, version, assetUrl, releaseState, ...(guide ? {guide} : {}), rarity: entry.rarity ?? 0, weaponType: entry.weaponType ?? "unknown", metadata } });
     if (channel === "prerelease" && detailHash) previewDetails++;
     if (!record) continue;
     if (kind === "character") characters++; else weapons++;

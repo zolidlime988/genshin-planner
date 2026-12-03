@@ -5,13 +5,13 @@ import { launchSync, syncHistory } from "../master-sync/runs";
 import { createApiApp, type ApiStore } from "./app";
 
 const store: ApiStore = {
+  materialGuide: async () => null,
   discoverCharacters: async () => ({}),
   planAction: async (_, command) => command,
   taskCheck: async (_, check) => check,
   bootstrap: async (user) => ({ user, settings: { worldLevel: 8 }, plans: [], inventory: {}, queue: { mode: "automatic", ids: [] }, estimates: { expectedResin: 0 } }),
   catalogs: async () => ({ characters: [], weapons: [], materials: [] }),
   createPlan: async (user, plan) => ({ id: "plan-1", userId: user.id, ...plan }),
-  createAllPlans: async () => ({ createdCount: 2, skippedCount: 1 }),
   updatePlan: async () => null,
   deletePlan: async () => null,
   putInventory: async () => ({}),
@@ -72,11 +72,9 @@ describe("Task 3 API contracts", () => {
     await expect(response.json()).resolves.toMatchObject({ characterId: "10000005_CRYO" });
   });
 
-  it("adds every missing catalog character through one idempotent mutation", async () => {
+  it("does not accept an unscoped request to add the entire catalog", async () => {
     const response = await app.request("https://resin-runway.test/api/character-plans/add-all", { method: "POST" });
-
-    expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toEqual({ createdCount: 2, skippedCount: 1 });
+    expect(response.status).toBe(404);
   });
 
   it("rejects a streamed body over 64 KiB even when content-length is absent", async () => {
@@ -109,4 +107,9 @@ describe("Settings master sync endpoints", () => {
     await expect(history.json()).resolves.toMatchObject({active:{status:"queued"},runs:[{trigger:"manual"}]});
     expect(dispatch).toHaveBeenCalledTimes(1); sqlite.close();
   });
+});
+
+it("returns not-found and rejects malformed character IDs on the read-only guide route",async()=>{
+  expect((await app.request("https://resin-runway.test/api/catalog/characters/invalid/material-guide")).status).toBe(400);
+  expect((await app.request("https://resin-runway.test/api/catalog/characters/99999999/material-guide")).status).toBe(404);
 });

@@ -1,0 +1,90 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Api } from "./App";
+import { CharactersPage } from "./PlanViews";
+import type { CatalogCharacter } from "./presentation";
+import type { CharacterMaterialGuide } from "./shared/material-guide";
+
+const character: CatalogCharacter = {
+  id: "10000991", name: "Anastasya", version: "7.2.54", releaseState: "prerelease", releaseVersion: null, assetUrl: "/portrait.webp",
+  source: { provider: "lunaris", channel: "prerelease", version: "7.2.54", sourceUrl: "https://api.lunaris.moe", fetchedAt: null,
+    etag: null, lastModified: null, verification: null, placeholder: true },
+};
+const guide: CharacterMaterialGuide = {
+  characterId: character.id, name: character.name, state: "prerelease", version: "7.2.54", element: "Cryo", weapon: "Bow", rarity: 5,
+  artUrl: "/splash.webp", portraitUrl: "/portrait.webp", status: "preview", note: null, sourceUrl: "https://api.lunaris.moe",
+  ascension: [{ id: "1", name: "Shivada Jade Sliver", quantity: 1, imageUrl: "/sliver.png", rarity: 2 }],
+  talents: [{ id: "2", name: "Test Book", quantity: 63, imageUrl: null, rarity: 3 }],
+  common: [{ id: "3", name: "Mora", quantity: 7_049_900, imageUrl: "/mora.png", rarity: 3 }],
+};
+const path = (id: string) => `/api/catalog/characters/${id}/material-guide`;
+afterEach(cleanup);
+
+describe("read-only character guide", () => {
+  it("opens from a focused card, groups named materials with exact quantities, and returns to the same search and focus", async () => {
+    const user = userEvent.setup(), get = vi.fn((p: string) => Promise.resolve(p === path(character.id) ? guide : [character]));
+    const send = vi.fn(() => Promise.resolve({ changed: false }));
+    render(<CharactersPage client={{ get, send } as unknown as Api} />);
+    await user.type(await screen.findByRole("searchbox", { name: "Search characters" }), "Anast");
+    const card = screen.getByRole("button", { name: "View Anastasya material guide" }); card.focus(); await user.keyboard("{Enter}");
+    const title = await screen.findByRole("heading", { level: 1, name: "Anastasya" });
+    await waitFor(() => expect(title).toHaveFocus());
+    const ascension = await screen.findByRole("region", { name: "Ascension" });
+    expect(within(ascension).getByText("Shivada Jade Sliver")).toBeVisible();
+    expect(within(screen.getByRole("region", { name: "Talents" })).getByText("63")).toBeVisible();
+    expect(within(screen.getByRole("region", { name: "EXP & Mora" })).getByText("7,049,900")).toBeVisible();
+    expect(screen.getByRole("note")).toHaveTextContent("Prerelease data may change");
+    expect(screen.getByText("Bow")).toBeVisible();
+    expect(get).toHaveBeenCalledWith(path(character.id));
+    expect(send).toHaveBeenCalledExactlyOnceWith("POST","/api/catalog/characters/discover");
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("searchbox")).toHaveValue("Anast");
+    expect(card).toHaveFocus();
+  });
+
+  it("retains collection sorting and page, and does not show an old response for a different character", async () => {
+    const rows = Array.from({ length: 12 }, (_, i) => ({...character, id: String(10000900 + i), name: "Hero " + String(i).padStart(2,"0")}));
+    let resolve!: (data: CharacterMaterialGuide) => void;
+    const delayed = new Promise<CharacterMaterialGuide>((r) => { resolve = r; });
+    const get = vi.fn((p: string) => p === "/api/catalog/characters" ? Promise.resolve(rows) :
+      p === path(rows[10]!.id) ? delayed : Promise.resolve({...guide,characterId:rows[11]!.id,name:rows[11]!.name}));
+    render(<CharactersPage client={{ get, send: () => Promise.resolve({changed:false}) } as unknown as Api} />);
+    const order = await screen.findByLabelText("Order characters by");
+    fireEvent.change(order,{target:{value:"name-asc"}});
+    fireEvent.click(screen.getByRole("button",{name:"Page 2"}));
+    fireEvent.click(screen.getByRole("button",{name:"View Hero 10 material guide"}));
+    expect(screen.getByRole("status")).toHaveTextContent("Loading material guide");
+    fireEvent.click(screen.getByRole("button",{name:"Back to characters"}));
+    expect(screen.getByRole("button",{name:"Page 2"})).toHaveAttribute("aria-current","page");
+    expect(order).toHaveValue("name-asc");
+    fireEvent.click(screen.getByRole("button",{name:"View Hero 11 material guide"}));
+    await screen.findByText("Shivada Jade Sliver");
+    resolve({...guide,characterId:rows[10]!.id,name:rows[10]!.name});
+    await waitFor(() => expect(screen.getByRole("heading",{level:1})).toHaveTextContent("Hero 11"));
+  });
+
+  it("retries a failed read, handles missing materials explicitly and keeps navigation available", async () => {
+    const user=userEvent.setup(), get=vi.fn().mockResolvedValueOnce([character]).mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({...guide, status:"unavailable", ascension:[],talents:[],common:[],artUrl:null,rarity:null,note:"No source quantities."});
+    render(<CharactersPage client={{get,send:()=>Promise.resolve({changed:false})} as unknown as Api}/>);
+    await user.click(await screen.findByRole("button",{name:"View Anastasya material guide"}));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t load this guide");
+    await user.click(screen.getByRole("button",{name:"Retry"}));
+    expect(await screen.findByText("Materials are not available yet")).toBeVisible();
+    expect(screen.getByText("No source quantities.")).toBeVisible();
+    expect(screen.queryByRole("region",{name:"Talents"})).toBeNull();
+    await user.click(screen.getByRole("button",{name:"Back to characters"}));
+    expect(screen.getByRole("heading",{name:"Character catalog"})).toBeVisible();
+  });
+
+  it.each([
+    ["preview", "Prerelease quantities and materials may change before release.", "Prerelease quantities and materials may change before release."],
+    ["partial", "An item name is still unconfirmed.", "Prerelease data may change before release.An item name is still unconfirmed."],
+  ])("keeps the prerelease notice concise for %s materials", async (status, note, displayed) => {
+    const get = vi.fn().mockResolvedValueOnce([character]).mockResolvedValueOnce({...guide, status, note});
+    render(<CharactersPage client={{get, send: () => Promise.resolve({changed:false})} as unknown as Api} />);
+    fireEvent.click(await screen.findByRole("button", {name:"View Anastasya material guide"}));
+    expect((await screen.findByRole("note")).textContent).toBe(displayed);
+  });
+});

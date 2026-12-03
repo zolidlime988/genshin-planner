@@ -2,6 +2,7 @@ import { HTTPException } from "hono/http-exception";
 import { Hono } from "hono";
 import { z } from "zod";
 
+import type { CharacterMaterialGuide } from "../../shared/material-guide";
 import type { SyncHistory, SyncStart } from "../../shared/master-sync";
 import type { AuthenticatedUser } from "../auth";
 import { applyEnkaPreview } from "../providers/enka";
@@ -51,11 +52,11 @@ const taskCheckSchema = z.object({ revision, day: z.iso.date(), id: z.string().m
 export type ApiStore = Readonly<{
   bootstrap(user: AuthenticatedUser): Promise<unknown>;
   catalogs(): Promise<unknown>;
+  materialGuide(id: string): Promise<CharacterMaterialGuide | null>;
   discoverCharacters(): Promise<unknown>;
   planAction(user: AuthenticatedUser, command: z.infer<typeof planActionSchema>): Promise<unknown>;
   taskCheck(user: AuthenticatedUser, check: z.infer<typeof taskCheckSchema>): Promise<unknown>;
   createPlan(user: AuthenticatedUser, plan: z.infer<typeof planSchema>): Promise<unknown>;
-  createAllPlans(user: AuthenticatedUser): Promise<unknown>;
   updatePlan(user: AuthenticatedUser, id: string, plan: z.infer<typeof planPatchSchema>): Promise<object | null>;
   deletePlan(user: AuthenticatedUser, id: string): Promise<object | null>;
   putInventory(user: AuthenticatedUser, materialId: string, amounts: MaterialInventory[string]): Promise<unknown>;
@@ -118,6 +119,12 @@ export function createApiApp(options: Readonly<{ store: ApiStore; identity: Iden
   });
   app.get("/api/bootstrap", async (context) => context.json(await options.store.bootstrap(context.get("user"))));
   app.get("/api/catalog/characters", async (context) => context.json((await options.store.catalogs() as { characters: unknown }).characters));
+  app.get("/api/catalog/characters/:id/material-guide", async (context) => {
+    const parsed = characterIdSchema.safeParse(context.req.param("id"));
+    if (!parsed.success) return failure("INVALID_CHARACTER", "Invalid character ID.", 400);
+    const guide = await options.store.materialGuide(parsed.data);
+    return guide ? context.json(guide) : failure("NOT_FOUND","Character is not in the catalog.",404);
+  });
   app.post("/api/catalog/characters/discover", async (context) => context.json(await options.store.discoverCharacters()));
   app.post("/api/character-plans/actions", async (context) => {
     const command = await parseBody(context.req.raw, planActionSchema);
@@ -132,7 +139,6 @@ export function createApiApp(options: Readonly<{ store: ApiStore; identity: Iden
     const plan = await parseBody(context.req.raw, planSchema);
     return plan instanceof Response ? plan : context.json(await options.store.createPlan(context.get("user"), plan), 201);
   });
-  app.post("/api/character-plans/add-all", async (context) => context.json(await options.store.createAllPlans(context.get("user"))));
   app.patch("/api/character-plans/:id", async (context) => {
     const plan = await parseBody(context.req.raw, planPatchSchema);
     if (plan instanceof Response) return plan;

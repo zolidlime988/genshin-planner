@@ -78,3 +78,10 @@ When invoking Wrangler manually in a restricted shell, set `WRANGLER_LOG_PATH=/p
 ## Checks
 
 Run `bun run typecheck`, `bun run lint`, `bun run test` (Vitest), `bun run build`, and `bun run test:sites`.
+
+
+## Browsing characters
+
+Select a card in **Characters** to open its illustrated material guide for level 90 and all three talents at level 10. Each guide uses the character’s own live or prerelease Lunaris version. It shows each material grade and keeps ascension drops separate from talent drops. EXP and the provider’s full-build Mora total appear together. Unavailable or provisional data is labeled. Master sync saves the guides for offline catalog reads. A newly discovered character can show published details before the next full sync.
+
+Planner entries are opt-in. **Add character** adds only the selected character as a farming plan or a Wishlist entry. Viewing a guide or discovering a new character leaves the personal queue and inventory unchanged.

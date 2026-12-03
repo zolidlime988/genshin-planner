@@ -1,7 +1,7 @@
 import { MaterialAssetImage, PageHeader } from "./PresentationParts";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
-  Archive, ArrowDown, ArrowRight, ArrowUp, ArrowCounterClockwise, Backpack, BookmarkSimple,
+  Archive, ArrowDown, ArrowRight, ArrowUp, ArrowUpRight, ArrowCounterClockwise, Backpack, BookmarkSimple,
   CalendarBlank, CaretDown, CaretRight, Check, CheckCircle, Checks, CircleHalf, Clock,
   Diamond, Drop, ListChecks, MagnifyingGlass, PencilSimple, Play, Plus, ShieldChevron, Sparkle,
   Sword, UsersThree, WarningCircle, type Icon,
@@ -9,6 +9,7 @@ import {
 import type { Api } from "./App";
 import type { ApiDailyTask, ApiInventoryItem, ApiQueueItem, BootstrapResponse, PlanAction, PlanStatus } from "./shared/api";
 import { CollectionRegion } from "./CollectionControls";
+import { MaterialGuide } from "./MaterialGuide";
 import { useCollection, type CollectionSortOption } from "./useCollection";
 import {
   catalogCharacters, catalogFilters, catalogSort, formatNumber, humanizeBlocker, materialName,
@@ -320,7 +321,10 @@ function PlanCollection(props: ScreenProps & { view: PlanView }) {
     </div>
     <CollectionRegion label={view === "done" ? "Completed plans" : view === "wishlist" ? "Wishlist" : "Build queue"} model={collection} surface="planner" emptyContent={plans.length ? undefined :
       <div className="paper quiet-day"><ListChecks size={34} /><div><h2>{view === "queue" ? "No active plans" : `No plans in ${states[view].label}`}</h2>
-        {view === "queue" && <button className="text-button" onClick={() => controls.navigate("wishlist")}>Set a goal in Wishlist <ArrowRight /></button>}</div></div>}>
+        {view === "queue" && (data.inactivePlans.some((p) => p.status === "wishlist")
+          ? <button className="text-button" onClick={() => controls.navigate("wishlist")}>Set a goal in Wishlist <ArrowRight /></button>
+          : <button className="text-button" onClick={controls.add}>Choose a character <ArrowRight /></button>)}
+        {view === "wishlist" && <p>Characters you save for later will appear here.</p>}</div></div>}>
       <div className="plan-rows" aria-label="Build queue">
         {collection.items.map((plan) => <PlanRow key={plan.id} {...props} plan={plan} move={reorder ? move : null} index={data.queue.findIndex((p) => p.id === plan.id)} />)}
       </div>
@@ -371,6 +375,17 @@ export function CompletionReview({ plans, bulk, controls, revision, inventory }:
 export function CharactersPage({ client }: { client: Api }) {
   const [rows, setRows] = useState<CatalogCharacter[] | null>(null);
   const [message, setMessage] = useState("");
+  const [character, setCharacter] = useState<CatalogCharacter | null>(null);
+  const origin = useRef<{ trigger: HTMLButtonElement; scroller: HTMLElement | null; top: number; results: HTMLElement | null; resultsTop: number } | null>(null);
+  useLayoutEffect(() => {
+    if (!origin.current) return;
+    const { trigger, scroller, top, results, resultsTop } = origin.current;
+    if (scroller) scroller.scrollTop = character ? 0 : top;
+    if (!character) {
+      if (results) results.scrollTop = resultsTop;
+      trigger.focus({ preventScroll: true }); origin.current = null;
+    }
+  }, [character]);
   useEffect(() => {
     let alive = true;
     const load = async () => {
@@ -397,7 +412,7 @@ export function CharactersPage({ client }: { client: Api }) {
     ...catalogSort,
   ];
   const collection = useCollection(rows ?? [], { searchText: (row) => `${row.name} ${releaseLabel(row)}`, sortOptions, filterOptions: catalogFilters, defaultSort: "featured" });
-  return <div className="workspace-view catalog-page">
+  return <><div className="workspace-view catalog-page" hidden={character !== null}>
     <PageHeader eyebrow="Characters" title="Character catalog">
       {rows && <span className="catalog-count"><UsersThree />{rows.length} characters · {rows.filter((r) => r.releaseState === "prerelease").length} prerelease</span>}
     </PageHeader>
@@ -407,7 +422,12 @@ export function CharactersPage({ client }: { client: Api }) {
         <div><img src={row.assetUrl || "/assets/resin-runway-mark.webp"} alt="" /></div>
         <h2>{row.name}</h2><span className={`source-badge ${row.releaseState}`}>{releaseLabel(row)}</span>
         {row.releaseState === "prerelease" && <small>Data may change</small>}
+        <button className="catalog-guide-trigger" type="button" aria-label={`View ${row.name} material guide`} onClick={(event) => {
+          const trigger = event.currentTarget, scroller = trigger.closest<HTMLElement>(".content"), results = trigger.closest<HTMLElement>(".collection-scroll");
+          origin.current = { trigger, scroller, top: scroller?.scrollTop ?? 0, results, resultsTop: results?.scrollTop ?? 0 };
+          setCharacter(row);
+        }}><span aria-hidden="true"><ArrowUpRight weight="bold" /></span></button>
       </article>)}</div>
     </CollectionRegion>}
-  </div>;
+  </div>{character && <MaterialGuide key={character.id} character={character} client={client} onBack={() => setCharacter(null)} />}</>;
 }

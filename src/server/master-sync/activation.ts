@@ -37,7 +37,8 @@ const lostCost = `EXISTS (SELECT 1 FROM ${stage} s WHERE s.run_id=?1 AND s.kind=
 // D1 limits compound SELECT terms. Summarize each delta independently in
 // the same transaction, before any live records change.
 const deltas = [
-  catalogDelta("Characters", "character", "characters", [["old.asset_url","assetUrl"],["old.release_state","releaseState"],meta("detailHash"),meta("enrichmentHash"),meta("placeholder")]),
+  catalogDelta("Characters", "character", "characters", [["old.asset_url","assetUrl"],["old.release_state","releaseState"],meta("detailHash"),meta("enrichmentHash"),meta("placeholder")],
+    "json_remove(old.material_guide,'$.sourceUrl','$.version') IS NOT json_remove(s.data->'guide','$.sourceUrl','$.version')"),
   catalogDelta("Weapons", "weapon", "weapons", [["old.asset_url","assetUrl"],["old.rarity","rarity"],["old.weapon_type","weaponType"],meta("channel"),meta("detailHash"),meta("placeholder"),meta("rarityVerified")]),
   catalogDelta("Materials", "material", "materials", [["old.kind","kind"],meta("imageUrl"),
     ["CASE WHEN json_type(s.data,'$.metadata.source') IS NOT NULL THEN json_extract(old.metadata,'$.source') END","metadata.source"]],"old.active!=1"),
@@ -80,10 +81,10 @@ export async function activate(db: MasterDB, id: string, update: Updated, url: s
   const provenance = `?2,?3,CASE WHEN s.data->>'channel'='stable' THEN ?4 ELSE ?5 END,s.data->'metadata',?6,?6`;
   const updateSource = `source_stamp=excluded.source_stamp,source_url=excluded.source_url,source_snapshot_id=excluded.source_snapshot_id,updated_at=excluded.updated_at`;
   commands.push(
-    sql(`INSERT INTO characters(id,name,release_state,version,asset_url,source_stamp,source_url,source_snapshot_id,metadata,created_at,updated_at)
-      SELECT s.entity_id,s.name,s.data->>'releaseState',s.data->>'version',s.data->>'assetUrl',${provenance} ${fromStage("character")}
+    sql(`INSERT INTO characters(id,name,release_state,version,asset_url,material_guide,source_stamp,source_url,source_snapshot_id,metadata,created_at,updated_at)
+      SELECT s.entity_id,s.name,s.data->>'releaseState',s.data->>'version',s.data->>'assetUrl',s.data->'guide',${provenance} ${fromStage("character")}
       ON CONFLICT(id) DO UPDATE SET name=excluded.name,release_state=excluded.release_state,version=excluded.version,asset_url=excluded.asset_url,
-      metadata=json_patch(characters.metadata,excluded.metadata),${updateSource}`, id, manifest.timestamp, root, stable, preview, now),
+      material_guide=excluded.material_guide,metadata=json_patch(characters.metadata,excluded.metadata),${updateSource}`, id, manifest.timestamp, root, stable, preview, now),
     sql(`INSERT INTO weapons(id,name,rarity,weapon_type,asset_url,source_stamp,source_url,source_snapshot_id,metadata,created_at,updated_at)
       SELECT s.entity_id,s.name,s.data->>'rarity',s.data->>'weaponType',s.data->>'assetUrl',${provenance} ${fromStage("weapon")}
       ON CONFLICT(id) DO UPDATE SET name=excluded.name,rarity=excluded.rarity,weapon_type=excluded.weapon_type,asset_url=excluded.asset_url,

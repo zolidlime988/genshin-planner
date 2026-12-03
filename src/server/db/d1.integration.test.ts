@@ -11,6 +11,7 @@ import { createD1Store } from "./store";
 import { createApiApp } from "../api/app";
 import { discoverCharacters } from "../providers/discover-characters";
 import { lunarisFeed } from "../../test/master-sync-fixtures";
+import { getCharacterMaterialGuide } from "./character-material-guide";
 import { d1MasterDB } from "../master-sync/db";
 import { claimRun, syncHistory } from "../master-sync/runs";
 import { runMasterSync } from "../master-sync/runner";
@@ -149,7 +150,7 @@ it("discovers new prerelease characters without creating plans or replacing veri
       if (typeof url !== "string") throw new Error("Expected a catalog URL");
       if (url.endsWith("version.json")) return Response.json({ version: "7.2.54", timestamp: "1", versions: ["7.2"] });
       return Response.json({ "10000063": { name: "Ignore this replacement" },
-        ...(url.includes("7.2.54") ? { "99990001": { name: "Anastasya" }, "99990002": { name: "Danica" } } : {}) });
+        ...(url.includes("7.2.54") ? { "99990001": { name: "Anastasya", version: "7.3" }, "99990002": { name: "Danica" } } : {}) });
     };
     const store = createD1Store(db);
     const user = { id: "dev:demo@resin.runway", email: "demo@resin.runway" };
@@ -163,8 +164,19 @@ it("discovers new prerelease characters without creating plans or replacing veri
     const rows = async () => (await db.prepare("SELECT name,release_state FROM characters WHERE id IN ('99990001','99990002') ORDER BY id").all()).results;
     const prerelease = await rows();
     expect(prerelease).toEqual([{ name: "Anastasya", release_state: "prerelease" }, { name: "Danica", release_state: "prerelease" }]);
-    await store.createAllPlans(user);
-    const wish = (await store.bootstrap(user) as BootstrapResponse).inactivePlans.find((p) => p.name === "Anastasya")!;
+    const feed = lunarisFeed();
+    const discoveredGuide = await getCharacterMaterialGuide(db, "99990001", feed.fetcher);
+    expect(discoveredGuide).toMatchObject({ name: "Anastasya", state: "prerelease", status: "preview", version: "7.2.54" });
+    expect(feed.requests).toEqual(["/data/7.2.54/en/char/99990001.json", "/data/7.2.54/materiallist.json"]);
+    expect(await getCharacterMaterialGuide(db, "99990002", async () => new Response(null, {status:503}))).toMatchObject({ status:"unavailable" });
+    const afterReading = await store.bootstrap(user) as BootstrapResponse;
+    expect(afterReading.queue).toEqual(before.queue);
+    expect(afterReading.inactivePlans).toEqual(before.inactivePlans);
+    const levelOne = { level: 1, ascension: 0, talents: [1, 1, 1] as [number, number, number] };
+    await store.createPlan(user, { characterId: "99990001", source: "manual", priority: "Later", intentTier: "wishlist", orderIndex: 0, current: levelOne, target: levelOne });
+    const selected = await store.bootstrap(user) as BootstrapResponse;
+    expect([...selected.queue, ...selected.inactivePlans].some((p) => p.name === "Danica")).toBe(false);
+    const wish = selected.inactivePlans.find((p) => p.name === "Anastasya")!;
     expect(wish).toMatchObject({ status: "wishlist", ready: false });
     await store.updatePlan(user, wish.id, { target: { level: 20, ascension: 0, talents: [1, 1, 1] } });
     const unverified = (await store.bootstrap(user) as BootstrapResponse).queue.find((p) => p.id === wish.id)!;
@@ -173,6 +185,9 @@ it("discovers new prerelease characters without creating plans or replacing veri
     await db.prepare("UPDATE provider_sync_states SET last_success_at='2000', updated_at='2000' WHERE provider='lunaris-character-list'").run();
     expect(await discoverCharacters(db, async () => new Response("", { status: 503 }))).toEqual({ changed: false, offline: true });
     expect(await rows()).toEqual(prerelease);
+    await db.prepare("UPDATE characters SET release_state='archived' WHERE id='99990002'").run();
+    expect(await getCharacterMaterialGuide(db, "99990002", feed.fetcher)).toBeNull();
+    expect(feed.requests).toHaveLength(2);
   } finally { await proxy.dispose(); }
 }, 25_000);
 
@@ -186,6 +201,20 @@ it("publishes a full master and its change report together under actual D1 restr
     const history=await syncHistory(db);
     expect(history.runs[0]).toMatchObject({status:"succeeded",result:"updated",trigger:"manual"});
     expect(history.runs[0]?.summary).toContainEqual({category:"Characters",action:"added",count:2,examples:["Prerelease Hero","Stable Hero"]});
+    // Guides for both channels live in the master snapshot. Offline reads must never create a plan.
+    const workerDb = proxy.env.RESIN_DB;
+    const noNetwork = (): Promise<Response> => { throw new Error("Unexpected provider fetch"); };
+    const beforePlans = await workerDb.prepare("SELECT id,updated_at FROM character_plans ORDER BY id").all();
+    const betaGuide = await getCharacterMaterialGuide(workerDb,"10000999",noNetwork);
+    expect(betaGuide).toMatchObject({state:"prerelease",status:"preview",version:"7.0.50"});
+    expect(betaGuide?.ascension[0]).toMatchObject({name:"Preview material 101",quantity:1});
+    const releasedGuide = await getCharacterMaterialGuide(workerDb,"10000001",noNetwork);
+    expect(releasedGuide).toMatchObject({state:"released",status:"verified",version:"7.0.0"});
+    expect(releasedGuide?.ascension[0]).toMatchObject({name:"Material 101"});
+    expect(await workerDb.prepare("SELECT id FROM requirement_sets WHERE entity_id='10000999' AND active=1").first()).toBeNull();
+    const afterPlans = await workerDb.prepare("SELECT id,updated_at FROM character_plans ORDER BY id").all();
+    expect(afterPlans.results).toEqual(beforePlans.results);
+    expect(await getCharacterMaterialGuide(workerDb,"99999999",noNetwork)).toBeNull();
     feed.state.unchanged=true;
     const second=await claimRun(db,"scheduled","cron");
     await runMasterSync(db,second.run.id,{fetcher:feed.fetcher});

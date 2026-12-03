@@ -7,7 +7,7 @@ import {
   Sword, UsersThree, WarningCircle, X,
 } from "@phosphor-icons/react";
 
-import type { ApiInventoryItem, ApiQueueItem, BootstrapResponse, BulkPlanCreationResponse, CatalogResponse, PlanAction } from "./shared/api";
+import type { ApiInventoryItem, ApiQueueItem, BootstrapResponse, CatalogResponse, PlanAction } from "./shared/api";
 import { isGenericTravelerId, parseTravelerProfileId } from "./shared/traveler";
 import { CollectionRegion } from "./CollectionControls";
 import { useCollection, type CollectionFilterOption, type CollectionSortOption } from "./useCollection";
@@ -193,7 +193,7 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
   <main className="app-shell" aria-label="Resin Runway" inert={dialog.kind !== "none" ? true : undefined} aria-hidden={dialog.kind !== "none" ? true : undefined}>
     <header className="topbar">
       <button className="round-button mobile-nav" aria-label="Open navigation" onClick={() => setDrawer(true)}><List /></button>
-      <div className="brand"><img src="/assets/resin-runway-mark.webp" alt="" /><strong>Resin Runway</strong></div>
+      <div className="brand"><img src="/assets/resin-runway-icon.svg" width="55" height="55" alt="" /><strong>Resin Runway</strong></div>
       <div className="top-meta"><CalendarBlank /><span>{date(false)}</span><i /><WorldLevelPicker value={data.settings.worldLevel} onChange={(worldLevel) => { void mutate(() => client.send("PATCH", "/api/settings", { worldLevel }), `World Level ${worldLevel} saved.`); }} /></div>
       <span className="compact-date">{date(true)}</span>
     </header>
@@ -345,28 +345,24 @@ function AddPlanForm({ client, existingCharacterIds, onDone }: { client: Api; ex
   const visibleRows = catalogCharacters(rows);
   const missing = visibleRows.filter((row) => !existing.has(row.id));
   const collection = useCollection(missing, { searchText: (row) => `${row.name} ${releaseLabel(row)}`, sortOptions: catalogSort, filterOptions: catalogFilters, defaultSort: "name-asc" });
-  const submit = async (event: FormEvent): Promise<void> => {
-    event.preventDefault();
+  const add = async (wishlist: boolean): Promise<void> => {
     if (!selected || busy) return;
     setBusy(true);
-    try { await client.send("POST", "/api/character-plans", { characterId: selected }); await onDone("Character plan added."); }
-    catch (error) { setMessage(error instanceof Error ? error.message : "Plan could not be added."); setBusy(false); }
-  };
-  const addAll = async (): Promise<void> => {
-    if (missing.length === 0 || busy) return;
-    if (!window.confirm(`Add ${missing.length} missing characters as Later · Wishlist at level 1? Their targets will also start at level 1. Existing plans will not change.`)) return;
-    setBusy(true);
+    const levelOne = { level: 1, ascension: 0, talents: [1, 1, 1] };
     try {
-      const result = await client.send<BulkPlanCreationResponse>("POST", "/api/character-plans/add-all");
-      await onDone(`${result.createdCount} missing character${result.createdCount === 1 ? "" : "s"} added as Later · Wishlist.`);
-    } catch (error) { setMessage(error instanceof Error ? error.message : "Missing plans could not be added."); setBusy(false); }
+      await client.send("POST", "/api/character-plans", {
+        characterId: selected,
+        ...(wishlist ? { intentTier: "wishlist", priority: "Later", current: levelOne, target: levelOne } : {}),
+      });
+      await onDone(wishlist ? "Character saved to Wishlist." : "Character plan added.");
+    } catch (error) { setMessage(error instanceof Error ? error.message : "Character could not be added."); setBusy(false); }
   };
-  return <form onSubmit={(event) => { void submit(event); }}>
+  return <form onSubmit={(event) => { event.preventDefault(); void add(false); }}>
     <p className="catalog-summary" aria-live="polite">{missing.length} of {visibleRows.length} catalog characters are not in your plans.</p>
     <CollectionRegion label="Character catalog" model={collection} surface="catalog"><div className="catalog-list" role="listbox" aria-label="Character catalog">{collection.items.map((row) => <button type="button" role="option" aria-selected={selected === row.id} key={row.id} onClick={() => setSelected(row.id)}><img src={row.assetUrl ?? ""} alt="" /><span><strong>{row.name}</strong><small>{releaseLabel(row)}{row.releaseState === "prerelease" && " · data may change"}</small></span>{selected === row.id && <Check />}</button>)}</div></CollectionRegion>
     {missing.length === 0 && rows.length > 0 && <p>Every catalog character already has a plan.</p>}
     <p className="form-message">{message}</p>
-    <div className="dialog-actions"><button className="primary" disabled={!selected || busy}>Add plan</button><button type="button" className="gold" disabled={missing.length === 0 || busy} onClick={() => { void addAll(); }}>Add all missing ({missing.length})</button></div>
+    <div className="dialog-actions"><button className="primary" disabled={!selected || busy}>Add plan</button><button type="button" className="subtle-button" disabled={!selected || busy} onClick={() => { void add(true); }}>Save to Wishlist</button></div>
   </form>;
 }
 type ComparisonField = Readonly<{ name: string; value: number; min: number; max: number }>;

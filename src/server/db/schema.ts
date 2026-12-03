@@ -69,6 +69,7 @@ export const materials = sqliteTable("materials", {
 });
 
 export const characters = sqliteTable("characters", {
+  materialGuide: text("material_guide"),
   id: text("id").primaryKey(),
   name: text("name").notNull(),
   releaseState: text("release_state", { enum: ["released", "prerelease", "archived"] }).notNull(),

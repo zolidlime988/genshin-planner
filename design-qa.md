@@ -93,4 +93,15 @@ No actionable P0, P1, or P2 findings remain.
 
 The implementation is slightly less dense than the concept because truthful blocker copy, source badges, and accessible queue controls need more space. This is an acceptable P3 trade-off and does not weaken the source hierarchy or core task flow.
 
+## Character guide and Planner follow-up
+
+The visual reference was the supplied Anastasya and Danica material poster, `codex-clipboard-66b4d026-ce78-43cd-8c8d-3662fb63eda6.png` (3840 × 4098 pixels). Each catalog card opens its own guide. The comparison crops the poster to the selected character and removes the desktop navigation from the matching content area. The desktop capture was 1440 × 900 and the phone capture was 390 × 844, both at one screenshot pixel per CSS pixel.
+
+- The [desktop capture](/private/tmp/resin-runway-anastasya-desktop.png) and [phone capture](/private/tmp/resin-runway-danica-mobile.png) show the character art, serif name, element and weapon badges, upgrade target, and prerelease notice. Ascension and Talents sit next to each other on desktop and stack on a phone. Material names wrap and all 20 Danica item images loaded at the phone width without horizontal overflow.
+- The [overall comparison](/private/tmp/resin-runway-guide-comparison.png) shows the navy or violet field behind the character splash. The [tile comparison](/private/tmp/resin-runway-guide-tiles-comparison.png) shows the same rarity colors, stars, grade-specific item illustrations and prominent quantities as the poster. The published ascension gem counts read 1, 9, 9 and 6. The guide separates enemy drops by upgrade stage and includes the EXP and Mora for leveling.
+- Anastasya, Danica and released character Mitya opened from their catalog cards. Escape restored keyboard focus to the original card. The guide made no changes to plans. Browser diagnostics showed no warnings or errors.
+- The local Planner showed 0 active, 0 Wishlist and the existing 2 Done plans. Its empty state offered a single-character picker. The new crescent-and-star mark was visible in the app header, and the favicon assets loaded successfully.
+
+No blocking visual or interaction issues remained in these checks.
+
 final result: passed

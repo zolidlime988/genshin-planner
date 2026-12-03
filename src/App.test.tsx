@@ -519,31 +519,38 @@ describe("Resin Runway UI", () => {
     expect(sent).toContainEqual({ method: "POST", path: "/api/character-plans", body: { characterId: "10000031" } });
   });
 
-  it("adds all missing released and prerelease characters without selecting them one by one", async () => {
+  it("keeps an empty planner empty until a character is explicitly added", async () => {
     const user = userEvent.setup();
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
-    const allClient: Api = {
-      ...client,
-      get: async <T,>() => ([
-        { id: shenhe.characterId, name: shenhe.name, releaseState: "released", version: "7.0.0", assetUrl: shenhe.imageUrl, source },
-        { id: "10000031", name: "Fischl", releaseState: "released", version: "7.0.0", assetUrl: "fischl.webp", source },
-        { id: "10000143", name: "Vesna", releaseState: "prerelease", version: "7.0.50", assetUrl: "vesna.webp", source: { ...source, channel: "prerelease", placeholder: true } },
-      ]) as T,
-      send: async <T,>(method: "POST" | "PATCH" | "PUT" | "DELETE", path: string, body?: unknown) => {
-        sent.push({ method, path, ...(body === undefined ? {} : { body }) });
-        return (path.endsWith("/add-all") ? { createdCount: 2, skippedCount: 1 } : {}) as T;
-      },
-    };
-    render(<App initialData={dashboard} client={allClient} />);
+    render(<App initialData={{ ...dashboard, queue: [], inactivePlans: [] }} client={client} />);
+    await user.click(screen.getByRole("button", { name: "Planner" }));
+    expect(screen.queryByRole("button", { name: /Set a goal in Wishlist/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Choose a character" }));
+    expect(await screen.findByRole("option", { name: /Fischl/ })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Save to Wishlist" })).toBeDisabled();
+    expect(sent).toEqual([]);
+  });
+
+  it("only saves the character explicitly selected for Wishlist", async () => {
+    const user = userEvent.setup();
+    const rows = [
+      { id: shenhe.characterId, name: shenhe.name, releaseState: "released", version: "7.0.0", assetUrl: shenhe.imageUrl, source },
+      { id: "10000031", name: "Fischl", releaseState: "released", version: "7.0.0", assetUrl: "fischl.webp", source },
+      { id: "10000143", name: "Vesna", releaseState: "prerelease", version: "7.0.50", assetUrl: "vesna.webp", source: { ...source, channel: "prerelease", placeholder: true } },
+    ];
+    render(<App initialData={dashboard} client={{ ...client, get: async <T,>() => rows as T }} />);
     fireEvent.click(screen.getByRole("button", { name: "Planner" }));
-
     await user.click(screen.getByRole("button", { name: "Add character" }));
-    expect(await screen.findByText("2 of 3 catalog characters are not in your plans." )).toBeInTheDocument();
+    expect(await screen.findByText("2 of 3 catalog characters are not in your plans.")).toBeInTheDocument();
     expect(screen.queryByRole("option", { name: /Shenhe/ })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Add all missing (2)" }));
-
-    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/Later.*Wishlist.*level 1/i));
-    expect(sent).toContainEqual({ method: "POST", path: "/api/character-plans/add-all" });
+    expect(screen.queryByRole("button", { name: /add all/i })).not.toBeInTheDocument();
+    const save = screen.getByRole("button", { name: "Save to Wishlist" });
+    expect(save).toBeDisabled();
+    await user.click(screen.getByRole("option", { name: /Vesna/ }));
+    expect(sent).toEqual([]);
+    await user.click(save);
+    const levelOne = { level: 1, ascension: 0, talents: [1, 1, 1] };
+    expect(sent).toEqual([{ method: "POST", path: "/api/character-plans",
+      body: { characterId: "10000143", intentTier: "wishlist", priority: "Later", current: levelOne, target: levelOne } }]);
   });
 
   it("paginates the character catalog and resets to page one when search changes", async () => {

@@ -1,4 +1,5 @@
 import { active, planActions, readyToComplete, statusFor, writeChanges } from "./plan-actions";
+import { getCharacterMaterialGuide } from "./character-material-guide";
 import { discoverCharacters } from "../providers/discover-characters";
 import { gameDayKey, weekKey } from "../../domain/scheduler";
 import { verifyPrereleaseAggregate } from "../../domain/prerelease";
@@ -44,39 +45,6 @@ export const alignRowsToOrder = <T extends { id: string }>(rows: readonly T[], o
   const ordered = orderedIds.flatMap((orderedId) => { const row = byId.get(orderedId); return row === undefined ? [] : [row]; });
   const included = new Set(ordered.map((row) => row.id));
   return [...ordered, ...rows.filter((row) => !included.has(row.id))];
-};
-
-const BULK_PLAN_PROGRESS = { level: 1, ascension: 0, talents: [1, 1, 1] } as const;
-export const ADD_ALL_PLANS_SQL = `INSERT OR IGNORE INTO character_plans (
-  id, user_id, character_id, source, priority, role_label, intent_tier,
-  target_weapon_instance_id, order_index, current, target, created_at, updated_at
-)
-SELECT
-  ? || characters.id,
-  ?,
-  characters.id,
-  'manual',
-  'Later',
-  'Wishlist',
-  'wishlist',
-  NULL,
-  COALESCE((SELECT MAX(order_index) + 1 FROM character_plans WHERE user_id = ?), 0)
-    + ROW_NUMBER() OVER (ORDER BY characters.name COLLATE NOCASE, characters.id) - 1,
-  ?,
-  ?,
-  ?,
-  ?
-FROM characters
-WHERE characters.release_state != 'archived'
-  AND characters.id NOT IN ('10000134', '10000135')
-  AND (characters.id NOT GLOB '1000000[57]_*' OR characters.id = '10000005_CRYO')
-  AND NOT EXISTS (
-    SELECT 1 FROM character_plans AS existing
-    WHERE existing.user_id = ? AND existing.character_id = characters.id
-  )`;
-export const addAllPlanBindings = (userId: string, timestamp: string): readonly string[] => {
-  const progress = json(BULK_PLAN_PROGRESS);
-  return [`bulk:${userId}:`, userId, userId, progress, progress, timestamp, timestamp, userId];
 };
 
 const errorResponse = (code: string, message: string, status: number): Response => Response.json({ error: { code, message } }, { status });
@@ -224,6 +192,7 @@ export function createD1Store(database: D1Database): ApiStore {
   return {
     bootstrap,
     ...planActions(database, bootstrap),
+    materialGuide: (id) => getCharacterMaterialGuide(database,id),
     discoverCharacters: () => discoverCharacters(database),
     catalogs: async () => {
       const [characters, weapons] = await Promise.all([
@@ -249,17 +218,6 @@ export function createD1Store(database: D1Database): ApiStore {
       statements.push(database.prepare("INSERT INTO character_plans (id, user_id, character_id, source, priority, role_label, intent_tier, target_weapon_instance_id, order_index, current, target, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(planId, user.id, plan.characterId, plan.source, plan.priority, plan.roleLabel ?? null, plan.intentTier, weaponInstanceId, plan.orderIndex, json(plan.current), json(plan.target), timestamp, timestamp));
       await writeChanges(database, user, statements, revision);
       return { planId, state: await withBootstrap(user) };
-    },
-    createAllPlans: async (user) => {
-      await ensureUser(user);
-      const catalog = await one<{ total: number }>(database.prepare("SELECT COUNT(*) AS total FROM characters WHERE release_state != 'archived' AND id NOT IN ('10000134', '10000135') AND (id NOT GLOB '1000000[57]_*' OR id = '10000005_CRYO')"));
-      const [result] = await writeChanges(database, user, [database.prepare(ADD_ALL_PLANS_SQL).bind(...addAllPlanBindings(user.id, now()))]);
-      const createdCount = Number(result?.meta.changes ?? 0);
-      return {
-        createdCount,
-        skippedCount: Math.max(0, (catalog?.total ?? 0) - createdCount),
-        state: await withBootstrap(user),
-      };
     },
     updatePlan: async (user, planId, plan) => {
       const revision = await getRevision(user);
