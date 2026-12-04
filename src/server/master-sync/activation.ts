@@ -110,6 +110,21 @@ export async function activate(
       ON CONFLICT(id) DO UPDATE SET name=excluded.name,kind=excluded.kind,metadata=json_patch(materials.metadata,excluded.metadata),active=1,${updateSource}`,
       id, manifest.timestamp, `${root}/data/${manifest.liveVersion}/materiallist.json`, stable,
       `${root}/data/${manifest.prereleaseVersion}/materiallist.json`, preview, now),
+    // Quantities come from the canonical curves. Compare the material mappings
+    // used by the estimator before retiring the active provider snapshot.
+    sql(`UPDATE ${stage} AS s SET data=json_set(s.data,'$.previousMappings',r.requirements->'mappings')
+      FROM requirement_sets r
+      WHERE s.run_id=?1 AND s.kind=r.entity_kind||'-cost' AND s.entity_id=r.entity_id
+        AND r.active=1 AND r.source_snapshot_id IS NOT NULL
+        AND r.requirements->'mappings' IS NOT s.data->'$.requirements.mappings'
+        AND EXISTS (
+          -- Ignore key order. Matching paths and values occur in both trees.
+          SELECT 1 FROM (
+            SELECT fullkey,type,atom FROM json_tree(r.requirements->'mappings')
+            UNION ALL
+            SELECT fullkey,type,atom FROM json_tree(s.data->'$.requirements.mappings')
+          ) GROUP BY fullkey,type,atom HAVING count(*)=1
+        )`,id),
     sql(`UPDATE requirement_sets AS r SET active=0,updated_at=?2 WHERE r.active=1 AND (
       EXISTS (SELECT 1 FROM ${stage} s WHERE s.run_id=?1 AND s.kind=r.entity_kind AND s.entity_id=r.entity_id)
       OR EXISTS (SELECT 1 FROM provider_snapshots p WHERE p.id=r.source_snapshot_id AND p.provider='lunaris' AND p.channel='prerelease'))`,id,now),
@@ -117,8 +132,11 @@ export async function activate(
       SELECT s.entity_id||':'||CASE WHEN s.data->>'channel'='prerelease' THEN ?3 ELSE ?2 END,
         CASE s.kind WHEN 'character-cost' THEN 'character' ELSE 'weapon' END,s.entity_id,s.data->>'version',
         s.data->'requirements',?4,?5,CASE WHEN s.data->>'channel'='prerelease' THEN ?3 ELSE ?2 END,
-        'verified-provider-match','{}',1,?6,?6 FROM ${stage} s WHERE s.run_id=?1 AND s.kind IN ('character-cost','weapon-cost')
-      ON CONFLICT(id) DO UPDATE SET requirements=excluded.requirements,version=excluded.version,active=1,${updateSource}`,id,stable,preview,manifest.timestamp,root,now),
+        CASE WHEN s.data->>'previousMappings' IS NOT NULL THEN 'materials-changed' END,
+        s.data->'previousMappings',1,?6,?6 FROM ${stage} s WHERE s.run_id=?1 AND s.kind IN ('character-cost','weapon-cost')
+      ON CONFLICT(id) DO UPDATE SET requirements=excluded.requirements,version=excluded.version,active=1,
+        change_marker=coalesce(excluded.change_marker,requirement_sets.change_marker),
+        diff=coalesce(excluded.diff,requirement_sets.diff),${updateSource}`,id,stable,preview,manifest.timestamp,root,now),
     sql(`UPDATE characters SET release_state='archived',updated_at=?2 WHERE release_state='prerelease' AND ${absent("character","characters.id")}`,id,now),
     sql(`UPDATE weapons SET metadata=json_set(metadata,'$.channel','archived'),updated_at=?2 WHERE metadata->>'channel'='prerelease' AND ${absent("weapon","weapons.id")}`,id,now),
     sql("UPDATE provider_snapshots SET state='archived' WHERE provider='lunaris' AND state='active' AND id NOT IN (?,?)",stable,preview),

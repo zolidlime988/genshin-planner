@@ -61,6 +61,7 @@ it("checks tasks, completes and restores actual weapon instances without changin
       request("/api/character-plans/actions", { action, ids, revision });
     const initial = await load();
     const first = initial.queue.find((p) => p.id === "demo-shenhe")!;
+    expect(first.changeMarker).toBeNull();
     const ids = [first.id];
     expect(first.ready).toBe(false);
     expect((await send("complete-ready", ids, initial.revision)).status).toBe(409);
@@ -219,6 +220,7 @@ it("publishes a full master and its change report together under actual D1 restr
     const { planId, state } = await store.createPlan(user,{ characterId:"10000999", source:"manual", intentTier:"build", priority:"Next", orderIndex:0, current, target }) as { planId:string; state:BootstrapResponse };
     expect(state.queue[0]).toMatchObject({
       releaseState: "prerelease",
+      changeMarker: null,
       source: { placeholder: false },
       estimate: {
         completionDate: "",
@@ -228,6 +230,10 @@ it("publishes a full master and its change report together under actual D1 restr
     });
     expect(state.queue[0]?.estimate.expectedResin).toBeGreaterThan(0);
     expect(state.queue[0]?.estimate.blockers).toContain("boss-schedule-pending: weeklyBoss 113095");
+    await workerDb.prepare("UPDATE requirement_sets SET change_marker='verified-provider-match' WHERE entity_id='10000999' AND active=1").run();
+    const reloaded = await store.bootstrap(user) as BootstrapResponse;
+    expect(reloaded.queue[0]?.changeMarker).toBeNull();
+    expect(reloaded.queue[0]?.estimate.blockers).toEqual(state.queue[0]?.estimate.blockers);
     expect(state.today.tasks.some((task) => task.materialId === "113095")).toBe(false);
     expect(state.inventoryItems).toContainEqual(expect.objectContaining({ materialId:"113095", name:"Material #113095", needed:[18] }));
     await store.updatePlan(user,planId,{ target:{ ...target, talents:[6,6,6] } });

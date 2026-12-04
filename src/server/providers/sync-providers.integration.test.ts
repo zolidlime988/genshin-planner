@@ -4,6 +4,27 @@ import { claimRun, syncHistory } from "../master-sync/runs";
 import { runMasterSync } from "../master-sync/runner";
 
 describe("full Lunaris master synchronization", () => {
+  it("flags material changes across snapshots and preserves them on a retry", async () => {
+    const { db, sqlite } = syncTestDB(), feed = lunarisFeed();
+    const sync = async () => {
+      const { run } = await claimRun(db, "manual", "settings");
+      await runMasterSync(db, run.id, { fetcher: feed.fetcher, force: true });
+      return sqlite.prepare(`SELECT entity_id, change_marker, diff->>'weeklyMaterial' AS previous
+        FROM requirement_sets WHERE active=1 AND change_marker IS NOT NULL`).all();
+    };
+    expect(await sync()).toEqual([]);
+    sqlite.exec(`UPDATE requirement_sets SET requirements=json_set(json_remove(requirements,'$.mappings.mora'),
+      '$.mappings.mora','mora','$.verification','older verification')
+      WHERE entity_id='10000001';
+      UPDATE requirement_sets SET requirements=json_set(requirements,'$.mappings.weeklyMaterial','old-weekly')
+      WHERE entity_id='10000999';`);
+    feed.state.stamp = "two";
+    const changed = [{ entity_id: "10000999", change_marker: "materials-changed", previous: "old-weekly" }];
+    expect(await sync()).toEqual(changed);
+    expect(await sync()).toEqual(changed);
+    sqlite.close();
+  });
+
   it("activates both channels, reports real differences, protects personal state and skips unchanged downloads", async () => {
     const { db, sqlite } = syncTestDB(), feed = lunarisFeed();
     const run = async (force = false) => {

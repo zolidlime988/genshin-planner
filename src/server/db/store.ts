@@ -152,7 +152,10 @@ export function createD1Store(database: D1Database): ApiStore {
         id: plan.id, characterId: plan.characterId, name: plan.name, imageUrl: toLocalAssetUrl(plan.imageUrl),
         releaseState: plan.releaseState as ApiQueueItem["releaseState"], version: plan.version,
         releaseVersion: characterReleaseVersion(plan.characterId, plan.releaseState), source: catalogSource(plan),
-        changeMarker: plan.changeMarker, priority: plan.priority, orderIndex: plan.orderIndex, roleLabel: plan.roleLabel,
+        // Older snapshots stored verification or first capture in the change field.
+        changeMarker: plan.changeMarker === "verified-provider-match" || plan.changeMarker === "initial-capture"
+          ? null : plan.changeMarker,
+        priority: plan.priority, orderIndex: plan.orderIndex, roleLabel: plan.roleLabel,
         current: plan.current, target: plan.target, weapon, status: plan.status, completedAt: plan.completedAt, ready: false,
         estimate: {
           expectedResin: plan.estimate?.resin.expected ?? 0, bestResin: plan.estimate?.resin.best ?? 0,
