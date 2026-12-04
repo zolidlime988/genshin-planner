@@ -5,6 +5,7 @@ import type { Api } from "./App";
 import { isSyncActive, type SyncHistory, type SyncRun, type SyncStart } from "./shared/master-sync";
 import { Collapsible } from "./ui/Collapsible";
 import { Skeleton, Spinner, SyncHistorySkeleton } from "./ui/Loading";
+import { supportsExitMotion } from "./ui/motion";
 import "./master-sync.css";
 
 const endpoint = "/api/master-sync/runs";
@@ -90,6 +91,7 @@ export function MasterSyncPanel({ client, zone, onUpdated }: { client: Api; zone
   const mounted = useRef(true);
   const observed = useRef<string | null>(null);
   const updated = useRef(onUpdated);
+  const scrollWrapRef = useRef<HTMLDivElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -142,8 +144,15 @@ export function MasterSyncPanel({ client, zone, onUpdated }: { client: Api; zone
     loadingMoreRef.current = true;
     setLoadingMore(true);
     setLoadMoreError("");
+    const startedAt = Date.now();
     try {
       const data = await client.get<SyncHistory>(`${endpoint}?before=${encodeURIComponent(cursor)}`);
+      if (supportsExitMotion()) {
+        const remainingDelay = 200 - (Date.now() - startedAt);
+        if (remainingDelay > 0) {
+          await new Promise((resolve) => window.setTimeout(resolve, remainingDelay));
+        }
+      }
       if (!mounted.current) return;
       loadedOlderRef.current = true;
       setHistory((previous) => {
@@ -186,15 +195,15 @@ export function MasterSyncPanel({ client, zone, onUpdated }: { client: Api; zone
   useEffect(() => {
     if (!history?.next || loadingMore) return;
     const sentinel = sentinelRef.current;
-    if (!sentinel || typeof IntersectionObserver !== "function") return;
-    const root = sentinel.closest<HTMLElement>(".content");
+    const root = scrollWrapRef.current;
+    if (!sentinel || !root || typeof IntersectionObserver !== "function") return;
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) {
           void loadOlder();
         }
       },
-      { root: root ?? null, rootMargin: "160px 0px", threshold: 0 },
+      { root, rootMargin: "48px 0px", threshold: 0 },
     );
     observer.observe(sentinel);
     return () => observer.disconnect();
@@ -308,7 +317,7 @@ export function MasterSyncPanel({ client, zone, onUpdated }: { client: Api; zone
           <p className="sync-empty">No runs recorded yet. Start a sync or wait for the next scheduled check.</p>
         )}
         {history && history.runs.length > 0 && (
-          <div className="sync-table-wrap">
+          <div ref={scrollWrapRef} className="sync-table-wrap" tabIndex={0} aria-label="Scrollable sync history">
             <table className="sync-table" aria-label="Lunaris sync history">
               <thead>
                 <tr>
@@ -345,33 +354,33 @@ export function MasterSyncPanel({ client, zone, onUpdated }: { client: Api; zone
                 ))}
               </tbody>
             </table>
+            {loadingMore && (
+              <div className="sync-loading-more" role="status" aria-live="polite">
+                <SyncHistorySkeleton rows={3} />
+                <span className="sync-loading-label">
+                  <Spinner size={14} /> Loading older runs…
+                </span>
+              </div>
+            )}
+            {loadMoreError && (
+              <p role="alert" className="sync-error">
+                {loadMoreError}{" "}
+                <button type="button" onClick={() => void loadOlder()}>
+                  Retry
+                </button>
+              </p>
+            )}
+            {history.next && !loadingMore && (
+              <div ref={sentinelRef} className="sync-infinite-sentinel">
+                <button type="button" className="subtle-button sync-load-more" onClick={() => void loadOlder()}>
+                  Load older runs
+                </button>
+              </div>
+            )}
+            {!history.next && loadedOlderRef.current && (
+              <p className="sync-end">All {history.runs.length} recorded runs shown</p>
+            )}
           </div>
-        )}
-        {loadingMore && (
-          <div className="sync-loading-more" role="status" aria-live="polite">
-            <SyncHistorySkeleton rows={3} />
-            <span className="sync-loading-label">
-              <Spinner size={14} /> Loading older runs…
-            </span>
-          </div>
-        )}
-        {loadMoreError && (
-          <p role="alert" className="sync-error">
-            {loadMoreError}{" "}
-            <button type="button" onClick={() => void loadOlder()}>
-              Retry
-            </button>
-          </p>
-        )}
-        {history?.next && !loadingMore && (
-          <div ref={sentinelRef} className="sync-infinite-sentinel">
-            <button type="button" className="subtle-button sync-load-more" onClick={() => void loadOlder()}>
-              Load older runs
-            </button>
-          </div>
-        )}
-        {history && !history.next && loadedOlderRef.current && history.runs.length > 0 && (
-          <p className="sync-end">All {history.runs.length} recorded runs shown</p>
         )}
       </div>
       <p className="sync-notice" aria-live="polite">
