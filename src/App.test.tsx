@@ -1159,9 +1159,11 @@ describe("plan lifecycle", () => {
     expect(await screen.findByRole("heading", { name: "Today’s farming" })).toBeInTheDocument();
   });
 
-  it("tags outside-Resin material groups on their top-right instead of repeating bottom blocker rows", async () => {
+  it("explains outstanding outside-Resin materials once beside each affected category", async () => {
     const user = userEvent.setup();
     const enemyDrop = { materialId: "chimeric-core", name: "Chimeric Core", kind: "enemy-drop", imageUrl: null, owned: [0, 0, 0], needed: [30, 74, 98], source };
+    const shard = { ...enemyDrop, materialId: "shard", name: "Snowborn Heartshard" };
+    const covered = { ...enemyDrop, materialId: "covered", name: "Ethereal Glimmershard" };
     const specialty = { materialId: "fairy-wormwood", name: "Fairy Wormwood", kind: "local-specialty", imageUrl: null, owned: [0], needed: [168], source };
     const bossDrop = { materialId: "113095", name: "Material #113095", kind: "weekly-drop", imageUrl: null, owned: [0], needed: [12], source };
     const plan: ApiQueueItem = {
@@ -1172,23 +1174,43 @@ describe("plan lifecycle", () => {
         blockers: [
           "boss-schedule-pending: weeklyBoss 113095",
           "Obtain 202 chimeric-core outside resin farming",
+          "Obtain 23 shard outside resin farming",
           "Obtain 168 fairy-wormwood outside resin farming",
         ],
+        allocationRequired: { shard: [23, 27, 41], covered: [15, 23, 27] },
         allocationMissing: {
+          shard: [0, 0, 23],
           "113095": [12],
           "chimeric-core": [30, 74, 98],
           "fairy-wormwood": [168],
         },
       },
     };
-    render(<App client={client} initialData={{ ...dashboard, queue: [plan], inventoryItems: [enemyDrop, specialty, bossDrop] }} />);
+    render(<App client={client} initialData={{ ...dashboard, queue: [plan], inventoryItems: [enemyDrop, shard, covered, specialty, bossDrop] }} />);
     await user.click(screen.getByRole("link", { name: "Planner" }));
     await user.click(screen.getByRole("button", { name: "Details for Anastasya" }));
 
     const materials = screen.getByRole("region", { name: "Required materials" });
-    expect(within(within(materials).getByRole("region", { name: "Enemy Drop" })).getByText("Outside Resin")).toBeInTheDocument();
-    expect(within(within(materials).getByRole("region", { name: "Local Specialty" })).getByText("Outside Resin")).toBeInTheDocument();
-    expect(within(within(materials).getByRole("region", { name: "Weekly Boss Material" })).queryByText("Outside Resin")).not.toBeInTheDocument();
+    expect(within(materials).queryByText("Outside Resin")).not.toBeInTheDocument();
+    expect(within(materials).getAllByRole("button", { name: /Outside Resin/ })).toHaveLength(2);
+    const drops = within(within(materials).getByRole("region", { name: "Enemy Drop" }));
+    const info = drops.getByRole("button", { name: "Outside Resin for Enemy Drop" });
+    expect(drops.getByRole("heading", { name: "Enemy Drop" }).nextElementSibling).toBe(info);
+    expect(drops.getByText("In Progress")).toBeVisible();
+    expect(drops.getByText("Done")).toBeVisible();
+    await user.hover(info);
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Collect Chimeric Core and Snowborn Heartshard without spending Resin.");
+    expect(screen.getByRole("tooltip")).not.toHaveTextContent("Ethereal Glimmershard");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    const local = within(materials).getByRole("button", { name: "Outside Resin for Local Specialty" });
+    await user.click(local);
+    expect(local).toHaveAccessibleDescription(/Collect Fairy Wormwood without spending Resin/);
+    await user.click(local);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    await user.tab({ shift: true });
+    expect(info).toHaveFocus();
+    expect(info).toHaveAccessibleDescription(/Snowborn Heartshard/);
     expect(screen.queryByText(/Obtain 202 Chimeric Core outside Resin activities/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Obtain 168 Fairy Wormwood outside Resin activities/)).not.toBeInTheDocument();
   });

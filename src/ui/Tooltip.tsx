@@ -77,6 +77,7 @@ export function Tooltip({
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const bubbleRef = useRef<HTMLDivElement | null>(null);
   const closeTimerRef = useRef<number | null>(null);
+  const activated = useRef(false);
   const [open, setOpen] = useState(false);
   const [metrics, setMetrics] = useState<TooltipMetrics | null>(null);
   const presence = usePresence(open, 120);
@@ -96,12 +97,14 @@ export function Tooltip({
   const scheduleClose = useCallback(() => {
     cancelClose();
     closeTimerRef.current = window.setTimeout(() => {
+      activated.current = false;
       setOpen(false);
     }, 110);
   }, [cancelClose]);
 
   const closeImmediately = useCallback(() => {
     cancelClose();
+    activated.current = false;
     setOpen(false);
   }, [cancelClose]);
 
@@ -175,7 +178,12 @@ export function Tooltip({
         onBlur={closeImmediately}
         onClick={(event) => {
           event.stopPropagation();
-          setOpen((current) => !current);
+          // A tap can fire hover and focus before click. Only a second activation dismisses it.
+          if (activated.current) closeImmediately();
+          else {
+            activated.current = true;
+            openNow();
+          }
         }}
       >
         {children}

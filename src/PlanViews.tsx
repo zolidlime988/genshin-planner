@@ -4,7 +4,7 @@ import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   Archive, ArrowDown, ArrowRight, ArrowUp, ArrowUpRight, ArrowCounterClockwise, Backpack, BookmarkSimple,
   CalendarBlank, CaretRight, Check, CheckCircle, Checks, CircleHalf, Clock,
-  Diamond, Drop, ListChecks, MagnifyingGlass, PencilSimple, Play, Plus, ShieldChevron, Sparkle,
+  Diamond, Drop, Info, ListChecks, MagnifyingGlass, PencilSimple, Play, Plus, ShieldChevron, Sparkle,
   Sword, UsersThree, WarningCircle, type Icon,
 } from "@phosphor-icons/react";
 import type { Api } from "./App";
@@ -56,6 +56,7 @@ function MaterialStatusChip({ status }: { status: MaterialProgressState }) {
 }
 
 const outsideResinPattern = /^Obtain [\d.]+ (\S+) outside resin farming$/;
+const materialList = new Intl.ListFormat("en");
 function outsideResinMaterialId(blocker: string): string | null {
   return blocker.match(outsideResinPattern)?.[1] ?? null;
 }
@@ -153,18 +154,27 @@ function MaterialNeeds({ groups }: { groups: Array<[string, MaterialNeed[]]> }) 
       </span>
     </div>
     <div className="material-groups">{groups.map(([category, items]) => {
-      const groupOutsideResin = items.length > 0 && items.every((item) => item.outsideResin);
+      const outsideResinNames = items.filter((item) => item.outsideResin && item.status !== "done").map((item) => item.name);
       const groupAllDone = items.length > 0 && items.every((item) => item.status === "done");
       const singleItem = items.length === 1 ? items[0] : null;
       return <section className={`material-group${groupAllDone ? " is-done" : ""}`} aria-label={category} key={category}>
         <header className="material-group-head">
-          <h4>{category}</h4>
-          <div className="material-group-tags">
-            {groupOutsideResin && <span className="outside-resin-tag">Outside Resin</span>}
-            {singleItem && <MaterialStatusChip status={singleItem.status} />}
+          <div className="material-group-title">
+            <h4>{category}</h4>
+            {outsideResinNames.length > 0 && (
+              <Tooltip
+                label={`Outside Resin for ${category}`}
+                heading="Outside Resin"
+                content={`Collect ${materialList.format(outsideResinNames)} without spending Resin.`}
+                triggerClassName="outside-resin-info"
+              >
+                <Info size={17} weight="bold" aria-hidden="true" />
+              </Tooltip>
+            )}
           </div>
+          {singleItem && <MaterialStatusChip status={singleItem.status} />}
         </header>
-        <ul>{items.map(({ id, name, kind, imageUrl, required, covered, missing, crafted, status, outsideResin }) => {
+        <ul>{items.map(({ id, name, kind, imageUrl, required, covered, missing, crafted, status }) => {
           const singleTier = required.length <= 1;
           const reqVal = required[0] ?? 0;
           const covVal = covered[0] ?? 0;
@@ -175,12 +185,7 @@ function MaterialNeeds({ groups }: { groups: Array<[string, MaterialNeed[]]> }) 
             <div className="material-need-body">
               <div className="material-need-head">
                 <span className="material-name">{name}</span>
-                {(!singleItem || (!groupOutsideResin && outsideResin)) && (
-                  <div className="material-item-tags">
-                    {!groupOutsideResin && outsideResin && <span className="outside-resin-tag">Outside Resin</span>}
-                    {!singleItem && <MaterialStatusChip status={status} />}
-                  </div>
-                )}
+                {!singleItem && <MaterialStatusChip status={status} />}
               </div>
               {!singleTier ? (
                 <dl className="material-grades" aria-label={`${name} progress by grade`}>
