@@ -197,10 +197,13 @@ const runsFor = (task: FarmTask, scenario: Scenario): number => {
   return "runs" in bound ? bound.runs : task.estimate.expected.runs;
 };
 
+const missingSource = (blocker: string) => blocker.startsWith("missing-canonical-source:");
+const missingRates = (blocker: string) => blocker.startsWith("rates-not-configured:");
+
 const grossExpected = (input: ParsedEstimateBootstrapInput, prepared: PreparedPlan): number => {
   if (prepared.blockers.length > 0) return 0;
   const farm = farmingFor(input, prepared.requirements);
-  if (farm.blockers.some((blocker) => blocker.startsWith("rates-not-configured") || blocker.startsWith("missing-canonical-source"))) return 0;
+  if (farm.blockers.some((blocker) => missingRates(blocker) || missingSource(blocker))) return 0;
   return farm.tasks.reduce((sum, task) => sum + runsFor(task, "expected") * task.resinPerRun, 0);
 };
 
@@ -214,13 +217,12 @@ export function buildEstimatesView(unparsed: EstimateBootstrapInput): EstimatesV
   const allocation = allocateInventorySequentially(ordered.map((entry) => ({ id: entry.plan.id, requirements: entry.requirements })), input.inventory);
   const missingById = new Map(allocation.allocations.map((entry) => [entry.id, entry.missing]));
   const farms = new Map(ordered.map((entry) => [entry.plan.id, farmingFor(input, missingById.get(entry.plan.id) ?? {})]));
-  const fatal = (blockers: readonly string[]): boolean => blockers.some((blocker) => blocker.startsWith("missing-canonical") || blocker.startsWith("prerelease-unverified") || blocker.startsWith("invalid-progression") || blocker.startsWith("rates-not-configured"));
   const startDate = gameDayKey(new Date(input.asOf), input.settings.serverTimeZone, input.settings.resetHour);
   // Within a plan, prefer limited claims and rotating domains to always-open activities.
   const rank = { weekly: 0, domain: 1, always: 2 };
   const activities = ordered.flatMap((entry) => {
     const farm = farms.get(entry.plan.id)!;
-    if (fatal([...entry.blockers, ...farm.blockers])) return [];
+    if (entry.blockers.length || farm.blockers.some(missingRates)) return [];
     return farm.tasks.sort((left, right) => rank[left.availability.kind] - rank[right.availability.kind])
       .map((task) => ({ task, planId: entry.plan.id, id: JSON.stringify([entry.plan.id, task.kind, task.key]) }));
   });
@@ -256,11 +258,14 @@ export function buildEstimatesView(unparsed: EstimateBootstrapInput): EstimatesV
     const blockers = [...entry.blockers, ...farm.blockers];
     const scheduleFor = (scenario: Scenario) => scenarioSchedules.get(scenario)!.schedule.filter((task) => owners.get(task.id) === entry.plan.id && task.resin > 0);
     const expectedSchedule = scheduleFor("expected");
-    const canStartDate = expectedSchedule.map((row) => row.canStartDate).sort()[0] ?? startDate;
-    const completionDate = expectedSchedule.some((row) => !row.completionDate) ? ""
+    const incomplete = entry.blockers.length > 0 || farm.blockers.some((blocker) => missingRates(blocker) || missingSource(blocker));
+    const hasUnscheduledRuns = expectedSchedule.some((row) => !row.completionDate);
+    const canStartDate = expectedSchedule.map((row) => row.canStartDate).filter(Boolean).sort()[0]
+      ?? (incomplete || hasUnscheduledRuns ? "" : startDate);
+    const completionDate = incomplete || hasUnscheduledRuns ? ""
       : expectedSchedule.map((row) => row.completionDate).sort().at(-1) ?? startDate;
-    if (!completionDate) blockers.push("Increase the daily Resin budget to forecast this plan.");
-    const resin = Object.fromEntries((["expected", "best", "conservative"] as const).map((scenario) => [scenario, fatal(blockers) ? 0 : scheduleFor(scenario).reduce((sum, task) => sum + task.resin, 0)])) as PlanEstimateView["resin"];
+    if (hasUnscheduledRuns) blockers.push("Increase the daily Resin budget to forecast this plan.");
+    const resin = Object.fromEntries((["expected", "best", "conservative"] as const).map((scenario) => [scenario, scheduleFor(scenario).reduce((sum, task) => sum + task.resin, 0)])) as PlanEstimateView["resin"];
     views.push({ id: entry.plan.id, characterId: entry.plan.characterId, priority: entry.plan.priority, requirements: entry.requirements, allocation: { missing }, materials: farm.materials, resin, blockers, canStartDate, completionDate });
   }
   const totals = {

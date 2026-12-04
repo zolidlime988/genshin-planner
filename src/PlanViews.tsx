@@ -108,10 +108,14 @@ function budgetDays(resin: number, perDay: number) {
   return perDay > 0 ? `≈ ${Math.ceil(resin / perDay)} Resin-budget days at ${formatNumber(perDay)}/day`
     : "Set a daily Resin budget to estimate days";
 }
-// Missing provider costs are represented by zero in estimates. Don't present
-// that sentinel as a known price or confuse it with a completed farm.
-function unknownCost(plan: ApiQueueItem) {
-  return plan.estimate.blockers.some((b) => /^(missing-canonical|prerelease-unverified|invalid-progression|rates-not-configured|Progression data is unverified|Selected weapon progress is unavailable)/.test(b));
+function resinForecast(plan: ApiQueueItem) {
+  const { blockers, expectedResin } = plan.estimate;
+  const hardBlocker = blockers.find((blocker) => /^(missing-canonical-requirements|prerelease-unverified|invalid-progression|rates-not-configured|Progression data is unverified|Selected weapon progress is unavailable)/.test(blocker));
+  const missingSource = blockers.find((blocker) => blocker.startsWith("missing-canonical-source:"));
+  return {
+    blocker: hardBlocker ?? missingSource,
+    hasEstimate: !hardBlocker && (!missingSource || expectedResin > 0),
+  };
 }
 function Status({ status }: { status: PlanStatus }) {
   const { icon: Symbol, label } = states[status];
@@ -170,7 +174,7 @@ export function Dashboard(props: ScreenProps) {
   const plans = allPlans(data);
   const upcoming = data.queue.map((p) => p.estimate.canStartDate).filter((d) => d > today.day).sort()[0];
   const lastDate = data.queue.map((p) => p.estimate.completionDate).sort().at(-1);
-  const incompleteEstimate = data.queue.some(unknownCost);
+  const incompleteEstimate = data.queue.some((plan) => resinForecast(plan).blocker);
   return <div className="workspace-view today-page">
     <PageHeader eyebrow="Dashboard" title="Today’s farming">
       <button className="gold" disabled={!data.queue.length} onClick={() => controls.review()}><CheckCircle /> Mark plan as done</button>
@@ -233,7 +237,9 @@ export function Dashboard(props: ScreenProps) {
   </div>;
 }
 
-function PlanDetails({ plan, data }: { plan: ApiQueueItem; data: BootstrapResponse }) {
+function PlanDetails({ plan, data, forecast, primaryBlocker }: {
+  plan: ApiQueueItem; data: BootstrapResponse; forecast: ReturnType<typeof resinForecast>; primaryBlocker: string | undefined;
+}) {
   return <div className="plan-details">
     <div className="hero-progress">
       <ProgressMetric label="Level" current={plan.current.level} target={plan.target.level} />
@@ -248,12 +254,12 @@ function PlanDetails({ plan, data }: { plan: ApiQueueItem; data: BootstrapRespon
       </div>
     </div>
     <MaterialNeeds estimate={plan.estimate} inventoryItems={data.inventoryItems} />
-    {plan.status !== "wishlist" && plan.status !== "done" && !unknownCost(plan) && <div className="detail-stats">
-      <strong>Estimated Resin Needed · {formatNumber(plan.estimate.expectedResin)}</strong>
+    {plan.status !== "wishlist" && plan.status !== "done" && forecast.hasEstimate && <div className="detail-stats">
+      <strong>{forecast.blocker ? "Estimated Resin for verified sources" : "Estimated Resin Needed"} · {formatNumber(plan.estimate.expectedResin)}</strong>
       <span>{budgetDays(plan.estimate.expectedResin, data.settings.resinPerDay)}</span>
       <span>Observed-yield bounds · {formatNumber(plan.estimate.bestResin)}–{formatNumber(plan.estimate.conservativeResin)}</span>
     </div>}
-    {plan.estimate.blockers.slice(1).map((blocker) => <p key={blocker} className="blocker-note">{humanizeBlocker(blocker, data.inventoryItems)}</p>)}
+    {plan.estimate.blockers.filter((blocker) => blocker !== primaryBlocker).map((blocker) => <p key={blocker} className="blocker-note">{humanizeBlocker(blocker, data.inventoryItems)}</p>)}
   </div>;
 }
 
@@ -262,6 +268,8 @@ function PlanRow({ data, controls, plan, client, move, index }: ScreenProps & {
 }) {
   const [expanded, setExpanded] = useState(false);
   const { estimate, status } = plan;
+  const forecast = resinForecast(plan);
+  const primaryBlocker = forecast.blocker ?? estimate.blockers[0];
   const archived = () => {
     if (window.confirm(`Remove ${plan.name} and its saved plan? Use Mark as done to keep the plan.`)) {
       void controls.mutate(() => client.send("DELETE", `/api/character-plans/${plan.id}`), "Plan removed.");
@@ -288,14 +296,15 @@ function PlanRow({ data, controls, plan, client, move, index }: ScreenProps & {
           <span>{sourceLabel(plan)}</span>{plan.releaseState === "prerelease" && <span>Data may change</span>}</div>
       </div>
       <div className="plan-forecast">
-        {active && <><strong>{unknownCost(plan) ? "Resin unknown" : `${formatNumber(estimate.expectedResin)} Resin`}</strong>
+        {active && <><strong>{forecast.hasEstimate ? `${formatNumber(estimate.expectedResin)} Resin` : "Resin unknown"}</strong>
+          {forecast.blocker && forecast.hasEstimate && <span>Verified sources only</span>}
           {!plan.ready && !estimate.blockers.length && <span>Forecast · {calendarDate(estimate.completionDate)}</span>}
-          {!plan.ready && estimate.expectedResin > 0 && estimate.canStartDate && <small>Next run · {calendarDate(estimate.canStartDate, true)}</small>}
+          {!plan.ready && forecast.hasEstimate && estimate.expectedResin > 0 && estimate.canStartDate && <small>Next run · {calendarDate(estimate.canStartDate, true)}</small>}
         </>}
         {plan.completedAt && <span>Completed · {new Intl.DateTimeFormat("en", { timeZone: data.settings.displayTimeZone, dateStyle: "medium" }).format(new Date(plan.completedAt))}</span>}
       </div>
     </div>
-    {estimate.blockers.length > 0 && <p className="blocker-note">{humanizeBlocker(estimate.blockers[0]!, data.inventoryItems)}
+    {primaryBlocker && <p className="blocker-note">{humanizeBlocker(primaryBlocker, data.inventoryItems)}
       {!expanded && estimate.blockers.length > 1 && ` · +${estimate.blockers.length - 1} more`}</p>}
     <div className="plan-actions">
       <button className="text-button" aria-expanded={expanded} aria-label={`Details for ${plan.name}`} onClick={() => setExpanded(!expanded)}>
@@ -313,7 +322,7 @@ function PlanRow({ data, controls, plan, client, move, index }: ScreenProps & {
         </>}
       </div>
     </div>
-    {expanded && <PlanDetails plan={plan} data={data} />}
+    {expanded && <PlanDetails plan={plan} data={data} forecast={forecast} primaryBlocker={primaryBlocker} />}
   </article>;
 }
 

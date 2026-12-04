@@ -225,11 +225,12 @@ it("publishes a full master and its change report together under actual D1 restr
       releaseState: "prerelease",
       source: { placeholder: false },
       estimate: {
-        expectedResin: 0,
+        completionDate: "",
         moraRequired: 7_050_030,
         allocationMissing: { "105": [46], "110": [9, 63, 114], "113095": [18], mora: [7_050_030] },
       },
     });
+    expect(state.queue[0]?.estimate.expectedResin).toBeGreaterThan(0);
     expect(state.queue[0]?.estimate.blockers).toContain("missing-canonical-source: material 113095");
     expect(state.inventoryItems).toContainEqual(expect.objectContaining({ materialId:"113095", name:"Material #113095", needed:[18] }));
     await store.updatePlan(user,planId,{ target:{ ...target, talents:[6,6,6] } });

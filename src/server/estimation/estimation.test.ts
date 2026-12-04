@@ -152,6 +152,27 @@ test("fails prerelease requirements closed when reconstructed aggregates mismatc
   expect(shenhe.resin.expected).toBe(0);
 });
 
+test("schedules verified activities when another material has no verified source", () => {
+  const input = baseInput();
+  input.plans = input.plans.slice(0, 1);
+  const complete = buildEstimatesView(input).plans[0]!;
+  input.sources = input.sources.filter((source) => source.kind !== "weeklyBoss");
+
+  const partial = buildEstimatesView(input);
+  const plan = partial.plans[0]!;
+  expect(plan.allocation.missing.hellfire).toEqual([6]);
+  expect(plan.blockers).toContain("missing-canonical-source: material hellfire");
+  expect(plan.blockers).not.toContain("Increase the daily Resin budget to forecast this plan.");
+  expect(plan.resin.expected).toBeGreaterThan(0);
+  expect(plan.resin.expected).toBeLessThan(complete.resin.expected);
+  expect(plan.canStartDate).toBe(partial.today.day);
+  expect(plan.completionDate).toBe("");
+  expect(partial.totals.completionDate).toBe("");
+  expect(partial.totals.resin).toEqual(plan.resin);
+  expect(partial.today.tasks).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "mastery" })]));
+  expect(partial.today.tasks.some((task) => task.kind === "weeklyBoss")).toBe(false);
+});
+
 test("returns rates-not-configured and no resin fallback at World Level 10", () => {
   const input = baseInput();
   input.settings.worldLevel = 10;
