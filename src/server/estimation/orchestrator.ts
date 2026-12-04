@@ -250,6 +250,7 @@ export function buildEstimatesView(unparsed: EstimateBootstrapInput): EstimatesV
   const ordered = orderedPlans.map((plan) => preparedById.get(plan.id)!);
   const allocation = allocateInventorySequentially(ordered.map((entry) => ({ id: entry.plan.id, requirements: entry.requirements })), input.inventory);
   const missingById = new Map(allocation.allocations.map((entry) => [entry.id, entry.missing]));
+  const craftedById = new Map(allocation.allocations.map((entry) => [entry.id, entry.crafted]));
   const farms = new Map(ordered.map((entry) => [entry.plan.id, farmingFor(input, missingById.get(entry.plan.id) ?? {}, entry.bossMaterials)]));
   const startDate = gameDayKey(new Date(input.asOf), input.settings.serverTimeZone, input.settings.resetHour);
   // Within a plan, prefer limited claims and rotating domains to always-open activities.
@@ -288,6 +289,7 @@ export function buildEstimatesView(unparsed: EstimateBootstrapInput): EstimatesV
   const views: PlanEstimateView[] = [];
   for (const entry of ordered) {
     const missing = missingById.get(entry.plan.id) ?? {};
+    const crafted = craftedById.get(entry.plan.id) ?? {};
     const farm = farms.get(entry.plan.id)!;
     const blockers = [...entry.blockers, ...farm.blockers];
     const scheduleFor = (scenario: Scenario) => scenarioSchedules.get(scenario)!.schedule.filter((task) => owners.get(task.id) === entry.plan.id && task.resin > 0);
@@ -305,7 +307,7 @@ export function buildEstimatesView(unparsed: EstimateBootstrapInput): EstimatesV
       const unscheduled = unscheduledBossEstimates.reduce((sum, estimate) => sum + estimateFor(estimate, scenario).resin, 0);
       return [scenario, scheduled + unscheduled];
     })) as PlanEstimateView["resin"];
-    views.push({ id: entry.plan.id, characterId: entry.plan.characterId, priority: entry.plan.priority, requirements: entry.requirements, allocation: { missing }, materials: farm.materials, resin, blockers, canStartDate, completionDate });
+    views.push({ id: entry.plan.id, characterId: entry.plan.characterId, priority: entry.plan.priority, requirements: entry.requirements, allocation: { missing, crafted }, materials: farm.materials, resin, blockers, canStartDate, completionDate });
   }
   const totals = {
     resin: {

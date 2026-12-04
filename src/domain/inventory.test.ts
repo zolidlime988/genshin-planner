@@ -7,7 +7,17 @@ describe("3-to-1 crafting", () => {
   test("crafts only upward and spends exactly three lower-grade items", () => {
     expect(allocateMaterialWithCrafting([8, 0, 0], [1, 2, 0])).toEqual({
       allocated: [1, 2, 0],
+      crafted: [0, 2, 0],
       missing: [0, 0, 0],
+      remaining: [1, 0, 0],
+    });
+  });
+
+  test("satisfies direct tiers first and crafts only surplus stock upward", () => {
+    expect(allocateMaterialWithCrafting([99, 35, 7], [23, 27, 41])).toEqual({
+      allocated: [23, 27, 18],
+      crafted: [0, 0, 11],
+      missing: [0, 0, 23],
       remaining: [1, 0, 0],
     });
   });
@@ -15,6 +25,7 @@ describe("3-to-1 crafting", () => {
   test("never converts a higher-grade item downward", () => {
     expect(allocateMaterialWithCrafting([0, 1, 0], [1, 0, 0])).toEqual({
       allocated: [0, 0, 0],
+      crafted: [0, 0, 0],
       missing: [1, 0, 0],
       remaining: [0, 1, 0],
     });
@@ -44,9 +55,9 @@ test("allocates shared inventory in queue order without double-counting crafted 
     ),
   ).toEqual({
     allocations: [
-      { id: "must", missing: { book: [0, 0, 0] } },
-      { id: "next", missing: { book: [0, 0, 0] } },
-      { id: "later", missing: { book: [0, 1, 0] } },
+      { id: "must", missing: { book: [0, 0, 0] }, crafted: { book: [0, 1, 0] } },
+      { id: "next", missing: { book: [0, 0, 0] }, crafted: { book: [0, 2, 0] } },
+      { id: "later", missing: { book: [0, 1, 0] }, crafted: { book: [0, 0, 0] } },
     ],
     remainingInventory: { book: [0, 0, 0] },
   });

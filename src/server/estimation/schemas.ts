@@ -69,7 +69,7 @@ const boundSchema = z.union([runSchema, z.object({ status: z.literal("unavailabl
 export const materialEstimateViewSchema = z.object({ expected: runSchema, best: boundSchema, conservative: boundSchema });
 export const planEstimateViewSchema = z.object({
   id: z.string(), characterId: z.string(), priority: prioritySchema, requirements: materialInventorySchema,
-  allocation: z.object({ missing: materialInventorySchema }),
+  allocation: z.object({ missing: materialInventorySchema, crafted: materialInventorySchema.optional() }),
   materials: z.array(z.object({ materialId: z.string(), kind: z.string(), missing: z.array(z.number().int().nonnegative()), estimate: materialEstimateViewSchema.optional() })),
   resin: scenarioResinSchema, blockers: z.array(z.string()), canStartDate: z.string(), completionDate: z.string(),
 });

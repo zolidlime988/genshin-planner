@@ -3,42 +3,11 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import type { ApiInventoryItem } from "../shared/api";
 import { materialName } from "../presentation";
-import { formatAmountInput, formatCompactAmount, formatEditableDigits, parseAmountInput } from "./amount-format";
+import { formatAmountInput, formatCompactAmount, formatEditableDigits, getMaterialTierMeta, parseAmountInput } from "./amount-format";
 import { Spinner } from "./Loading";
 import "./inventory-input.css";
 
 const LARGE_UNIT_KINDS = new Set(["currency", "experience", "weapon-xp"]);
-
-const tierMetadata: Readonly<Record<string, ReadonlyArray<{ label: string; title: string; rarity: 1 | 2 | 3 | 4 | 5 }>>> = {
-  gem: [
-    { label: "Tier 1", title: "Sliver", rarity: 2 },
-    { label: "Tier 2", title: "Fragment", rarity: 3 },
-    { label: "Tier 3", title: "Chunk", rarity: 4 },
-    { label: "Tier 4", title: "Gemstone", rarity: 5 },
-  ],
-  "talent-book": [
-    { label: "Tier 1", title: "Teachings", rarity: 2 },
-    { label: "Tier 2", title: "Guide", rarity: 3 },
-    { label: "Tier 3", title: "Philosophies", rarity: 4 },
-  ],
-  "weapon-domain": [
-    { label: "Tier 1", title: "Tier 1 (2-star)", rarity: 2 },
-    { label: "Tier 2", title: "Tier 2 (3-star)", rarity: 3 },
-    { label: "Tier 3", title: "Tier 3 (4-star)", rarity: 4 },
-    { label: "Tier 4", title: "Tier 4 (5-star)", rarity: 5 },
-  ],
-  "weapon-ascension": [
-    { label: "Tier 1", title: "Tier 1 (2-star)", rarity: 2 },
-    { label: "Tier 2", title: "Tier 2 (3-star)", rarity: 3 },
-    { label: "Tier 3", title: "Tier 3 (4-star)", rarity: 4 },
-    { label: "Tier 4", title: "Tier 4 (5-star)", rarity: 5 },
-  ],
-  "enemy-drop": [
-    { label: "Tier 1", title: "Tier 1 (1-star)", rarity: 1 },
-    { label: "Tier 2", title: "Tier 2 (2-star)", rarity: 2 },
-    { label: "Tier 3", title: "Tier 3 (3-star)", rarity: 3 },
-  ],
-};
 
 export function InventoryAmounts({
   item,
@@ -174,7 +143,6 @@ export function InventoryAmounts({
     }
   };
 
-  const tiers = tierMetadata[item.kind];
   const displayName = materialName(item);
 
   return (
@@ -189,7 +157,7 @@ export function InventoryAmounts({
       {texts.map((text, index) => {
         const numericValue = parseAmountInput(text);
         const compactHint = isLargeUnit ? formatCompactAmount(numericValue) : null;
-        const tierInfo = tierCount > 1 ? tiers?.[index] : undefined;
+        const tierInfo = tierCount > 1 ? getMaterialTierMeta(item.kind, index) : undefined;
         const labelText = tierCount === 1 ? "Owned" : (tierInfo?.label ?? `Tier ${index + 1}`);
         const ariaLabel = tierCount === 1 ? `${displayName} owned` : `${displayName} tier ${index + 1} owned`;
 

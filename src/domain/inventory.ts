@@ -6,6 +6,7 @@ const assertGradeAmounts = (value: readonly number[], label: string): void => {
 
 export type MaterialAllocation = Readonly<{
   allocated: number[];
+  crafted: number[];
   missing: number[];
   remaining: number[];
 }>;
@@ -32,15 +33,30 @@ export function allocateMaterialWithCrafting(inventory: GradeAmounts, requiremen
   const length = Math.max(inventory.length, requirements.length);
   const remaining = Array.from({ length }, (_, index) => inventory[index] ?? 0);
   const allocated = Array<number>(length).fill(0);
+  const crafted = Array<number>(length).fill(0);
   const missing = Array<number>(length).fill(0);
-  for (let grade = length - 1; grade >= 0; grade -= 1) {
+
+  // Pass 1: satisfy each grade directly using owned stock of that same grade.
+  for (let grade = 0; grade < length; grade += 1) {
     const required = requirements[grade] ?? 0;
-    for (let count = 0; count < required; count += 1) {
-      if (obtainOne(remaining, grade)) allocated[grade]! += 1;
-      else missing[grade]! += 1;
+    const direct = Math.min(remaining[grade] ?? 0, required);
+    remaining[grade] = (remaining[grade] ?? 0) - direct;
+    allocated[grade] = direct;
+    missing[grade] = required - direct;
+  }
+
+  // Pass 2: craft surplus lower-grade stock upward 3:1 to cover remaining higher-grade shortages.
+  for (let grade = length - 1; grade >= 1; grade -= 1) {
+    const needed = missing[grade] ?? 0;
+    for (let count = 0; count < needed; count += 1) {
+      if (!obtainOne(remaining, grade)) break;
+      allocated[grade]! += 1;
+      crafted[grade]! += 1;
+      missing[grade]! -= 1;
     }
   }
-  return { allocated, missing, remaining };
+
+  return { allocated, crafted, missing, remaining };
 }
 
 export type QueueRequirement = Readonly<{ id: string; requirements: MaterialInventory }>;
@@ -49,7 +65,7 @@ export function allocateInventorySequentially(
   queue: readonly QueueRequirement[],
   inventory: MaterialInventory,
 ): Readonly<{
-  allocations: ReadonlyArray<Readonly<{ id: string; missing: Record<string, number[]> }>>;
+  allocations: ReadonlyArray<Readonly<{ id: string; missing: Record<string, number[]>; crafted: Record<string, number[]> }>>;
   remainingInventory: Record<string, number[]>;
 }> {
   if (!materialInventorySchema.safeParse(inventory).success) throw new RangeError("Inventory must contain finite non-negative integer amounts");
@@ -59,12 +75,14 @@ export function allocateInventorySequentially(
   const remainingInventory = Object.fromEntries(Object.entries(inventory).map(([item, amounts]) => [item, [...amounts]]));
   const allocations = queue.map((entry) => {
     const missing: Record<string, number[]> = {};
+    const crafted: Record<string, number[]> = {};
     for (const [item, required] of Object.entries(entry.requirements)) {
       const result = allocateMaterialWithCrafting(remainingInventory[item] ?? Array<number>(required.length).fill(0), required);
       remainingInventory[item] = result.remaining;
       missing[item] = result.missing;
+      crafted[item] = result.crafted;
     }
-    return { id: entry.id, missing };
+    return { id: entry.id, missing, crafted };
   });
   return { allocations, remainingInventory };
 }

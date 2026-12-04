@@ -175,7 +175,66 @@
   color: #26654b;
 }
 
+.inventory-grid .need.is-tiered {
+  gap: 3px;
+}
+
+.inv-need-tiers {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 3px;
+  max-width: 112px;
+}
+
+.inv-need-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 5px;
+  border: 1px solid #e4d7be;
+  border-radius: 5px;
+  background: #f8f2e5;
+  color: #5b431c;
+  font-size: 11px;
+  line-height: 1.2;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.inv-need-chip b {
+  font-weight: 800;
+  color: #213245;
+}
+
+.inv-need-chip em {
+  font-style: normal;
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #6b7682;
+}
+
+.inv-craft-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid #d5e2d8;
+  background: #eef6f0;
+  color: #266048;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
 @media (max-width: 560px) {
+  .inv-need-tiers {
+    justify-content: flex-start;
+    max-width: none;
+  }
+
   .inv-input-shell {
     min-height: 42px;
   }

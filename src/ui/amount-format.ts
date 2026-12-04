@@ -1,3 +1,57 @@
+export type MaterialTierMeta = Readonly<{
+  label: string;
+  short: string;
+  title: string;
+  rarity: 1 | 2 | 3 | 4 | 5;
+}>;
+
+const MATERIAL_TIER_META: Readonly<Record<string, ReadonlyArray<MaterialTierMeta>>> = {
+  gem: [
+    { label: "Tier 1", short: "T1", title: "Sliver", rarity: 2 },
+    { label: "Tier 2", short: "T2", title: "Fragment", rarity: 3 },
+    { label: "Tier 3", short: "T3", title: "Chunk", rarity: 4 },
+    { label: "Tier 4", short: "T4", title: "Gemstone", rarity: 5 },
+  ],
+  "talent-book": [
+    { label: "Tier 1", short: "T1", title: "Teachings", rarity: 2 },
+    { label: "Tier 2", short: "T2", title: "Guide", rarity: 3 },
+    { label: "Tier 3", short: "T3", title: "Philosophies", rarity: 4 },
+  ],
+  "weapon-domain": [
+    { label: "Tier 1", short: "T1", title: "Tier 1 (2-star)", rarity: 2 },
+    { label: "Tier 2", short: "T2", title: "Tier 2 (3-star)", rarity: 3 },
+    { label: "Tier 3", short: "T3", title: "Tier 3 (4-star)", rarity: 4 },
+    { label: "Tier 4", short: "T4", title: "Tier 4 (5-star)", rarity: 5 },
+  ],
+  "weapon-ascension": [
+    { label: "Tier 1", short: "T1", title: "Tier 1 (2-star)", rarity: 2 },
+    { label: "Tier 2", short: "T2", title: "Tier 2 (3-star)", rarity: 3 },
+    { label: "Tier 3", short: "T3", title: "Tier 3 (4-star)", rarity: 4 },
+    { label: "Tier 4", short: "T4", title: "Tier 4 (5-star)", rarity: 5 },
+  ],
+  "enemy-drop": [
+    { label: "Tier 1", short: "T1", title: "Tier 1 (1-star)", rarity: 1 },
+    { label: "Tier 2", short: "T2", title: "Tier 2 (2-star)", rarity: 2 },
+    { label: "Tier 3", short: "T3", title: "Tier 3 (3-star)", rarity: 3 },
+  ],
+};
+
+export function getMaterialTierMeta(kind: string, index: number): MaterialTierMeta {
+  const custom = MATERIAL_TIER_META[kind]?.[index];
+  if (custom) return custom;
+  const fallbackRarity = Math.min(5, Math.max(1, index + 2)) as 1 | 2 | 3 | 4 | 5;
+  return {
+    label: `Tier ${index + 1}`,
+    short: `T${index + 1}`,
+    title: `Tier ${index + 1}`,
+    rarity: fallbackRarity,
+  };
+}
+
+export function tierOneEquivalent(amounts: readonly number[]): number {
+  return amounts.reduce((total, amount, index) => total + amount * 3 ** index, 0);
+}
+
 export function formatAmountInput(value: number): string {
   return Math.max(0, Math.floor(value)).toLocaleString("en-US");
 }

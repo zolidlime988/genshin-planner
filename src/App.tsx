@@ -17,6 +17,7 @@ import { CharactersPage, Dashboard, Planner, CompletionReview, type PlanView, ty
 import { MasterSyncPanel } from "./MasterSyncPanel";
 import { gameDayKey } from "./domain/scheduler";
 import { Dropdown, type DropdownOption } from "./ui/Dropdown";
+import { getMaterialTierMeta, tierOneEquivalent } from "./ui/amount-format";
 import { InventoryAmounts } from "./ui/InventoryInput";
 import {
   AppShellSkeleton,
@@ -290,8 +291,8 @@ const printable = (value: unknown, fallback = "—"): string => typeof value ===
 function InventoryPage({ data, client, setNotice, refresh, notice }: { data: BootstrapResponse; client: Api; setNotice: (value: string) => void; refresh: () => Promise<void>; notice: string }) {
   const [pinnedOrderIds, setPinnedOrderIds] = useState<ReadonlyArray<string> | null>(null);
   const sortOptions: ReadonlyArray<CollectionSortOption<ApiInventoryItem>> = [
-    { value: "needed-desc", label: "Still needed · Highest", compare: (left, right) => sum(right.needed) - sum(left.needed) || compareText(materialName(left), materialName(right)) },
-    { value: "needed-asc", label: "Still needed · Lowest", compare: (left, right) => sum(left.needed) - sum(right.needed) || compareText(materialName(left), materialName(right)) },
+    { value: "needed-desc", label: "Still needed · Highest", compare: (left, right) => tierOneEquivalent(right.needed) - tierOneEquivalent(left.needed) || compareText(materialName(left), materialName(right)) },
+    { value: "needed-asc", label: "Still needed · Lowest", compare: (left, right) => tierOneEquivalent(left.needed) - tierOneEquivalent(right.needed) || compareText(materialName(left), materialName(right)) },
     { value: "name-asc", label: "Material name · A to Z", compare: (left, right) => compareText(materialName(left), materialName(right)) },
     { value: "name-desc", label: "Material name · Z to A", compare: (left, right) => compareText(materialName(right), materialName(left)) },
     { value: "owned-desc", label: "Owned · Highest", compare: (left, right) => sum(right.owned) - sum(left.owned) || compareText(materialName(left), materialName(right)) },
@@ -323,6 +324,26 @@ function InventoryPage({ data, client, setNotice, refresh, notice }: { data: Boo
     <CollectionRegion label="Inventory" model={collection} surface="inventory" loadingSkeleton={<InventoryGridSkeleton count={4} />}>
       <div className="inventory-grid">{displayedItems.map((item) => {
         const remainingNeed = sum(item.needed);
+        const tierCount = Math.max(1, item.owned.length, item.needed.length);
+        const isMultiTier = tierCount > 1;
+        const missingTiers = isMultiTier
+          ? item.needed.map((amount, index) => ({ amount, index })).filter((entry) => entry.amount > 0)
+          : [];
+        const craftedTiers = isMultiTier
+          ? (item.crafted ?? []).map((amount, index) => ({ amount, index })).filter((entry) => entry.amount > 0)
+          : [];
+        const craftedSummary = craftedTiers
+          .map(({ amount, index }) => `+${formatNumber(amount)} ${getMaterialTierMeta(item.kind, index).label}`)
+          .join(", ");
+        const missingSummary = missingTiers
+          .map(({ amount, index }) => `${formatNumber(amount)} ${getMaterialTierMeta(item.kind, index).label}`)
+          .join(", ");
+        const t1Eq = isMultiTier ? tierOneEquivalent(item.needed) : 0;
+        const needTooltip = isMultiTier
+          ? (remainingNeed === 0
+            ? (craftedTiers.length > 0 ? `Covered after 3:1 crafting (${craftedSummary})` : undefined)
+            : `${craftedTiers.length > 0 ? `After 3:1 crafting (${craftedSummary}): ` : ""}${missingSummary} still needed (≈ ${formatNumber(t1Eq)} Tier 1 eq.)`)
+          : undefined;
         return <article
           key={item.materialId}
           onFocusCapture={() => {
@@ -336,7 +357,30 @@ function InventoryPage({ data, client, setNotice, refresh, notice }: { data: Boo
           <MaterialAssetImage src={item.imageUrl} materialId={item.materialId} />
           <div><h2>{materialName(item)}</h2><small>{materialKindLabel(item.kind)}</small></div>
           <InventoryAmounts item={item} onSave={(amounts) => save(item, amounts)} />
-          <div className={`need${remainingNeed === 0 ? " is-covered" : ""}`}><span>Still needed</span><strong>{formatNumber(remainingNeed)}{(item.kind === "experience" || item.kind === "weapon-xp") && " XP"}</strong></div>
+          <div className={`need${isMultiTier ? " is-tiered" : ""}${remainingNeed === 0 ? " is-covered" : ""}`} title={needTooltip}>
+            <span>Still needed</span>
+            {isMultiTier && remainingNeed > 0 ? (
+              <div className="inv-need-tiers" aria-label={`${materialName(item)} still needed by tier`}>
+                {missingTiers.map(({ amount, index }) => {
+                  const tier = getMaterialTierMeta(item.kind, index);
+                  return (
+                    <span className="inv-need-chip" key={index} title={`${formatNumber(amount)} ${tier.title}`}>
+                      <i className={`inv-rarity-dot grade-${tier.rarity}`} aria-hidden="true" />
+                      <b>{formatNumber(amount)}</b>
+                      <em>{tier.short}</em>
+                    </span>
+                  );
+                })}
+              </div>
+            ) : (
+              <strong>{formatNumber(remainingNeed)}{(item.kind === "experience" || item.kind === "weapon-xp") && " XP"}</strong>
+            )}
+            {craftedTiers.length > 0 && (
+              <span className="inv-craft-tag" title={`Includes 3:1 upward crafting (${craftedSummary})`}>
+                3:1 craft
+              </span>
+            )}
+          </div>
         </article>;
       })}</div>
     </CollectionRegion>

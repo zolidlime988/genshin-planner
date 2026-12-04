@@ -221,6 +221,7 @@ describe("Resin Runway UI", () => {
         moraRequired: 5_397_530,
         allocationRequired: { mora: [5_397_530], [gem.materialId]: [1, 9, 9, 6], [boss.materialId]: [46], crown: [3] },
         allocationMissing: { mora: [moraMissing], [gem.materialId]: [1, 0, 9, 6], [boss.materialId]: [46], crown: [0] },
+        allocationCrafted: { [gem.materialId]: [0, 4, 0, 0] },
       },
     };
     render(<App initialData={{ ...dashboard, queue: [plan], inventoryItems: [gem, boss, crown] }} client={client} />);
@@ -236,6 +237,7 @@ describe("Resin Runway UI", () => {
     const gems = within(materials).getByRole("region", { name: "Ascension Gem" });
     expect(within(gems).getByText("Shivada Jade")).toBeInTheDocument();
     expect(within(gems).getByText("In Progress")).toBeInTheDocument();
+    expect(within(gems).getByText("Includes 3:1 crafting · +4 Fragment")).toBeInTheDocument();
     for (const [grade, progress] of [["Sliver", "0/1"], ["Fragment", "9/9"], ["Chunk", "0/9"], ["Gemstone", "0/6"]] as const) {
       expect(within(gems).getByText(grade).nextElementSibling).toHaveTextContent(progress);
     }
@@ -868,9 +870,13 @@ describe("Resin Runway UI", () => {
 
   it("updates every stored crafting tier instead of collapsing inventory to tier one", async () => {
     const user = userEvent.setup();
-    const tiered = { ...dashboard, inventoryItems: [{ ...dashboard.inventoryItems[0]!, materialId: "prosperity", name: "Teachings of Prosperity", kind: "talent-book", owned: [1, 2, 3], needed: [10, 4, 1] }] };
+    const tiered = { ...dashboard, inventoryItems: [{ ...dashboard.inventoryItems[0]!, materialId: "prosperity", name: "Teachings of Prosperity", kind: "talent-book", owned: [1, 2, 3], needed: [0, 4, 1], crafted: [0, 0, 2] }] };
     render(<App initialData={tiered} client={client} />);
     await user.click(within(screen.getByRole("navigation", { name: "Primary navigation" })).getByRole("button", { name: "Inventory" }));
+    const shortage = screen.getByLabelText("Teachings of Prosperity still needed by tier");
+    expect(shortage).toHaveTextContent("4T2");
+    expect(shortage).toHaveTextContent("1T3");
+    expect(screen.getByText("3:1 craft")).toBeInTheDocument();
     const tierTwo = screen.getByLabelText("Teachings of Prosperity tier 2 owned");
     await user.clear(tierTwo); await user.type(tierTwo, "7"); await user.tab();
     expect(sent).toContainEqual({ method: "PUT", path: "/api/inventory/prosperity", body: { amounts: [1, 7, 3] } });

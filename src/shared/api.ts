@@ -15,10 +15,11 @@ export type ApiQueueItem = Readonly<{
     expectedResin: number; bestResin: number; conservativeResin: number; blockers: ReadonlyArray<string>;
     canStartDate: string; completionDate: string; allocationMissing: Readonly<Record<string, ReadonlyArray<number>>>;
     allocationRequired?: Readonly<Record<string, ReadonlyArray<number>>>;
+    allocationCrafted?: Readonly<Record<string, ReadonlyArray<number>>>;
     moraRequired?: number;
   }>;
 }>;
-export type ApiInventoryItem = Readonly<{ materialId: string; name: string; kind: string; imageUrl: string | null; owned: ReadonlyArray<number>; needed: ReadonlyArray<number>; source: ApiSourceMetadata }>;
+export type ApiInventoryItem = Readonly<{ materialId: string; name: string; kind: string; imageUrl: string | null; owned: ReadonlyArray<number>; needed: ReadonlyArray<number>; crafted?: ReadonlyArray<number>; source: ApiSourceMetadata }>;
 export type BootstrapResponse = Readonly<{
   revision: number;
   inactivePlans: ReadonlyArray<ApiQueueItem>;

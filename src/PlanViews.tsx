@@ -31,7 +31,7 @@ type MaterialProgressState = "done" | "in-progress" | "not-started";
 
 type MaterialNeed = {
   id: string; name: string; kind: string; imageUrl: string | null;
-  required: readonly number[]; covered: readonly number[]; missing: readonly number[];
+  required: readonly number[]; covered: readonly number[]; missing: readonly number[]; crafted: readonly number[];
   status: MaterialProgressState; outsideResin: boolean;
 };
 
@@ -68,7 +68,7 @@ function buildMaterialNeedGroups(
   estimate: ApiQueueItem["estimate"],
   inventoryItems: BootstrapResponse["inventoryItems"],
 ): { groups: Array<[string, MaterialNeed[]]>; shownIds: Set<string> } {
-  const { allocationMissing, allocationRequired, moraRequired, blockers } = estimate;
+  const { allocationMissing, allocationRequired, allocationCrafted, moraRequired, blockers } = estimate;
   const outsideResinIds = new Set(blockers.map(outsideResinMaterialId).filter((id): id is string => id !== null));
   const moraMissing = allocationMissing.mora?.[0] ?? 0;
   const moraReq = allocationRequired?.mora?.[0] ?? moraRequired;
@@ -82,7 +82,7 @@ function buildMaterialNeedGroups(
     groups.set(materialKindLabel("currency"), [{
       id: "mora", name: "Mora", kind: "currency",
       imageUrl: inventoryItems.find((item) => item.materialId === "mora")?.imageUrl ?? null,
-      required: [req], covered: [cov], missing: [moraMissing],
+      required: [req], covered: [cov], missing: [moraMissing], crafted: [0],
       status: progressStateFor([req], [moraMissing]),
       outsideResin: outsideResinIds.has("mora"),
     }]);
@@ -92,6 +92,7 @@ function buildMaterialNeedGroups(
     if (item.materialId === "mora") continue;
     const reqRaw = allocationRequired?.[item.materialId];
     const missRaw = allocationMissing[item.materialId];
+    const craftRaw = allocationCrafted?.[item.materialId];
     const hasReq = reqRaw?.some((amount) => amount > 0) ?? false;
     const hasMiss = missRaw?.some((amount) => amount > 0) ?? false;
     if (!hasReq && !hasMiss) continue;
@@ -100,6 +101,7 @@ function buildMaterialNeedGroups(
     const required = Array.from({ length }, (_, index) => Math.max(reqRaw?.[index] ?? 0, missRaw?.[index] ?? 0));
     const missing = Array.from({ length }, (_, index) => missRaw?.[index] ?? 0);
     const covered = required.map((req, index) => Math.max(0, req - (missing[index] ?? 0)));
+    const crafted = Array.from({ length }, (_, index) => craftRaw?.[index] ?? 0);
 
     shownIds.add(item.materialId);
     const kind = item.kind;
@@ -114,6 +116,7 @@ function buildMaterialNeedGroups(
       required,
       covered,
       missing,
+      crafted,
       status: progressStateFor(required, missing),
       outsideResin: outsideResinIds.has(item.materialId),
     };
@@ -157,12 +160,16 @@ function MaterialNeeds({ groups }: { groups: Array<[string, MaterialNeed[]]> }) 
             {singleItem && <MaterialStatusChip status={singleItem.status} />}
           </div>
         </header>
-        <ul>{items.map(({ id, name, kind, imageUrl, required, covered, missing, status, outsideResin }) => {
+        <ul>{items.map(({ id, name, kind, imageUrl, required, covered, missing, crafted, status, outsideResin }) => {
           const singleTier = required.length <= 1;
           const reqVal = required[0] ?? 0;
           const covVal = covered[0] ?? 0;
           const missVal = missing[0] ?? 0;
           const percent = reqVal > 0 ? Math.min(100, Math.round((covVal / reqVal) * 100)) : 100;
+          const craftedSummary = crafted
+            .map((amount, index) => (amount > 0 ? `+${formatNumber(amount)} ${materialGrades.get(kind)?.[index] ?? `Grade ${index + 1}`}` : null))
+            .filter((part): part is string => part !== null)
+            .join(", ");
           return <li className={`material-need${status === "done" ? " is-done" : ""}`} key={id}>
             <MaterialAssetImage src={imageUrl} materialId={id} />
             <div className="material-need-body">
@@ -175,19 +182,28 @@ function MaterialNeeds({ groups }: { groups: Array<[string, MaterialNeed[]]> }) 
                   </div>
                 )}
               </div>
-              {!singleTier ? <dl className="material-grades" aria-label={`${name} progress by grade`}>
-                {required.map((req, index) => {
-                  const cov = covered[index] ?? 0;
-                  const miss = missing[index] ?? 0;
-                  if (req === 0 && miss === 0 && required.some((val) => val > 0)) return null;
-                  const grade = materialGrades.get(kind)?.[index] ?? `Grade ${index + 1}`;
-                  const gradeState = miss === 0 ? "is-done" : cov > 0 ? "is-partial" : "is-empty";
-                  return <div key={grade} className={gradeState}>
-                    <dt>{grade}</dt>
-                    <dd>{formatNumber(cov)}<span>/{formatNumber(req)}</span></dd>
-                  </div>;
-                })}
-              </dl> : (
+              {!singleTier ? <>
+                <dl className="material-grades" aria-label={`${name} progress by grade`}>
+                  {required.map((req, index) => {
+                    const cov = covered[index] ?? 0;
+                    const miss = missing[index] ?? 0;
+                    const craft = crafted[index] ?? 0;
+                    if (req === 0 && miss === 0 && required.some((val) => val > 0)) return null;
+                    const grade = materialGrades.get(kind)?.[index] ?? `Grade ${index + 1}`;
+                    const gradeState = miss === 0 ? "is-done" : cov > 0 ? "is-partial" : "is-empty";
+                    return <div key={grade} className={gradeState} title={craft > 0 ? `Includes ${formatNumber(craft)} crafted 3:1 from lower tiers` : undefined}>
+                      <dt>{grade}</dt>
+                      <dd>{formatNumber(cov)}<span>/{formatNumber(req)}</span></dd>
+                    </div>;
+                  })}
+                </dl>
+                {craftedSummary && (
+                  <p className="material-craft-note">
+                    <Sparkle weight="fill" aria-hidden="true" />
+                    <span>Includes 3:1 crafting · {craftedSummary}</span>
+                  </p>
+                )}
+              </> : (
                 <div className="material-single-progress">
                   <div className="material-progress-line">
                     <strong>{formatNumber(covVal)} <small>/ {formatNumber(reqVal)}</small></strong>
