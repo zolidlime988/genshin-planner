@@ -27,16 +27,17 @@ describe("Lunaris Settings", () => {
     expect(refreshed).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("button",{name:"Sync now"})).toBeEnabled();
   });
-  it("recovers from a history error and can read older scheduled and failed runs", async () => {
+  it("recovers from a history error and appends older scheduled and failed runs via infinite scroll", async () => {
     const succeeded: SyncRun = {...base,trigger:"scheduled",origin:"cron",status:"succeeded",result:"unchanged"};
     const get=vi.fn().mockRejectedValueOnce(new Error("Offline")).mockResolvedValueOnce({...empty,runs:[succeeded],next:"first"})
-      .mockResolvedValue({...empty,runs:[{...base,id:"older",status:"failed",result:"error",error:"Lunaris detail request failed with 503"}]});
+      .mockResolvedValue({...empty,runs:[{...base,id:"older",status:"failed",result:"error",error:"Lunaris detail request failed with 503"}],next:null});
     render(<MasterSyncPanel client={{get} as unknown as Api} zone="UTC" onUpdated={()=>Promise.resolve()}/>);
     fireEvent.click(within(await screen.findByRole("alert")).getByRole("button",{name:"Retry"}));
     expect(await screen.findByText("Scheduled")).toBeVisible(); expect(screen.getByText("No changes")).toBeVisible();
-    fireEvent.click(screen.getByRole("button",{name:"Older runs"}));
+    fireEvent.click(screen.getByRole("button",{name:"Load older runs"}));
     expect(await screen.findByText("Previous data kept")).toBeVisible();
+    expect(screen.getByText("Scheduled")).toBeVisible();
     expect(get).toHaveBeenLastCalledWith("/api/master-sync/runs?before=first");
-    await waitFor(() => expect(screen.getByRole("button",{name:"Latest runs"})).toBeEnabled());
+    await waitFor(() => expect(screen.getByText("All 2 recorded runs shown")).toBeVisible());
   });
 });

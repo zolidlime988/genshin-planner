@@ -6,6 +6,7 @@ const virtualMaterialIcons = new Map([["character-xp", "104003"], ["weapon-xp", 
 
 export function MaterialAssetImage({ src, materialId }: { src: string | null; materialId: string }) {
   const [failedUrls, setFailedUrls] = useState<readonly string[]>([]);
+  const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
   const iconId = virtualMaterialIcons.get(materialId) ?? (/^\d+$/.test(materialId) ? materialId : undefined);
   const icon = src?.match(/\/(UI_ItemIcon_[A-Za-z0-9_]+)\.(?:png|webp)(?:[?#].*)?$/)?.[1]
     ?? (iconId ? `UI_ItemIcon_${iconId}` : null);
@@ -15,8 +16,36 @@ export function MaterialAssetImage({ src, materialId }: { src: string | null; ma
     `https://api.lunaris.moe/data/assets/items/${icon}.webp`,
   ] : [])];
   const imageUrl = candidates.find((candidate) => candidate && !failedUrls.includes(candidate));
-  if (!imageUrl) return <span className="material-art material-art-placeholder" role="img" aria-label="Artwork unavailable"><Package aria-hidden="true" weight="light" /></span>;
-  return <img key={imageUrl} className="material-art" src={imageUrl} alt="" loading="lazy" decoding="async"
-    onError={() => setFailedUrls((urls) => [...urls, imageUrl])} />;
+  if (!imageUrl) {
+    return (
+      <span className="material-art material-art-placeholder" role="img" aria-label="Artwork unavailable">
+        <Package aria-hidden="true" weight="light" />
+      </span>
+    );
+  }
+  const loaded = loadedUrl === imageUrl;
+  return (
+    <img
+      key={imageUrl}
+      className={`material-art rr-media-img${loaded ? " is-loaded" : ""}`}
+      src={imageUrl}
+      alt=""
+      loading="lazy"
+      decoding="async"
+      onLoad={() => setLoadedUrl(imageUrl)}
+      onError={() => setFailedUrls((urls) => [...urls, imageUrl])}
+    />
+  );
 }
-export function PageHeader({ eyebrow, title, children }: { eyebrow: string; title: string; children?: ReactNode }) { return <div className="page-header"><div><span>{eyebrow}</span><h1>{title}</h1></div>{children}</div>; }
+
+export function PageHeader({ eyebrow, title, children }: { eyebrow: string; title: string; children?: ReactNode }) {
+  return (
+    <div className="page-header">
+      <div>
+        <span>{eyebrow}</span>
+        <h1>{title}</h1>
+      </div>
+      {children}
+    </div>
+  );
+}

@@ -37,6 +37,29 @@ function rosterClient(plans: ApiQueueItem[]): Api {
   return { ...client, get: async <T,>() => plans.map((plan) => ({ ...plan, assetUrl: plan.imageUrl })) as T };
 }
 
+async function chooseDropdown(
+  user: ReturnType<typeof userEvent.setup>,
+  triggerOrName: string | HTMLElement,
+  valueOrLabel: string,
+) {
+  const trigger = typeof triggerOrName === "string"
+    ? screen.getByRole("combobox", { name: triggerOrName })
+    : triggerOrName;
+  await user.click(trigger);
+  const listboxId = trigger.getAttribute("aria-controls");
+  const listbox = listboxId ? document.getElementById(listboxId) : screen.getByRole("listbox");
+  if (!listbox) {
+    throw new Error("Dropdown listbox did not open.");
+  }
+  const options = within(listbox).getAllByRole("option");
+  const match = options.find((option) => option.getAttribute("data-value") === valueOrLabel)
+    ?? options.find((option) => option.textContent?.includes(valueOrLabel));
+  if (!match) {
+    throw new Error(`Could not find option "${valueOrLabel}" in dropdown.`);
+  }
+  await user.click(match);
+}
+
 describe("Resin Runway UI", () => {
   it("renders the reference dashboard anatomy from typed API data", () => {
     render(<App initialData={dashboard} client={client} />);
@@ -224,7 +247,7 @@ describe("Resin Runway UI", () => {
     expect(sent).toContainEqual({ method: "PUT", path: "/api/queue", body: { mode: "manual", ids: ["zhongli", "shenhe"] } });
   });
 
-  it("keeps a queue card visible when it moves across a page boundary", async () => {
+  it("keeps a queue card visible when it moves across an infinite-scroll batch boundary", async () => {
     const user = userEvent.setup();
     const queue = Array.from({ length: 12 }, (_, index) => ({
       ...shenhe,
@@ -249,16 +272,16 @@ describe("Resin Runway UI", () => {
     render(<App initialData={currentData} client={reorderClient} />);
     fireEvent.click(screen.getByRole("button", { name: "Planner" }));
 
-    await user.click(within(screen.getByRole("navigation", { name: "Build queue pagination" })).getByRole("button", { name: "Next page" }));
+    await user.click(screen.getByRole("button", { name: "Load more build queue" }));
     await user.click(screen.getByRole("button", { name: "Move Character 11 up" }));
 
-    expect(await screen.findByText("Showing 1–10 of 12")).toBeInTheDocument();
+    expect(await screen.findByText("Showing 12 of 12")).toBeInTheDocument();
     const movedCard = screen.getByRole("heading", { name: "Character 11" }).closest("article");
     expect(movedCard).not.toBeNull();
     expect(within(movedCard!).getByText("10", { selector: ".rank" })).toBeInTheDocument();
   });
 
-  it("paginates the build queue without losing global queue ranks", async () => {
+  it("loads the build queue incrementally via infinite scroll without losing global queue ranks", async () => {
     const user = userEvent.setup();
     const queue = Array.from({ length: 12 }, (_, index) => ({
       ...shenhe,
@@ -270,20 +293,20 @@ describe("Resin Runway UI", () => {
     render(<App initialData={{ ...dashboard, queue }} client={client} />);
     fireEvent.click(screen.getByRole("button", { name: "Planner" }));
 
-    expect(screen.getByText("Showing 1–10 of 12")).toBeInTheDocument();
+    expect(screen.getByText("Showing 10 of 12")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Character 10" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Character 11" })).not.toBeInTheDocument();
 
-    await user.click(within(screen.getByRole("navigation", { name: "Build queue pagination" })).getByRole("button", { name: "Next page" }));
+    await user.click(screen.getByRole("button", { name: "Load more build queue" }));
 
-    expect(screen.getByText("Showing 11–12 of 12")).toBeInTheDocument();
+    expect(screen.getByText("Showing 12 of 12")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Character 10" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Character 11" })).toBeInTheDocument();
     expect(screen.getByText("11", { selector: ".rank" })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Character 10" })).not.toBeInTheDocument();
+    expect(screen.getByText("All 12 items shown")).toBeInTheDocument();
   });
 
-  it("uses the Planner page as the scroll area and returns to its top when paginating", async () => {
-    const user = userEvent.setup();
+  it("uses the Planner page as the single vertical scroll area with a sticky toolbar", async () => {
     const queue = Array.from({ length: 12 }, (_, index) => ({
       ...shenhe,
       id: `plan-${index + 1}`,
@@ -296,14 +319,9 @@ describe("Resin Runway UI", () => {
 
     const page = screen.getByRole("region", { name: "Planner page" });
     const results = within(page).getByRole("region", { name: "Build queue results" });
-    const pagination = within(page).getByRole("navigation", { name: "Build queue pagination" });
     expect(page).toHaveAttribute("tabindex", "0");
     expect(results).not.toHaveAttribute("tabindex");
-
-    page.scrollTop = 420;
-    await user.click(within(pagination).getByRole("button", { name: "Next page" }));
-    expect(page.scrollTop).toBe(0);
-    expect(page).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Load more build queue" })).toBeInTheDocument();
   });
 
   it("searches the build queue by character, role, and weapon", async () => {
@@ -315,7 +333,7 @@ describe("Resin Runway UI", () => {
     await user.type(screen.getByRole("searchbox", { name: "Search build queue" }), "shield");
     expect(screen.getByRole("heading", { name: "Zhongli" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Shenhe" })).not.toBeInTheDocument();
-    expect(screen.getByText("Showing 1–1 of 1 result · 3 total")).toBeInTheDocument();
+    expect(screen.getByText("Showing 1 of 1 result · 3 total")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Clear build queue search" }));
     await user.type(screen.getByRole("searchbox", { name: "Search build queue" }), "calamity");
@@ -323,17 +341,24 @@ describe("Resin Runway UI", () => {
     expect(screen.queryByRole("heading", { name: "Zhongli" })).not.toBeInTheDocument();
   });
 
-  it("filters plan collections by intent, role tag, release state, and planning state", async () => {
+  it("filters plan collections by intent, role tag, release state, and planning state and dismisses on outside click", async () => {
     const user = userEvent.setup();
     const wishlist = { ...shenhe, id: "albedo", characterId: "10000038", name: "Albedo", roleLabel: "Wishlist", priority: "Later" as const, weapon: null, orderIndex: 2 };
     render(<App initialData={{ ...dashboard, queue: [shenhe, zhongli, wishlist] }} client={client} />);
     fireEvent.click(screen.getByRole("button", { name: "Planner" }));
 
-    await user.click(screen.getByRole("button", { name: "Filter build queue" }));
+    const filterTrigger = screen.getByRole("button", { name: "Filter build queue" });
+    await user.click(filterTrigger);
+    expect(filterTrigger).toHaveAttribute("aria-expanded", "true");
     await user.click(screen.getByRole("checkbox", { name: "Wishlist" }));
     expect(screen.getByRole("heading", { name: "Albedo" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Shenhe" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Remove Wishlist filter" })).toBeInTheDocument();
+
+    // Clicking outside closes the filter popover automatically.
+    await user.click(screen.getByRole("heading", { name: "Character plans" }));
+    expect(filterTrigger).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("group", { name: "Build queue filters" })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Clear all build queue filters" }));
     expect(screen.getByRole("heading", { name: "Shenhe" })).toBeInTheDocument();
@@ -346,14 +371,14 @@ describe("Resin Runway UI", () => {
     render(<App initialData={{ ...dashboard, queue: [{ ...shenhe, orderIndex: 1 }, albedo] }} client={client} />);
     fireEvent.click(screen.getByRole("button", { name: "Planner" }));
 
-    await user.selectOptions(screen.getByLabelText("Order build queue by"), "name-asc");
+    await chooseDropdown(user, "Order build queue by", "name-asc");
     const results = screen.getByRole("region", { name: "Build queue results" });
     const headings = within(results).getAllByRole("heading", { level: 2 });
     expect(headings.map((heading) => heading.textContent)).toEqual(["Albedo", "Shenhe"]);
     expect(within(headings[0]!.closest("article")!).getByText("2", { selector: ".rank" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Move Albedo up" })).not.toBeInTheDocument();
 
-    await user.selectOptions(screen.getByLabelText("Order build queue by"), "queue");
+    await chooseDropdown(user, "Order build queue by", "queue");
     expect(within(results).getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual(["Shenhe", "Albedo"]);
     expect(screen.getByRole("button", { name: "Move Albedo up" })).toBeInTheDocument();
   });
@@ -365,7 +390,7 @@ describe("Resin Runway UI", () => {
     render(<App initialData={{ ...dashboard, queue: [older, newer] }} client={client} />);
     fireEvent.click(screen.getByRole("button", { name: "Planner" }));
 
-    await user.selectOptions(screen.getByLabelText("Order build queue by"), "version-desc");
+    await chooseDropdown(user, "Order build queue by", "version-desc");
     const headings = within(screen.getByRole("region", { name: "Build queue results" })).getAllByRole("heading", { level: 2 });
     expect(headings.map((heading) => heading.textContent)).toEqual(["Version Seven Ten", "Version Seven Nine"]);
   });
@@ -376,22 +401,22 @@ describe("Resin Runway UI", () => {
     render(<App initialData={{ ...dashboard, queue: [unknown, shenhe, zhongli] }} client={rosterClient([unknown, shenhe, zhongli])} />);
 
     await user.click(screen.getByRole("button", { name: "Characters" }));
-    const order = screen.getByLabelText("Order characters by");
+    const order = await screen.findByRole("combobox", { name: "Order characters by" });
     const results = screen.getByRole("region", { name: "Characters results" });
     const names = () => within(results).getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent);
 
-    await user.selectOptions(order, "version-asc");
+    await chooseDropdown(user, order, "version-asc");
     expect(names()).toEqual(["Zhongli", "Shenhe", "Unknown release"]);
     expect(within(results).getByText("Released · v1.1")).toBeInTheDocument();
     expect(within(results).getByText("Released · v2.4")).toBeInTheDocument();
 
-    await user.selectOptions(order, "version-desc");
+    await chooseDropdown(user, order, "version-desc");
     expect(names()).toEqual(["Shenhe", "Zhongli", "Unknown release"]);
   });
 
-  it("keeps large page navigation compact and supports the shared page sizes", async () => {
+  it("appends successive infinite-scroll batches for large collections without pagination controls", async () => {
     const user = userEvent.setup();
-    const queue = Array.from({ length: 123 }, (_, index) => ({
+    const queue = Array.from({ length: 25 }, (_, index) => ({
       ...shenhe,
       id: `plan-${index + 1}`,
       characterId: `character-${index + 1}`,
@@ -400,22 +425,21 @@ describe("Resin Runway UI", () => {
     }));
     render(<App initialData={{ ...dashboard, queue }} client={client} />);
     fireEvent.click(screen.getByRole("button", { name: "Planner" }));
-    const pagination = screen.getByRole("navigation", { name: "Build queue pagination" });
 
-    expect(within(pagination).getByRole("button", { name: "Page 1" })).toHaveAttribute("aria-current", "page");
-    expect(within(pagination).getByRole("button", { name: "Page 2" })).toBeInTheDocument();
-    expect(within(pagination).getByRole("button", { name: "Page 13" })).toBeInTheDocument();
-    expect(within(pagination).queryByRole("button", { name: "Page 4" })).not.toBeInTheDocument();
-    expect(within(pagination).getByText("…")).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: /pagination/i })).not.toBeInTheDocument();
+    expect(screen.getByText("Showing 10 of 25")).toBeInTheDocument();
 
-    await user.selectOptions(screen.getByLabelText("Build queue items per page"), "25");
-    expect(screen.getByText("Showing 1–25 of 123")).toBeInTheDocument();
-    expect(within(screen.getByRole("navigation", { name: "Build queue pagination" })).getByRole("button", { name: "Page 5" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Load more build queue" }));
+    expect(screen.getByText("Showing 20 of 25")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Load more build queue" }));
+    expect(screen.getByText("Showing 25 of 25")).toBeInTheDocument();
+    expect(screen.getByText("All 25 items shown")).toBeInTheDocument();
   });
 
-  it("uses the same pagination contract for roster, planner and inventory lists", async () => {
+  it("uses the same infinite-scroll contract for roster, planner and inventory lists", async () => {
     const user = userEvent.setup();
-    const queue = Array.from({ length: 12 }, (_, index) => ({
+    const queue = Array.from({ length: 18 }, (_, index) => ({
       ...shenhe,
       id: `plan-${index + 1}`,
       characterId: `character-${index + 1}`,
@@ -431,17 +455,17 @@ describe("Resin Runway UI", () => {
     const primary = screen.getByRole("navigation", { name: "Primary navigation" });
 
     await user.click(within(primary).getByRole("button", { name: "Characters" }));
-    expect(screen.getByRole("navigation", { name: "Characters pagination" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Character 10" })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Character 11" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Load more characters" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Character 15" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Character 16" })).not.toBeInTheDocument();
 
     await user.click(within(primary).getByRole("button", { name: "Planner" }));
-    expect(screen.getByRole("navigation", { name: "Build queue pagination" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Load more build queue" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Character 10" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Character 11" })).not.toBeInTheDocument();
 
     await user.click(within(primary).getByRole("button", { name: "Inventory" }));
-    expect(screen.getByRole("navigation", { name: "Inventory pagination" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Load more inventory" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Material 10" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Material 11" })).not.toBeInTheDocument();
 
@@ -472,28 +496,28 @@ describe("Resin Runway UI", () => {
     const primary = screen.getByRole("navigation", { name: "Primary navigation" });
 
     await user.click(within(primary).getByRole("button", { name: "Characters" }));
-    expect(screen.getByRole("searchbox", { name: "Search characters" })).toBeInTheDocument();
-    expect(screen.getByLabelText("Order characters by")).toBeInTheDocument();
+    expect(await screen.findByRole("searchbox", { name: "Search characters" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Order characters by" })).toBeInTheDocument();
 
     await user.click(within(primary).getByRole("button", { name: "Planner" }));
     expect(screen.getByRole("searchbox", { name: "Search build queue" })).toBeInTheDocument();
-    expect(screen.getByLabelText("Order build queue by")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Order build queue by" })).toBeInTheDocument();
 
     await user.click(within(primary).getByRole("button", { name: "Inventory" }));
     const inventorySearch = screen.getByRole("searchbox", { name: "Search inventory" });
     await user.type(inventorySearch, "Material 12");
     expect(screen.getByRole("heading", { name: "Material 12" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Material 1" })).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Order inventory by")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Order inventory by" })).toBeInTheDocument();
 
     await user.click(within(primary).getByRole("button", { name: "Domains" }));
     expect(screen.getByRole("searchbox", { name: "Search domains rate table" })).toBeInTheDocument();
-    expect(screen.getByLabelText("Order domains rate table by")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Order domains rate table by" })).toBeInTheDocument();
 
     expect(within(primary).queryByRole("button", { name: "Progress" })).not.toBeInTheDocument();
   });
 
-  it("paginates domain and boss rate rows independently", async () => {
+  it("loads domain and boss rate rows independently via infinite scroll", async () => {
     const user = userEvent.setup();
     const domainRows = Array.from({ length: 12 }, (_, index) => ({
       family: "domainMastery",
@@ -510,14 +534,14 @@ describe("Resin Runway UI", () => {
     const primary = screen.getByRole("navigation", { name: "Primary navigation" });
 
     await user.click(within(primary).getByRole("button", { name: "Domains" }));
-    expect(screen.getByRole("navigation", { name: "Domains rate table pagination" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Load more domains rate table" })).toBeInTheDocument();
     expect(screen.getByRole("cell", { name: "DL 10" })).toBeInTheDocument();
     expect(screen.queryByRole("cell", { name: "DL 11" })).not.toBeInTheDocument();
-    await user.click(within(screen.getByRole("navigation", { name: "Domains rate table pagination" })).getByRole("button", { name: "Next page" }));
+    await user.click(screen.getByRole("button", { name: "Load more domains rate table" }));
     expect(screen.getByRole("cell", { name: "DL 11" })).toBeInTheDocument();
 
     await user.click(within(primary).getByRole("button", { name: "Bosses" }));
-    expect(screen.getByRole("navigation", { name: "Bosses rate table pagination" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Load more bosses rate table" })).toBeInTheDocument();
     expect(screen.getByRole("cell", { name: "WL 9" })).toBeInTheDocument();
     expect(screen.queryByRole("cell", { name: "WL 10" })).not.toBeInTheDocument();
   });
@@ -526,18 +550,18 @@ describe("Resin Runway UI", () => {
     const user = userEvent.setup(); render(<App initialData={dashboard} client={client} />);
     fireEvent.click(screen.getByRole("button", { name: "Planner" }));
     await user.click(screen.getAllByRole("button", { name: "Edit plan" })[0]!);
-    const weapon = await screen.findByLabelText("Owned / planned weapon");
-    expect(weapon).toHaveValue("13507");
-    const select = (name: string, value: string) => user.selectOptions(screen.getByRole("combobox", { name }), value);
-    await select("Priority", "Later");
-    await select("Current level", "79");
-    await select("Current ascension", "5");
-    await select("Target level", "85");
-    await select("Target normal attack", "10");
-    await select("Current weapon level", "75");
-    await select("Current weapon ascension", "5");
-    await select("Target weapon level", "85");
-    await select("Refinement", "3");
+    const weapon = await screen.findByRole("combobox", { name: "Owned / planned weapon" });
+    await waitFor(() => expect(weapon).toBeEnabled());
+    expect(weapon).toHaveAttribute("data-value", "13507");
+    await chooseDropdown(user, "Priority", "Later");
+    await chooseDropdown(user, "Current level", "79");
+    await chooseDropdown(user, "Current ascension", "5");
+    await chooseDropdown(user, "Target level", "85");
+    await chooseDropdown(user, "Target normal attack", "10");
+    await chooseDropdown(user, "Current weapon level", "75");
+    await chooseDropdown(user, "Current weapon ascension", "5");
+    await chooseDropdown(user, "Target weapon level", "85");
+    await chooseDropdown(user, "Refinement", "3");
     await user.click(screen.getByRole("button", { name: "Save progress and target" }));
     expect(sent).toContainEqual({
       method: "PATCH", path: "/api/character-plans/shenhe",
@@ -550,7 +574,7 @@ describe("Resin Runway UI", () => {
     });
   });
 
-  it("presents Current and Target as dropdowns initialized to saved progress", async () => {
+  it("presents Current and Target as custom dropdowns initialized to saved progress", async () => {
     const user = userEvent.setup();
     render(<App initialData={dashboard} client={client} />);
     fireEvent.click(screen.getByRole("button", { name: "Planner" }));
@@ -563,20 +587,24 @@ describe("Resin Runway UI", () => {
     expect(within(character).getByRole("columnheader", { name: "Target" })).toBeInTheDocument();
     expect(within(character).getAllByRole("combobox")).toHaveLength(10);
     const targetLevel = within(character).getByRole("combobox", { name: "Target level" });
-    expect(targetLevel).toHaveValue("90");
-    expect(within(targetLevel).getAllByRole("option")).toHaveLength(90);
-    expect(within(character).getByRole("combobox", { name: "Current level" })).toHaveValue("80");
-    expect(within(character).getByRole("combobox", { name: "Current burst" })).toHaveValue("8");
-    expect(within(character).getByRole("combobox", { name: "Target burst" })).toHaveValue("9");
+    expect(targetLevel).toHaveAttribute("data-value", "90");
+    await user.click(targetLevel);
+    expect(within(screen.getByRole("listbox", { name: "Target level" })).getAllByRole("option")).toHaveLength(90);
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("dialog", { name: "Edit Shenhe" })).toBeInTheDocument();
+    expect(within(character).getByRole("combobox", { name: "Current level" })).toHaveAttribute("data-value", "80");
+    expect(within(character).getByRole("combobox", { name: "Current burst" })).toHaveAttribute("data-value", "8");
+    expect(within(character).getByRole("combobox", { name: "Target burst" })).toHaveAttribute("data-value", "9");
 
     const weapon = within(dialog).getByRole("region", { name: "Weapon progression" });
     const weaponProgress = within(weapon).getByRole("table", { name: "Weapon progress comparison" });
     expect(within(weaponProgress).getAllByRole("combobox")).toHaveLength(4);
-    expect(within(weaponProgress).getByRole("combobox", { name: "Current weapon level" })).toHaveValue("80");
-    expect(within(weaponProgress).getByRole("combobox", { name: "Target weapon level" })).toHaveValue("90");
+    expect(within(weaponProgress).getByRole("combobox", { name: "Current weapon level" })).toHaveAttribute("data-value", "80");
+    expect(within(weaponProgress).getByRole("combobox", { name: "Target weapon level" })).toHaveAttribute("data-value", "90");
     const refinement = within(weapon).getByRole("combobox", { name: "Refinement" });
-    expect(refinement).toHaveValue("1");
-    expect(within(refinement).getAllByRole("option").map((option) => option.textContent)).toEqual(["1", "2", "3", "4", "5"]);
+    expect(refinement).toHaveAttribute("data-value", "1");
+    await user.click(refinement);
+    expect(within(screen.getByRole("listbox", { name: "Refinement" })).getAllByRole("option").map((option) => option.textContent)).toEqual(["1", "2", "3", "4", "5"]);
   });
 
   it.each([
@@ -599,11 +627,14 @@ describe("Resin Runway UI", () => {
     await user.click(screen.getByRole("button", { name: "Edit plan" }));
 
     const picker = screen.getByRole("combobox", { name: "Owned / planned weapon" });
-    await within(picker).findByRole("option", { name: /Blazing Lionfang.*Prerelease/ });
-    expect(within(picker).getAllByRole("option").map((option) => option.getAttribute("value"))).toEqual(order);
-    if (signature) expect(within(picker).getByRole("option", { name: `${signature} · 5-star · Signature · Prerelease` })).toBeInTheDocument();
-    else expect(within(picker).queryByRole("option", { name: /Signature/ })).not.toBeInTheDocument();
-    expect(picker).toHaveValue(plan.weapon?.weaponId ?? "");
+    await waitFor(() => expect(picker).toBeEnabled());
+    expect(picker).toHaveAttribute("data-value", plan.weapon?.weaponId ?? "");
+    await user.click(picker);
+    const listbox = screen.getByRole("listbox", { name: "Owned / planned weapon" });
+    await within(listbox).findByRole("option", { name: /Blazing Lionfang.*Prerelease/ });
+    expect(within(listbox).getAllByRole("option").map((option) => option.getAttribute("data-value"))).toEqual(order);
+    if (signature) expect(within(listbox).getByRole("option", { name: `${signature} · 5-star · Signature · Prerelease` })).toBeInTheDocument();
+    else expect(within(listbox).queryByRole("option", { name: /Signature/ })).not.toBeInTheDocument();
   });
 
   it("selects Cryo as a Traveler element profile without losing the entered plan progress", async () => {
@@ -630,7 +661,9 @@ describe("Resin Runway UI", () => {
     fireEvent.click(screen.getByRole("button", { name: "Planner" }));
 
     await user.click(screen.getAllByRole("button", { name: "Edit plan" })[0]!);
-    await user.selectOptions(await screen.findByLabelText("Traveler element"), "10000005_CRYO");
+    const travelerPicker = await screen.findByRole("combobox", { name: "Traveler element" });
+    await waitFor(() => expect(travelerPicker).toBeEnabled());
+    await chooseDropdown(user, travelerPicker, "10000005_CRYO");
     await user.click(screen.getByRole("button", { name: "Save progress and target" }));
 
     expect(sent).toContainEqual(expect.objectContaining({
@@ -736,7 +769,7 @@ describe("Resin Runway UI", () => {
       body: { characterId: "10000143", intentTier: "wishlist", priority: "Later", current: levelOne, target: levelOne } }]);
   });
 
-  it("paginates the character catalog and resets to page one when search changes", async () => {
+  it("loads the character catalog via infinite scroll and resets loaded count when search changes", async () => {
     const user = userEvent.setup();
     const catalogClient: Api = {
       ...client,
@@ -753,15 +786,15 @@ describe("Resin Runway UI", () => {
     fireEvent.click(screen.getByRole("button", { name: "Planner" }));
 
     await user.click(screen.getByRole("button", { name: "Add character" }));
-    expect(await screen.findByText("Showing 1–10 of 23")).toBeInTheDocument();
+    expect(await screen.findByText("Showing 10 of 23")).toBeInTheDocument();
     expect(screen.getByRole("option", { name: /Catalog 10/ })).toBeInTheDocument();
     expect(screen.queryByRole("option", { name: /Catalog 11/ })).not.toBeInTheDocument();
 
-    await user.click(within(screen.getByRole("navigation", { name: "Character catalog pagination" })).getByRole("button", { name: "Next page" }));
+    await user.click(screen.getByRole("button", { name: "Load more character catalog" }));
     expect(screen.getByRole("option", { name: /Catalog 11/ })).toBeInTheDocument();
 
     await user.type(screen.getByRole("searchbox", { name: "Search character catalog" }), "Catalog 1");
-    expect(screen.getByText("Showing 1–10 of 11 results · 23 total")).toBeInTheDocument();
+    expect(screen.getByText("Showing 10 of 11 results · 23 total")).toBeInTheDocument();
     expect(screen.getByRole("option", { name: /^Catalog 1Released/ })).toBeInTheDocument();
   });
 
@@ -781,10 +814,10 @@ describe("Resin Runway UI", () => {
     await user.click(screen.getByRole("button", { name: "Add character" }));
     const characterNames = () => within(screen.getByRole("listbox", { name: "Character catalog" }))
       .getAllByRole("option").map((option) => option.querySelector("strong")?.textContent);
-    const order = await screen.findByLabelText("Order character catalog by");
-    expect(order).toHaveValue("version-desc");
+    const order = await screen.findByRole("combobox", { name: "Order character catalog by" });
+    expect(order).toHaveAttribute("data-value", "version-desc");
     expect(characterNames()).toEqual(["Anastasya", "Mitya", "Albedo"]);
-    await user.selectOptions(order, "name-desc");
+    await chooseDropdown(user, order, "name-desc");
     expect(characterNames()).toEqual(["Mitya", "Anastasya", "Albedo"]);
     await user.click(screen.getByRole("button", { name: "Filter character catalog" }));
     expect(screen.getByRole("checkbox", { name: "Prerelease" })).toBeChecked();
@@ -792,14 +825,17 @@ describe("Resin Runway UI", () => {
     expect(released).toBeChecked();
     await user.click(released);
     expect(characterNames()).toEqual(["Anastasya"]);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("group", { name: "Character catalog filters" })).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Add character" })).toBeInTheDocument();
   });
 
-  it("opens the full World Level pill and saves a selected level", async () => {
+  it("opens the full World Level pill using the shared Dropdown and saves a selected level", async () => {
     const user = userEvent.setup();
     render(<App initialData={dashboard} client={client} />);
 
     expect(screen.queryByRole("button", { name: "Open settings" })).not.toBeInTheDocument();
-    const trigger = screen.getByRole("button", { name: "World Level 8" });
+    const trigger = screen.getByRole("combobox", { name: "World Level 8" });
     expect(trigger).toHaveAttribute("aria-expanded", "false");
     await user.click(trigger);
     expect(trigger).toHaveAttribute("aria-expanded", "true");
@@ -959,5 +995,31 @@ describe("plan lifecycle", () => {
     expect(sent.at(-1)).toMatchObject({ body: { action: "complete-ready", ids: ["11"], revision: 1 } });
     await user.click(screen.getByRole("button", { name: "Undo" }));
     expect(sent.at(-1)).toMatchObject({ body: { action: "undo", ids: ["11"] } });
+  });
+
+  it("slides Planner status tab content left or right based on tab direction", async () => {
+    const user = userEvent.setup();
+    render(<App client={client} initialData={dashboard} />);
+    await user.click(screen.getByRole("button", { name: "Planner" }));
+    const tabs = screen.getByRole("group", { name: "Plan views" });
+
+    await user.click(within(tabs).getByRole("button", { name: /Done/ }));
+    expect(document.querySelector(".status-tab-panel")).toHaveAttribute("data-slide", "from-right");
+
+    await user.click(within(tabs).getByRole("button", { name: /Queued/ }));
+    expect(document.querySelector(".status-tab-panel")).toHaveAttribute("data-slide", "from-left");
+  });
+
+  it("renders a full app shell skeleton while initial bootstrap is loading", async () => {
+    let resolveBootstrap!: (value: DashboardViewModel) => void;
+    const pendingBootstrap = new Promise<DashboardViewModel>((resolve) => {
+      resolveBootstrap = resolve;
+    });
+    render(<App client={{ ...client, getBootstrap: () => pendingBootstrap }} />);
+    expect(screen.getByRole("main", { name: "Resin Runway" })).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("status")).toHaveTextContent(/Loading your runway/);
+
+    resolveBootstrap(dashboard);
+    expect(await screen.findByRole("heading", { name: "Today’s farming" })).toBeInTheDocument();
   });
 });

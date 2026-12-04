@@ -6,7 +6,8 @@
 .catalog-portrait:has(.catalog-guide-trigger:is(:hover,:focus-visible)) { border-color: #ad813c; box-shadow: 0 3px 14px #49351724; }
 .catalog-portrait .catalog-guide-trigger:focus-visible { outline-offset: -4px; }
 .catalog-guide-trigger:is(:hover,:focus-visible) > span { background: #302b25; }
-.material-guide { --mg-accent: #a7d9ed; --mg-ink: #183553; --mg-wash: #203a54; --mg-line: #829bab65; --mg-muted: #c5cfdf; margin: 0 auto; min-width: 0; color: #eef4fa; }
+.material-guide { --mg-accent: #a7d9ed; --mg-ink: #183553; --mg-wash: #203a54; --mg-line: #829bab65; --mg-muted: #c5cfdf; margin: 0 auto; min-width: 0; color: #eef4fa; animation: view-enter 230ms var(--ease-out) both; }
+.mg-loaded-content { animation: view-enter 210ms var(--ease-out) both; }
 .material-guide[data-element="cryo"] { --mg-accent: #a4eef4; --mg-ink: #123b4d; --mg-wash: #1c4b66; }
 .material-guide[data-element="electro"] { --mg-accent: #dbbbff; --mg-ink: #332051; --mg-wash: #482a60; }
 .material-guide[data-element="pyro"] { --mg-accent: #ffba9e; --mg-ink: #4c2832; --mg-wash: #653540; }

@@ -21,7 +21,7 @@
 .plan-status.wishlist { color: #6a5277; background: #f2ebf6; }
 .plan-status.blocked, .blocker-note { color: #8d4121; background: #f9e8de; }
 .plan-portrait { width: 70px; height: 70px; flex: 0 0 auto; border: 1px solid #bd9a5d; border-radius: 10px; object-fit: contain; background: #17395c; }
-.save-notice { z-index: 4; position: sticky; top: 0; display: flex; align-items: center; gap: 12px; margin: 0 0 8px; padding: 5px 14px; border-radius: 8px; background: #133355; color: white; font-size: 14px; }
+.save-notice { z-index: 8; position: sticky; top: 0; display: flex; align-items: center; gap: 12px; margin: 0 0 8px; padding: 5px 14px; border-radius: 8px; background: #133355; color: white; font-size: 14px; animation: notice-enter var(--motion-base) var(--ease-out) both; }
 .save-notice span { flex: 1; }
 .save-notice .text-button { color: #ffde90; font-weight: 700; }
 .today-page { max-width: 1260px; }
@@ -58,7 +58,9 @@
 .task-identity { margin-bottom: 8px; flex-wrap: wrap; }
 .task-identity img { width: 42px; height: 42px; }
 .task-identity .plan-status, .review-row .close-plan { margin-left: auto; }
-.farm-task { cursor: pointer; display: grid; grid-template-columns: 24px 42px 1fr auto; gap: 10px; align-items: center; color: #1d334b; font-size: 14px; padding: 10px 0; }
+.farm-task { cursor: pointer; display: grid; grid-template-columns: 24px 42px 1fr auto; gap: 10px; align-items: center; color: #1d334b; font-size: 14px; padding: 10px 0; transition: opacity var(--motion-fast) var(--ease-smooth); }
+.farm-task.is-pending { opacity: 0.72; }
+.inline-action-spinner { margin-left: 7px; vertical-align: -2px; color: #9a6c27; }
 .farm-task + .farm-task { border-top: 1px solid #f0e8da; }
 .farm-task small { display: block; margin-top: 3px; color: #536777; }
 .farm-task > span { text-align: right; font-weight: 600; }
@@ -78,15 +80,24 @@
 
 .planner-page { gap: 10px; }
 .plan-bar, .queue-info { justify-content: space-between; gap: 8px 16px; }
-.status-tabs { display: flex; gap: 4px; flex-wrap: wrap; padding: 4px; background: #fffdf7eb; border: 1px solid #dbc7a6; border-radius: 9px; }
-.status-tabs button { display: inline-flex; align-items: center; gap: 7px; padding: 10px 12px; background: transparent; border: 0; border-radius: 6px; color: #294463; font-size: 13px; }
+.status-tabs { position: relative; display: flex; gap: 4px; flex-wrap: wrap; padding: 4px; background: #fffdf7eb; border: 1px solid #dbc7a6; border-radius: 9px; }
+.status-tabs.has-pill::before { content: ""; position: absolute; top: 0; left: 0; width: var(--tab-pill-w, 0px); height: var(--tab-pill-h, 0px); border-radius: 6px; background: #183b5f; box-shadow: 0 2px 8px #0c26402e; transform: translate3d(var(--tab-pill-x, 0px), var(--tab-pill-y, 0px), 0); transition: transform 280ms var(--ease-out), width 280ms var(--ease-out), height 280ms var(--ease-out); pointer-events: none; }
+.status-tabs button { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 7px; padding: 10px 12px; background: transparent; border: 0; border-radius: 6px; color: #294463; font-size: 13px; transition: color var(--motion-base) var(--ease-smooth), background-color var(--motion-fast) var(--ease-smooth); }
 .status-tabs button span { font-variant-numeric: tabular-nums; opacity: .8; }
 .status-tabs button[aria-pressed=true] { background: #183b5f; color: white; }
+.status-tabs.has-pill button[aria-pressed=true] { background: transparent; color: white; }
 .status-tabs button[aria-pressed=true] span { color: #f1d08e; opacity: 1; }
+.status-tab-stage { min-width: 0; overflow-x: clip; }
+.status-tab-panel { display: grid; gap: 10px; min-width: 0; }
+.status-tab-panel[data-slide="from-right"] { animation: status-slide-from-right 260ms var(--ease-out) both; }
+.status-tab-panel[data-slide="from-left"] { animation: status-slide-from-left 260ms var(--ease-out) both; }
+@keyframes status-slide-from-right { from { opacity: 0; transform: translateX(30px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes status-slide-from-left { from { opacity: 0; transform: translateX(-30px); } to { opacity: 1; transform: translateX(0); } }
 .queue-info, .plan-level, .row-meta { color: #455970; font-size: 12px; }
 .queue-info .text-button { min-height: 26px; padding-block: 3px; }
 .plan-rows { display: grid; grid-template-columns: minmax(0, 1fr); gap: 11px; padding-bottom: 6px; }
-.plan-row { padding: 14px 17px 10px; }
+.plan-row { padding: 14px 17px 10px; transition: opacity var(--motion-fast) var(--ease-smooth), border-color var(--motion-base) var(--ease-smooth), box-shadow var(--motion-base) var(--ease-smooth); }
+.plan-row.is-pending { opacity: 0.74; }
 .plan-lead { display: flex; gap: 16px; align-items: center; }
 .queue-position { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .queue-position .rank { min-width: 23px; font-size: 22px; }
@@ -130,6 +141,7 @@
 .review-note svg { font-size: 26px; flex: 0 0 auto; }
 .completion-review .review-search { display: flex; margin-bottom: 10px; }
 .review-search input { flex: 1; padding: 10px; border: 1px solid #c8b89c; border-radius: 7px; }
+.catalog-header-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .catalog-count { color: #645537; }
 .portrait-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 13px; padding-bottom: 8px; }
 .catalog-portrait { display: flex; flex-direction: column; align-items: center; text-align: center; overflow: hidden; padding-bottom: 13px; }
@@ -190,11 +202,8 @@
   .status-tabs { width: 100%; display: grid; grid-template-columns: repeat(6, 1fr); }
   .status-tabs button { grid-column: span 2; padding: 5px; justify-content: center; }
   .status-tabs button:nth-last-child(-n + 2) { grid-column: span 3; }
-  .workspace-view .collection-controls { grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px; }
-  .workspace-view .collection-select:first-of-type { grid-column: auto; }
-  .workspace-view .collection-filter > button { padding: 0 8px; }
-  .workspace-view .collection-page-size select { min-width: 60px; }
-  .workspace-view .collection-select select { text-overflow: ellipsis; }
+  .workspace-view .collection-controls { grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+  .workspace-view .collection-filter > button { padding: 0 9px; }
   .plan-bar .close-plan { width: 100%; }
   .plan-level { font-size: 11px; }
   .plan-lead .queue-position { gap: 3px; }

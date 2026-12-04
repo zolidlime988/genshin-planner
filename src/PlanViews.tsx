@@ -1,8 +1,8 @@
 import { MaterialAssetImage, PageHeader } from "./PresentationParts";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import {
   Archive, ArrowDown, ArrowRight, ArrowUp, ArrowUpRight, ArrowCounterClockwise, Backpack, BookmarkSimple,
-  CalendarBlank, CaretDown, CaretRight, Check, CheckCircle, Checks, CircleHalf, Clock,
+  CalendarBlank, CaretRight, Check, CheckCircle, Checks, CircleHalf, Clock,
   Diamond, Drop, ListChecks, MagnifyingGlass, PencilSimple, Play, Plus, ShieldChevron, Sparkle,
   Sword, UsersThree, WarningCircle, type Icon,
 } from "@phosphor-icons/react";
@@ -10,6 +10,8 @@ import type { Api } from "./App";
 import type { ApiDailyTask, ApiInventoryItem, ApiQueueItem, BootstrapResponse, PlanAction, PlanStatus } from "./shared/api";
 import { CollectionRegion } from "./CollectionControls";
 import { MaterialGuide } from "./MaterialGuide";
+import { Collapsible } from "./ui/Collapsible";
+import { CharacterGridSkeleton, PlanRowsSkeleton, Spinner } from "./ui/Loading";
 import { useCollection, type CollectionSortOption } from "./useCollection";
 import {
   catalogCharacters, catalogFilters, catalogSort, formatNumber, humanizeBlocker, materialKindLabel, materialName,
@@ -20,6 +22,7 @@ function ProgressMetric({ label, current, target, visual = "bar", icon: MetricIc
   const percent = Math.min(100, Math.round((current / Math.max(1, target)) * 100));
   return <div className={`progress-metric ${visual}`}><span>{label}</span>{visual === "ascension" && <div className="ascension-marks" aria-hidden="true">{Array.from({ length: 6 }, (_, index) => <Diamond key={index} weight={index < current ? "fill" : "regular"} />)}</div>}{visual === "talent" && MetricIcon && <MetricIcon className="talent-icon" size={28} weight="duotone" aria-hidden="true" />}<strong>{current} <small>/ {target}</small></strong>{visual === "bar" && <i><b style={{ width: `${percent}%` }} /></i>}</div>;
 }
+
 const materialGrades = new Map([
   ["gem", ["Sliver", "Fragment", "Chunk", "Gemstone"]],
   ["talent-book", ["Teachings", "Guide", "Philosophies"]],
@@ -84,6 +87,7 @@ const states: Record<PlanStatus, { label: string; icon: Icon }> = {
   wishlist: { label: "Wishlist", icon: BookmarkSimple },
 };
 const statuses = Object.keys(states) as PlanStatus[];
+const planViewOrder: readonly PlanView[] = ["queue", ...statuses];
 const allPlans = (data: BootstrapResponse) => [...data.queue, ...data.inactivePlans];
 export type PlanView = PlanStatus | "queue";
 export type PlanControls = {
@@ -94,8 +98,9 @@ export type PlanControls = {
   edit: (plan: ApiQueueItem) => void;
   import: () => void;
   inventory: () => void;
-  mutate: (operation: () => Promise<unknown>, message: string) => Promise<boolean>;
+  mutate: (operation: () => Promise<unknown>, message: string, pendingKey?: string) => Promise<boolean>;
   busy: boolean;
+  pendingKey?: string | null;
 };
 type ScreenProps = { data: BootstrapResponse; controls: PlanControls; client: Api };
 
@@ -152,16 +157,22 @@ function TaskGroups({ data, client, controls }: ScreenProps) {
         {plan && <Portrait plan={plan} />} <h3>{plan?.name ?? tasks[0]?.characterName}</h3>
         {plan && <Status status={plan.status} />}
       </div>
-      {tasks.map((task) => <label className={`farm-task${task.checked ? " is-checked" : ""}`} key={task.id}>
-        <input type="checkbox" aria-label={`Done today · ${plan?.name ?? task.characterName} · ${task.materialName}`} checked={task.checked}
-          disabled={controls.busy} onChange={(event) => {
-            const checked = event.target.checked;
-            void controls.mutate(() => client.send("PUT", "/api/daily-tasks", { day: today.day, id: task.id, checked, revision: data.revision }), "");
-          }} />
-        <MaterialAssetImage src={task.imageUrl} materialId={task.materialId} />
-        <div><strong>{task.materialName}</strong><small>{activityName(task)}</small></div>
-        <span>{task.runs} {task.runs === 1 ? "run" : "runs"}<small>{task.resin} Resin{task.discounts ? " · discounted" : ""}</small></span>
-      </label>)}
+      {tasks.map((task) => {
+        const isPending = controls.pendingKey === `task:${task.id}`;
+        return <label className={`farm-task${task.checked ? " is-checked" : ""}${isPending ? " is-pending" : ""}`} key={task.id} aria-busy={isPending || undefined}>
+          <input type="checkbox" aria-label={`Done today · ${plan?.name ?? task.characterName} · ${task.materialName}`} checked={task.checked}
+            disabled={controls.busy} onChange={(event) => {
+              const checked = event.target.checked;
+              void controls.mutate(() => client.send("PUT", "/api/daily-tasks", { day: today.day, id: task.id, checked, revision: data.revision }), "", `task:${task.id}`);
+            }} />
+          <MaterialAssetImage src={task.imageUrl} materialId={task.materialId} />
+          <div>
+            <strong>{task.materialName}{isPending && <Spinner size={13} className="inline-action-spinner" />}</strong>
+            <small>{activityName(task)}</small>
+          </div>
+          <span>{task.runs} {task.runs === 1 ? "run" : "runs"}<small>{task.resin} Resin{task.discounts ? " · discounted" : ""}</small></span>
+        </label>;
+      })}
     </section>;
   })}</div>;
 }
@@ -268,25 +279,32 @@ function PlanDetails({ plan, data, forecast, primaryBlocker }: {
 }
 
 function PlanRow({ data, controls, plan, client, move, index }: ScreenProps & {
-  plan: ApiQueueItem; move: ((index: number, direction: number) => void) | null; index: number;
+  plan: ApiQueueItem; move: ((index: number, direction: number, planId: string) => void) | null; index: number;
 }) {
   const [expanded, setExpanded] = useState(false);
   const { estimate, status } = plan;
   const forecast = resinForecast(plan);
   const primaryBlocker = forecast.blocker ?? forecast.pendingBoss ?? estimate.blockers[0];
+  const pendingKey = controls.pendingKey;
+  const isStarting = pendingKey === `action:start:${plan.id}`;
+  const isUndoing = pendingKey === `action:undo:${plan.id}`;
+  const isReopening = pendingKey === `action:reopen:${plan.id}`;
+  const isMoving = pendingKey === `plan:move:${plan.id}`;
+  const isDeleting = pendingKey === `plan:delete:${plan.id}`;
+
   const archived = () => {
     if (window.confirm(`Remove ${plan.name} and its saved plan? Use Mark as done to keep the plan.`)) {
-      void controls.mutate(() => client.send("DELETE", `/api/character-plans/${plan.id}`), "Plan removed.");
+      void controls.mutate(() => client.send("DELETE", `/api/character-plans/${plan.id}`), "Plan removed.", `plan:delete:${plan.id}`);
     }
   };
   const active = index >= 0;
-  return <article className="paper plan-row" aria-label={`${plan.name} plan`}>
+  return <article className={`paper plan-row${isMoving || isDeleting ? " is-pending" : ""}`} aria-label={`${plan.name} plan`}>
     <div className="plan-lead">
       {active && <div className="queue-position">
         <b className="rank">{index + 1}</b>
         {move && <div className="arrange">
-          <button aria-label={`Move ${plan.name} up`} disabled={index === 0 || controls.busy} onClick={() => move(index, -1)}><ArrowUp /></button>
-          <button aria-label={`Move ${plan.name} down`} disabled={index + 1 === data.queue.length || controls.busy} onClick={() => move(index, 1)}><ArrowDown /></button>
+          <button aria-label={`Move ${plan.name} up`} disabled={index === 0 || controls.busy} onClick={() => move(index, -1, plan.id)}>{isMoving ? <Spinner size={13} /> : <ArrowUp />}</button>
+          <button aria-label={`Move ${plan.name} down`} disabled={index + 1 === data.queue.length || controls.busy} onClick={() => move(index, 1, plan.id)}>{isMoving ? <Spinner size={13} /> : <ArrowDown />}</button>
         </div>}
       </div>}
       <Portrait plan={plan} />
@@ -313,22 +331,32 @@ function PlanRow({ data, controls, plan, client, move, index }: ScreenProps & {
     {primaryBlocker && <p className="blocker-note">{humanizeBlocker(primaryBlocker, data.inventoryItems)}
       {!expanded && estimate.blockers.length > 1 && ` · +${estimate.blockers.length - 1} more`}</p>}
     <div className="plan-actions">
-      <button className="text-button" aria-expanded={expanded} aria-label={`Details for ${plan.name}`} onClick={() => setExpanded(!expanded)}>
-        {expanded ? <CaretDown /> : <CaretRight />} Details</button>
+      <button className="text-button details-toggle" aria-expanded={expanded} aria-label={`Details for ${plan.name}`} onClick={() => setExpanded(!expanded)}>
+        <CaretRight aria-hidden="true" className={`disclosure-caret${expanded ? " is-open" : ""}`} /> Details</button>
       <span className="plan-level">Lv. {plan.current.level}{active && ` → ${plan.target.level}`}{plan.weapon && ` · ${plan.weapon.name}`}</span>
       <div className="row-buttons">
         {status === "done" ? <>
-          <button className="text-button" title="Restore previous progress" disabled={controls.busy} onClick={() => void controls.action("undo", [plan.id])}>Undo completion</button>
-          <button className="subtle-button" title="Keep achieved progress and set a new goal" disabled={controls.busy} onClick={() => void controls.action("reopen", [plan.id])}><ArrowCounterClockwise /> Reopen</button>
+          <button className="text-button" title="Restore previous progress" disabled={controls.busy} aria-busy={isUndoing || undefined} onClick={() => void controls.action("undo", [plan.id])}>
+            {isUndoing && <Spinner size={14} />}Undo completion
+          </button>
+          <button className="subtle-button" title="Keep achieved progress and set a new goal" disabled={controls.busy} aria-busy={isReopening || undefined} onClick={() => void controls.action("reopen", [plan.id])}>
+            {isReopening ? <Spinner size={14} /> : <ArrowCounterClockwise />} Reopen
+          </button>
         </> : <>
           <button className="subtle-button" onClick={() => controls.edit(plan)}><PencilSimple />{status === "wishlist" ? "Set goal" : "Edit plan"}</button>
-          {status === "queued" && !plan.ready && <button className="subtle-button" disabled={controls.busy} onClick={() => void controls.action("start", [plan.id])}><Play /> Start</button>}
+          {status === "queued" && !plan.ready && <button className="subtle-button" disabled={controls.busy} aria-busy={isStarting || undefined} onClick={() => void controls.action("start", [plan.id])}>
+            {isStarting ? <Spinner size={14} /> : <Play />} Start
+          </button>}
           {active && <ClosePlanButton controls={controls} plan={plan} />}
-          <button className="text-button remove-plan" aria-label={`Archive ${plan.name}`} title="Remove plan" onClick={archived}><Archive /></button>
+          <button className="text-button remove-plan" aria-label={`Archive ${plan.name}`} title="Remove plan" disabled={controls.busy} aria-busy={isDeleting || undefined} onClick={archived}>
+            {isDeleting ? <Spinner size={14} /> : <Archive />}
+          </button>
         </>}
       </div>
     </div>
-    {expanded && <PlanDetails plan={plan} data={data} forecast={forecast} primaryBlocker={primaryBlocker} />}
+    <Collapsible open={expanded}>
+      <PlanDetails plan={plan} data={data} forecast={forecast} primaryBlocker={primaryBlocker} />
+    </Collapsible>
   </article>;
 }
 
@@ -336,6 +364,51 @@ export function Planner(props: ScreenProps & { view: PlanView }) {
   const { data, controls, view } = props;
   const all = allPlans(data);
   const readyCount = data.queue.filter((p) => p.ready).length;
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const [pillStyle, setPillStyle] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  const [tabMotion, setTabMotion] = useState<{ current: PlanView; slide: "from-right" | "from-left" | "none" }>({
+    current: view,
+    slide: "none",
+  });
+
+  if (tabMotion.current !== view) {
+    const previousIndex = planViewOrder.indexOf(tabMotion.current);
+    const nextIndex = planViewOrder.indexOf(view);
+    setTabMotion({
+      current: view,
+      slide: nextIndex > previousIndex ? "from-right" : nextIndex < previousIndex ? "from-left" : "none",
+    });
+  }
+
+  useLayoutEffect(() => {
+    const container = tabsRef.current;
+    if (!container) return;
+    const measure = () => {
+      const activeButton = container.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
+      if (!activeButton || activeButton.offsetWidth === 0) return;
+      setPillStyle({
+        x: activeButton.offsetLeft,
+        y: activeButton.offsetTop,
+        w: activeButton.offsetWidth,
+        h: activeButton.offsetHeight,
+      });
+    };
+    measure();
+    if (typeof ResizeObserver !== "function") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [view, data.queue.length, data.inactivePlans.length]);
+
+  const tabBarStyle: CSSProperties | undefined = pillStyle
+    ? ({
+      "--tab-pill-x": `${pillStyle.x}px`,
+      "--tab-pill-y": `${pillStyle.y}px`,
+      "--tab-pill-w": `${pillStyle.w}px`,
+      "--tab-pill-h": `${pillStyle.h}px`,
+    } as CSSProperties)
+    : undefined;
+
   return <div className="workspace-view planner-page">
     <PageHeader eyebrow="Planner" title="Character plans">
       <div className="heading-actions">
@@ -344,8 +417,14 @@ export function Planner(props: ScreenProps & { view: PlanView }) {
       </div>
     </PageHeader>
     <div className="plan-bar">
-      <div className="status-tabs" role="group" aria-label="Plan views">
-        {(["queue", ...statuses] as const).map((key) => <button key={key} aria-pressed={view === key} onClick={() => controls.navigate(key)}>
+      <div
+        ref={tabsRef}
+        className={`status-tabs${pillStyle ? " has-pill" : ""}`}
+        style={tabBarStyle}
+        role="group"
+        aria-label="Plan views"
+      >
+        {planViewOrder.map((key) => <button key={key} aria-pressed={view === key} onClick={() => controls.navigate(key)}>
           {key === "queue" ? "Active queue" : states[key].label}
           <span>{key === "queue" ? data.queue.length : all.filter((p) => p.status === key).length}</span>
         </button>)}
@@ -354,7 +433,11 @@ export function Planner(props: ScreenProps & { view: PlanView }) {
         <Checks /> Mark ready plans as done ({readyCount})
       </button>
     </div>
-    <PlanCollection key={view} {...props} />
+    <div className="status-tab-stage">
+      <div key={view} className="status-tab-panel" data-slide={tabMotion.slide}>
+        <PlanCollection {...props} />
+      </div>
+    </div>
   </div>;
 }
 
@@ -371,26 +454,34 @@ function PlanCollection(props: ScreenProps & { view: PlanView }) {
     filterOptions: planFilterOptions(plans).filter((f) => !inactive || f.group === "Release state"),
   });
   const reorder = view === "queue" && collection.sortValue === "queue" && !collection.query.trim() && !collection.activeFilterValues.length;
-  const move = (index: number, delta: number) => {
+  const move = (index: number, delta: number, planId: string) => {
     const ids = data.queue.map((p) => p.id);
     ids.splice(index + delta, 0, ...ids.splice(index, 1));
-    void controls.mutate(() => client.send("PUT", "/api/queue", { mode: "manual", ids }), "Manual queue order saved.").then((ok) => {
-      if (ok) collection.setPage(Math.floor((index + delta) / collection.pageSize) + 1);
+    void controls.mutate(() => client.send("PUT", "/api/queue", { mode: "manual", ids }), "Manual queue order saved.", `plan:move:${planId}`).then((ok) => {
+      if (ok) collection.ensureVisible(index + delta + 1);
     });
   };
+  const isResettingRecommendation = controls.pendingKey === "queue:reset";
   return <>
     <div className="queue-info">
       {inactive ? (view === "done" ? "Reopen to keep achieved progress. Use Undo completion to restore the previous values." : "Set a goal to move a character into the farming queue.")
         : <><span><strong>{data.queueMode === "manual" ? "Manual queue" : "Recommended queue"}</strong> · {reorder ? "Use the arrows to change farming priority. Earlier plans get materials first." : "Order by changes this view only. Return to the unfiltered Active queue to move plans."}</span>
-          {view === "queue" && data.queueMode === "manual" && <button className="text-button"
-            onClick={() => void controls.mutate(() => client.send("POST", "/api/queue/reset-recommendation"), "Automatic recommendation restored.")}><ArrowCounterClockwise /> Reset recommendation</button>}</>}
+          {view === "queue" && data.queueMode === "manual" && <button className="text-button" disabled={controls.busy} aria-busy={isResettingRecommendation || undefined}
+            onClick={() => void controls.mutate(() => client.send("POST", "/api/queue/reset-recommendation"), "Automatic recommendation restored.", "queue:reset")}>
+            {isResettingRecommendation ? <Spinner size={14} /> : <ArrowCounterClockwise />} Reset recommendation
+          </button>}</>}
     </div>
-    <CollectionRegion label={view === "done" ? "Completed plans" : view === "wishlist" ? "Wishlist" : "Build queue"} model={collection} surface="planner" emptyContent={plans.length ? undefined :
-      <div className="paper quiet-day"><ListChecks size={34} /><div><h2>{view === "queue" ? "No active plans" : `No plans in ${states[view].label}`}</h2>
-        {view === "queue" && (data.inactivePlans.some((p) => p.status === "wishlist")
-          ? <button className="text-button" onClick={() => controls.navigate("wishlist")}>Set a goal in Wishlist <ArrowRight /></button>
-          : <button className="text-button" onClick={controls.add}>Choose a character <ArrowRight /></button>)}
-        {view === "wishlist" && <p>Characters you save for later will appear here.</p>}</div></div>}>
+    <CollectionRegion
+      label={view === "done" ? "Completed plans" : view === "wishlist" ? "Wishlist" : "Build queue"}
+      model={collection}
+      surface="planner"
+      loadingSkeleton={<PlanRowsSkeleton count={3} />}
+      emptyContent={plans.length ? undefined :
+        <div className="paper quiet-day"><ListChecks size={34} /><div><h2>{view === "queue" ? "No active plans" : `No plans in ${states[view].label}`}</h2>
+          {view === "queue" && (data.inactivePlans.some((p) => p.status === "wishlist")
+            ? <button className="text-button" onClick={() => controls.navigate("wishlist")}>Set a goal in Wishlist <ArrowRight /></button>
+            : <button className="text-button" onClick={controls.add}>Choose a character <ArrowRight /></button>)}
+          {view === "wishlist" && <p>Characters you save for later will appear here.</p>}</div></div>}>
       <div className="plan-rows" aria-label="Build queue">
         {collection.items.map((plan) => <PlanRow key={plan.id} {...props} plan={plan} move={reorder ? move : null} index={data.queue.findIndex((p) => p.id === plan.id)} />)}
       </div>
@@ -404,8 +495,9 @@ export function CompletionReview({ plans, bulk, controls, revision, inventory }:
   const [selected, setSelected] = useState(() => bulk || plans.length === 1 ? plans.map((p) => p.id) : []);
   const [query, setQuery] = useState("");
   const visible = plans.filter((p) => p.name.toLowerCase().includes(query.toLowerCase().trim()));
+  const submitting = controls.busy;
   return <div className="completion-review">
-    <p>{bulk ? "Ready plans from every page have 0 Resin left and no outstanding materials. Uncheck any you haven’t finished in game."
+    <p>{bulk ? "Ready plans across your queue have 0 Resin left and no outstanding materials. Uncheck any you haven’t finished in game."
       : "Confirm you’ve reached the targets below in game, even if your saved progress is out of date."}</p>
     {!bulk && plans.length > 1 && <label className="review-search"><MagnifyingGlass /><input type="search"
       aria-label="Find a plan to close" placeholder="Find a character" value={query} onChange={(e) => { setQuery(e.target.value); setSelected([]); }} /></label>}
@@ -415,7 +507,7 @@ export function CompletionReview({ plans, bulk, controls, revision, inventory }:
         const checked = selected.includes(p.id);
         return <label className={checked ? "is-selected" : ""} key={p.id}>
           {(bulk || plans.length > 1) && <input type={bulk ? "checkbox" : "radio"} name="selection" aria-label={p.name}
-            checked={checked} onChange={() => setSelected(!bulk ? [p.id] : checked ? selected.filter((id) => id !== p.id) : [...selected, p.id])} />}
+            checked={checked} disabled={submitting} onChange={() => setSelected(!bulk ? [p.id] : checked ? selected.filter((id) => id !== p.id) : [...selected, p.id])} />}
           <Portrait plan={p} /><div><strong>{p.name}</strong>
             {(checked || bulk) && <>
               <span>Level {p.current.level} → {p.target.level} · Ascension {p.current.ascension} → {p.target.ascension}</span>
@@ -431,20 +523,23 @@ export function CompletionReview({ plans, bulk, controls, revision, inventory }:
       })}
     </div>
     <p className="review-note"><Backpack /> Current will match Target. Inventory stays unchanged. Update any materials you used so the next plan gets an accurate estimate.</p>
-    <div className="dialog-actions"><button className="gold" disabled={controls.busy || !selected.length}
+    <div className="dialog-actions"><button className="gold" disabled={submitting || !selected.length} aria-busy={submitting || undefined}
       onClick={() => void controls.action(bulk ? "complete-ready" : "complete", selected, revision)}>
-      <Check />{bulk ? `Mark ${selected.length} as done` : "Confirm done"}
+      {submitting ? <Spinner size={16} /> : <Check />}
+      {submitting ? "Completing…" : bulk ? `Mark ${selected.length} as done` : "Confirm done"}
     </button></div>
   </div>;
 }
 
-export function CharactersPage({ client, planStatuses, adding, onAdd }: {
+export function CharactersPage({ client, planStatuses, adding, addingCharacterId = null, onAdd }: {
   client: Api;
   planStatuses: ReadonlyMap<string, PlanStatus>;
   adding: boolean;
+  addingCharacterId?: string | null;
   onAdd: (character: CatalogCharacter) => Promise<void>;
 }) {
   const [rows, setRows] = useState<CatalogCharacter[] | null>(null);
+  const [discovering, setDiscovering] = useState(false);
   const [message, setMessage] = useState("");
   const [character, setCharacter] = useState<CatalogCharacter | null>(null);
   const origin = useRef<{ trigger: HTMLButtonElement; scroller: HTMLElement | null; top: number } | null>(null);
@@ -466,11 +561,13 @@ export function CharactersPage({ client, planStatuses, adding, onAdd }: {
       try {
         await load(); // Render the saved catalog before waiting for any provider.
         if (!alive) return;
+        setDiscovering(true);
         const result = await client.send<{ changed: boolean; offline?: boolean }>("POST", "/api/catalog/characters/discover");
         if (!alive) return;
         if (result.changed) await load();
         setMessage(result.offline ? "Showing the saved catalog. Automatic discovery will retry later." : "");
       } catch { if (alive) setMessage("Could not refresh the character catalog."); }
+      finally { if (alive) setDiscovering(false); }
     };
     void refresh();
     const timer = window.setInterval(() => void refresh(), 900_000);
@@ -481,23 +578,43 @@ export function CharactersPage({ client, planStatuses, adding, onAdd }: {
       Number(b.releaseState === "prerelease") - Number(a.releaseState === "prerelease") || releaseSortOptions[0]!.compare(a, b) },
     ...catalogSort,
   ];
-  const collection = useCollection(rows ?? [], { searchText: (row) => `${row.name} ${releaseLabel(row)}`, sortOptions, filterOptions: catalogFilters, defaultSort: "featured" });
+  const collection = useCollection(rows ?? [], {
+    searchText: (row) => `${row.name} ${releaseLabel(row)}`,
+    sortOptions,
+    filterOptions: catalogFilters,
+    defaultSort: "featured",
+    batchSize: 15,
+  });
   const planAction = (row: CatalogCharacter, style: "subtle-button" | "gold") => {
     const status = planStatuses.get(row.id);
     if (status) return <Status status={status} />;
+    const isThisAdding = adding && addingCharacterId === row.id;
     return <button type="button" className={`${style} character-plan-button`} disabled={adding}
+      aria-busy={isThisAdding || undefined}
       aria-label={`Add to plan: ${row.name}`} onClick={() => void onAdd(row)}>
-      <Plus weight="bold" aria-hidden="true" />Add to plan
+      {isThisAdding ? <Spinner size={14} /> : <Plus weight="bold" aria-hidden="true" />}
+      {isThisAdding ? "Adding…" : "Add to plan"}
     </button>;
   };
   return <><div className="workspace-view catalog-page" hidden={character !== null}>
     <PageHeader eyebrow="Characters" title="Character catalog">
-      {rows && <span className="catalog-count"><UsersThree />{rows.length} characters · {rows.filter((r) => r.releaseState === "prerelease").length} prerelease</span>}
+      <div className="catalog-header-meta">
+        {rows && discovering && (
+          <span className="rr-discover-chip" role="status">
+            <Spinner size={12} />Checking updates…
+          </span>
+        )}
+        {rows && <span className="catalog-count"><UsersThree />{rows.length} characters · {rows.filter((r) => r.releaseState === "prerelease").length} prerelease</span>}
+      </div>
     </PageHeader>
     {message && <p role="status">{message}</p>}
-    {!rows ? !message && <p>Loading characters…</p> : <CollectionRegion label="Characters" model={collection} surface="roster">
+    {!rows ? !message && (
+      <div className="catalog-loading-state" role="status" aria-live="polite" aria-label="Loading characters">
+        <CharacterGridSkeleton count={10} withToolbar />
+      </div>
+    ) : <CollectionRegion label="Characters" model={collection} surface="roster" loadingSkeleton={<CharacterGridSkeleton count={5} />}>
       <div className="portrait-grid">{collection.items.map((row) => <article className={`paper catalog-portrait ${row.releaseState}`} key={row.id}>
-        <div><img src={row.assetUrl || "/assets/resin-runway-mark.webp"} alt="" /></div>
+        <div><img src={row.assetUrl || "/assets/resin-runway-mark.webp"} alt="" loading="lazy" decoding="async" /></div>
         <h2>{row.name}</h2><span className={`source-badge ${row.releaseState}`}>{releaseLabel(row)}</span>
         {row.releaseState === "prerelease" && <small>Data may change</small>}
         <button className="catalog-guide-trigger" type="button" aria-label={`View ${row.name} material guide`} onClick={(event) => {

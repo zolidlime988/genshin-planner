@@ -45,25 +45,27 @@ describe("read-only character guide", () => {
     expect(card).toHaveFocus();
   });
 
-  it("retains collection sorting and page, and does not show an old response for a different character", async () => {
-    const rows = Array.from({ length: 12 }, (_, i) => ({...character, id: String(10000900 + i), name: "Hero " + String(i).padStart(2,"0")}));
+  it("retains collection sorting and loaded infinite-scroll items, and does not show an old response for a different character", async () => {
+    const user = userEvent.setup();
+    const rows = Array.from({ length: 18 }, (_, i) => ({...character, id: String(10000900 + i), name: "Hero " + String(i).padStart(2,"0")}));
     let resolve!: (data: CharacterMaterialGuide) => void;
     const delayed = new Promise<CharacterMaterialGuide>((r) => { resolve = r; });
     const get = vi.fn((p: string) => p === "/api/catalog/characters" ? Promise.resolve(rows) :
-      p === path(rows[10]!.id) ? delayed : Promise.resolve({...guide,characterId:rows[11]!.id,name:rows[11]!.name}));
+      p === path(rows[15]!.id) ? delayed : Promise.resolve({...guide,characterId:rows[16]!.id,name:rows[16]!.name}));
     render(<CharactersPage client={{ get, send: () => Promise.resolve({changed:false}) } as unknown as Api} {...planActions} />);
-    const order = await screen.findByLabelText("Order characters by");
-    fireEvent.change(order,{target:{value:"name-asc"}});
-    fireEvent.click(screen.getByRole("button",{name:"Page 2"}));
-    fireEvent.click(screen.getByRole("button",{name:"View Hero 10 material guide"}));
+    const order = await screen.findByRole("combobox", { name: "Order characters by" });
+    await user.click(order);
+    await user.click(within(screen.getByRole("listbox", { name: "Order characters by" })).getByRole("option", { name: "Name · A to Z" }));
+    await user.click(screen.getByRole("button",{name:"Load more characters"}));
+    await user.click(screen.getByRole("button",{name:"View Hero 15 material guide"}));
     expect(screen.getByRole("status")).toHaveTextContent("Loading material guide");
-    fireEvent.click(screen.getByRole("button",{name:"Back to characters"}));
-    expect(screen.getByRole("button",{name:"Page 2"})).toHaveAttribute("aria-current","page");
-    expect(order).toHaveValue("name-asc");
-    fireEvent.click(screen.getByRole("button",{name:"View Hero 11 material guide"}));
+    await user.click(screen.getByRole("button",{name:"Back to characters"}));
+    expect(screen.getByRole("button",{name:"View Hero 16 material guide"})).toBeVisible();
+    expect(order).toHaveAttribute("data-value", "name-asc");
+    await user.click(screen.getByRole("button",{name:"View Hero 16 material guide"}));
     await screen.findByText("Shivada Jade Sliver");
-    resolve({...guide,characterId:rows[10]!.id,name:rows[10]!.name});
-    await waitFor(() => expect(screen.getByRole("heading",{level:1})).toHaveTextContent("Hero 11"));
+    resolve({...guide,characterId:rows[15]!.id,name:rows[15]!.name});
+    await waitFor(() => expect(screen.getByRole("heading",{level:1})).toHaveTextContent("Hero 16"));
   });
 
   it("retries a failed read, handles missing materials explicitly and keeps navigation available", async () => {
