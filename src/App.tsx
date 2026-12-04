@@ -1,6 +1,7 @@
 import { MaterialAssetImage, PageHeader } from "./PresentationParts";
-import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
-import { createPortal, flushSync } from "react-dom";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { Link, NavigationType, useLocation, useMatches, useNavigate, useNavigationType } from "react-router-dom";
 import {
   ArrowRight, Backpack, CalendarBlank, Check,
   Compass, GearSix, House, List, ShieldChevron,
@@ -14,7 +15,8 @@ import { CollectionRegion } from "./CollectionControls";
 import { useCollection, type CollectionFilterOption, type CollectionSortOption } from "./useCollection";
 
 import { catalogCharacters, catalogFilters, catalogSort, compareText, formatNumber, materialKindLabel, materialName, planWeaponChoices, releaseLabel, sourceLabel, sum, type CatalogCharacter } from "./presentation";
-import { CharactersPage, Dashboard, Planner, CompletionReview, type PlanView, type PlanControls } from "./PlanViews";
+import { CharactersPage, Dashboard, Planner, CompletionReview, type CatalogPosition, type PlanControls } from "./PlanViews";
+import { isPlainClick, pagePaths, plannerPath, statuses, type PlanView, type Tab } from "./navigation";
 import { MasterSyncPanel } from "./MasterSyncPanel";
 import { gameDayKey } from "./domain/scheduler";
 import { Dropdown, type DropdownOption } from "./ui/Dropdown";
@@ -33,9 +35,7 @@ import {
 import { usePresence } from "./ui/motion";
 
 
-type Tab = "Dashboard" | "Characters" | "Planner" | "Inventory" | "Domains" | "Bosses" | "Settings";
 type DialogState = { kind: "review"; mode: "single" | "ready"; plans: readonly ApiQueueItem[]; revision: number } | { kind: "none" } | { kind: "add" } | { kind: "enka" } | { kind: "plan"; plan: ApiQueueItem };
-type PageTransitionDocument = Document & { startViewTransition?: (update: () => void) => unknown };
 type EnkaPreview = Readonly<{ previewId: string; showcaseOpen: boolean; characters: ReadonlyArray<Readonly<{ characterId: string; planId?: string; name?: string; level: number; ascension: number; talents: readonly [number, number, number] }>>; reviewBlockedCharacterIds: ReadonlyArray<string> }>;
 export type DashboardViewModel = BootstrapResponse;
 export type Api = {
@@ -120,19 +120,40 @@ function WorldLevelPicker({ value, saving, onChange }: { value: number; saving: 
 export function App({ initialData, client = api }: { initialData?: BootstrapResponse; client?: Api }) {
   const [data, setData] = useState<BootstrapResponse | null>(initialData ?? null);
   const [loadError, setLoadError] = useState("");
-  const [tab, setTab] = useState<Tab>("Dashboard");
+  const location = useLocation();
+  const navigate = useNavigate();
+  const navigationType = useNavigationType();
+  const match = useMatches()[0]!;
+  const status = match.params.status;
+  const view = status === undefined ? "queue" : statuses.find((key) => key === status);
+  const tab = view && nav.find(([label]) => label === match.id)?.[0];
+  // Guides share their originating catalog entry. Keep its position even after visiting another page.
+  const catalogKey = match.params.characterId && typeof location.state === "string" ? location.state : location.key;
+  const [catalogPositions, setCatalogPositions] = useState<ReadonlyMap<string, CatalogPosition>>(() => new Map());
+  const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   const [drawer, setDrawer] = useState(false);
   const compactNavigation = useMediaQuery("(max-width: 1100px)");
   const [dialog, setDialog] = useState<DialogState>({ kind: "none" });
   const [lastDialog, setLastDialog] = useState<Exclude<DialogState, { kind: "none" }> | null>(null);
   const [notice, setNotice] = useState("");
-  const [view, setView] = useState<PlanView>("queue");
   const [clock, setClock] = useState(() => new Date());
   const [busy, setBusy] = useState(false);
   const [pendingKey, setPendingKey] = useState<string | null>(null);
   const [undo, setUndo] = useState<readonly string[]>([]);
 
-  if (dialog.kind !== "none" && dialog !== lastDialog) {
+  const [previous, setPrevious] = useState({ key: location.key, tab });
+  const currentEntry = useRef(location.key);
+  useLayoutEffect(() => { currentEntry.current = location.key; }, [location.key]);
+  if (previous.key !== location.key) {
+    setPrevious({ key: location.key, tab });
+    setDrawer(false);
+    setDialog({ kind: "none" });
+    setLastDialog(null);
+    if (previous.tab !== tab) {
+      setNotice("");
+      setUndo([]);
+    }
+  } else if (dialog.kind !== "none" && dialog !== lastDialog) {
     setLastDialog(dialog);
   }
   const dialogOpen = dialog.kind !== "none";
@@ -159,7 +180,8 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
   if (!data) return <AppShellSkeleton />;
   const planStatuses = new Map([...data.queue, ...data.inactivePlans].map((plan) => [plan.characterId, plan.status]));
   const activeNavIndex = nav.findIndex(([label]) => label === tab);
-  const pageTransitionsSupported = typeof document !== "undefined" && typeof (document as PageTransitionDocument).startViewTransition === "function";
+  const pageTransitionsSupported = typeof document.startViewTransition === "function";
+  const animate = pageTransitionsSupported && !reducedMotion;
   const mutate = async (operation: () => Promise<unknown>, success: string, key?: string): Promise<boolean> => {
     if (busy) return false;
     setBusy(true);
@@ -169,7 +191,7 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
       const result = await operation();
       if (result && typeof result === "object" && "revision" in result && "queue" in result) setData(result as BootstrapResponse);
       else await refresh();
-      setNotice(success);
+      if (currentEntry.current === location.key) setNotice(success);
       return true;
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "That change could not be saved.");
@@ -180,21 +202,26 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
       setPendingKey(null);
     }
   };
-  const openTab = (next: Tab): void => {
-    if (next === tab) { setDrawer(false); return; }
-    const changePage = (): void => { setTab(next); setDrawer(false); setNotice(""); setUndo([]); };
-    const prefersReducedMotion = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const transitionDocument = document as PageTransitionDocument;
-    if (prefersReducedMotion || typeof transitionDocument.startViewTransition !== "function") { changePage(); return; }
-    transitionDocument.startViewTransition(() => { flushSync(changePage); });
+  const openPage = (next: Tab, planView: PlanView = "queue", replace = false): void => {
+    const path = next === "Planner" ? plannerPath(planView) : pagePaths[next];
+    if (next === tab && planView === view && !match.params.characterId) {
+      setDrawer(false);
+      return;
+    }
+    // Commit the URL and view together. History traversal must never replay a delayed transition.
+    if (animate && tab !== next) {
+      document.startViewTransition(() => {
+        if (currentEntry.current === location.key) void navigate(path, { replace, flushSync: true });
+      });
+    } else void navigate(path, { replace });
   };
   const controls: PlanControls = {
     mutate, busy, pendingKey,
     add: () => setDialog({ kind: "add" }),
     import: () => setDialog({ kind: "enka" }),
     edit: (plan) => setDialog({ kind: "plan", plan }),
-    inventory: () => openTab("Inventory"),
-    navigate: (key) => { setView(key); openTab("Planner"); },
+    inventory: () => openPage("Inventory"),
+    navigate: (key) => openPage("Planner", key),
     review: (plan, bulk) => setDialog({
       kind: "review", mode: bulk ? "ready" : "single", revision: data.revision,
       plans: bulk ? data.queue.filter((p) => p.ready) : plan ? [plan] : data.queue,
@@ -209,28 +236,31 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
         messages[action],
         `action:${action}:${ids[0] ?? "all"}`,
       );
+      if (currentEntry.current !== location.key) return;
       setDialog({ kind: "none" });
       if (!saved) return;
       if (action === "complete" || action === "complete-ready") setUndo(ids);
-      if (action === "reopen" || (action === "undo" && view === "done")) setView("queue");
+      if (action === "reopen" || (action === "undo" && view === "done")) openPage("Planner", "queue", true);
     },
   };
   const shared = { data, client, controls };
   const addCatalogPlan = async (character: CatalogCharacter): Promise<void> => {
     if (planStatuses.has(character.id)) return;
-    const saved = await mutate(
+    await mutate(
       async () => (await createCharacterPlan(client, character.id)).state,
       `${character.name} added to the build queue.`,
       `catalog:add:${character.id}`,
     );
-    if (saved) setView("queue");
   };
   const addingCharacterId = pendingKey?.startsWith("catalog:add:") ? pendingKey.slice("catalog:add:".length) : null;
   const date = (compact: boolean) => new Intl.DateTimeFormat("en-US", { timeZone: data.settings.displayTimeZone,
     weekday: "short", month: compact ? "short" : "long", day: "numeric", ...(compact ? {} : { year: "numeric" }) }).format(clock);
   const savedDialog = async (message: string) => {
     await refresh();
-    if (dialog.kind === "add" || (dialog.kind === "plan" && dialog.plan.status === "wishlist")) setView(message.includes("Wishlist") ? "wishlist" : "queue");
+    if (currentEntry.current !== location.key) return;
+    if (tab === "Planner" && (dialog.kind === "add" || (dialog.kind === "plan" && dialog.plan.status === "wishlist"))) {
+      openPage("Planner", message.includes("Wishlist") ? "wishlist" : "queue", true);
+    }
     setDialog({ kind: "none" });
     setUndo([]);
     setNotice(message);
@@ -245,6 +275,7 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
         <span>{date(false)}</span>
         <i />
         <WorldLevelPicker
+          key={location.key}
           value={data.settings.worldLevel}
           saving={pendingKey === "world-level"}
           onChange={(worldLevel) => {
@@ -256,22 +287,36 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
     </header>
     <aside className={`sidebar${drawer ? " is-open" : ""}`} inert={compactNavigation && !drawer ? true : undefined} aria-hidden={compactNavigation && !drawer ? true : undefined}>
       <button className="drawer-close" aria-label="Close navigation" onClick={() => setDrawer(false)}><X /></button>
-      <nav aria-label="Primary navigation" style={{ "--active-nav-index": activeNavIndex } as CSSProperties}>{nav.map(([label, icon]) => <button key={label} className={tab === label ? "active" : ""} aria-current={tab === label ? "page" : undefined} onClick={() => openTab(label)}><Icon icon={icon} />{label}</button>)}</nav>
+      <nav aria-label="Primary navigation" style={{ "--active-nav-index": activeNavIndex } as CSSProperties}>
+        {nav.map(([label, icon]) => <Link key={label} to={pagePaths[label]}
+          className={tab === label ? "active" : ""} aria-current={tab === label ? "page" : undefined}
+          onClick={(event) => {
+            if (!isPlainClick(event)) return;
+            event.preventDefault();
+            openPage(label);
+          }}><Icon icon={icon} />{label}</Link>)}
+      </nav>
       <img className="sidebar-compass" src="/assets/resin-runway-mark.webp" alt="" />
     </aside>
-    <section className="content" key={tab} aria-label={`${tab} page`} tabIndex={0}>
-      <div className={`view-transition${pageTransitionsSupported ? "" : " view-transition-fallback"}`}>
+    <section className="content" key={tab} aria-label={`${tab ?? "Unknown"} page`} tabIndex={0}>
+      <div className={`view-transition${!pageTransitionsSupported || navigationType === NavigationType.Pop ? " view-transition-fallback" : ""}`}>
         {notice && tab !== "Inventory" && tab !== "Settings" && <div className="save-notice" role="status">
           <span>{notice}</span>
           {undo.length > 0 && <button className="text-button" disabled={busy} onClick={() => void controls.action("undo", undo)}>Undo</button>}
           <button className="text-button" aria-label="Dismiss notice" onClick={() => setNotice("")}><X /></button>
         </div>}
         {tab === "Dashboard" && <Dashboard {...shared} />}
-        {tab === "Characters" && <CharactersPage client={client} planStatuses={planStatuses} adding={busy} addingCharacterId={addingCharacterId} onAdd={addCatalogPlan} />}
-        {tab === "Planner" && <Planner {...shared} view={view} />}
+        {tab === "Characters" && <CharactersPage key={catalogKey} client={client} planStatuses={planStatuses}
+          initialPosition={catalogPositions.get(catalogKey)}
+          onOpenGuide={(position) => setCatalogPositions((positions) => new Map(positions).set(catalogKey, position))}
+          adding={busy} addingCharacterId={addingCharacterId} onAdd={addCatalogPlan} />}
+        {tab === "Planner" && view && <Planner {...shared} view={view} />}
         {tab === "Inventory" && <InventoryPage {...shared} setNotice={setNotice} refresh={refresh} notice={notice} />}
         {(tab === "Domains" || tab === "Bosses") && <RatesPage data={data} kind={tab} />}
         {tab === "Settings" && <SettingsPage {...shared} setNotice={setNotice} refresh={refresh} notice={notice} />}
+        {!tab && <div className="paper quiet-day"><div><h1>Page not found</h1>
+          <Link to={pagePaths.Dashboard} replace>Go to Dashboard</Link>
+        </div></div>}
       </div>
     </section>
   </main>

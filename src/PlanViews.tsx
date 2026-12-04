@@ -1,5 +1,6 @@
 import { CharacterSplash, MaterialAssetImage, PageHeader } from "./PresentationParts";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   Archive, ArrowDown, ArrowRight, ArrowUp, ArrowUpRight, ArrowCounterClockwise, Backpack, BookmarkSimple,
   CalendarBlank, CaretRight, Check, CheckCircle, Checks, CircleHalf, Clock,
@@ -11,10 +12,11 @@ import type { ApiDailyTask, ApiInventoryItem, ApiQueueItem, BootstrapResponse, P
 import { toLocalAssetUrl } from "./shared/assets";
 import { CollectionRegion } from "./CollectionControls";
 import { MaterialGuide } from "./MaterialGuide";
+import { guidePath, isPlainClick, pagePaths, statuses, type PlanView } from "./navigation";
 import { Collapsible } from "./ui/Collapsible";
 import { CharacterGridSkeleton, PlanRowsSkeleton, Spinner } from "./ui/Loading";
 import { Tooltip } from "./ui/Tooltip";
-import { useCollection, type CollectionSortOption } from "./useCollection";
+import { useCollection, type CollectionSnapshot, type CollectionSortOption } from "./useCollection";
 import {
   catalogCharacters, catalogFilters, catalogSort, formatNumber, humanizeBlocker, materialKindLabel, materialName,
   planFilterOptions, planSearchText, planSortOptions, releaseLabel, releaseSortOptions, sourceLabel, type CatalogCharacter,
@@ -232,10 +234,8 @@ const states: Record<PlanStatus, { label: string; icon: Icon }> = {
   done: { label: "Done", icon: CheckCircle },
   wishlist: { label: "Wishlist", icon: BookmarkSimple },
 };
-const statuses = Object.keys(states) as PlanStatus[];
 const planViewOrder: readonly PlanView[] = ["queue", ...statuses];
 const allPlans = (data: BootstrapResponse) => [...data.queue, ...data.inactivePlans];
-export type PlanView = PlanStatus | "queue";
 export type PlanControls = {
   review: (plan?: ApiQueueItem, bulk?: boolean) => void;
   action: (action: PlanAction, ids: readonly string[], revision?: number) => Promise<void>;
@@ -687,25 +687,36 @@ export function CompletionReview({ plans, bulk, controls, revision, inventory }:
   </div>;
 }
 
-export function CharactersPage({ client, planStatuses, adding, addingCharacterId = null, onAdd }: {
+export type CatalogPosition = CollectionSnapshot & { id: string; top: number };
+
+export function CharactersPage({ client, planStatuses, adding, addingCharacterId = null, onAdd, initialPosition, onOpenGuide }: {
   client: Api;
   planStatuses: ReadonlyMap<string, PlanStatus>;
   adding: boolean;
   addingCharacterId?: string | null;
   onAdd: (character: CatalogCharacter) => Promise<void>;
+  initialPosition?: CatalogPosition | undefined;
+  onOpenGuide?: (position: CatalogPosition) => void;
 }) {
   const [rows, setRows] = useState<CatalogCharacter[] | null>(null);
   const [message, setMessage] = useState("");
-  const [character, setCharacter] = useState<CatalogCharacter | null>(null);
-  const origin = useRef<{ trigger: HTMLButtonElement; scroller: HTMLElement | null; top: number } | null>(null);
+  const { characterId } = useParams();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const character = rows?.find((row) => row.id === characterId);
+  const backToCatalog = () => {
+    if (typeof location.state === "string") void navigate(-1);
+    else void navigate(pagePaths.Characters, { replace: true });
+  };
+  const catalog = useRef<HTMLDivElement>(null);
+  const origin = useRef(initialPosition);
   useLayoutEffect(() => {
-    if (!origin.current) return;
-    const { trigger, scroller, top } = origin.current;
-    if (scroller) scroller.scrollTop = character ? 0 : top;
-    if (!character) {
-      trigger.focus({ preventScroll: true }); origin.current = null;
+    const scroller = catalog.current?.closest<HTMLElement>(".content");
+    if (scroller) scroller.scrollTop = characterId ? 0 : origin.current?.top ?? 0;
+    if (!characterId && rows && origin.current) {
+      document.getElementById(`guide-${origin.current.id}`)?.focus({ preventScroll: true });
     }
-  }, [character]);
+  }, [characterId, rows]);
   useEffect(() => {
     let alive = true;
     const load = async () => {
@@ -733,6 +744,7 @@ export function CharactersPage({ client, planStatuses, adding, addingCharacterId
     filterOptions: catalogFilters,
     defaultSort: "featured",
     batchSize: 15,
+    initial: initialPosition,
   });
   const planAction = (row: CatalogCharacter, style: "subtle-button" | "gold") => {
     const status = planStatuses.get(row.id);
@@ -745,7 +757,7 @@ export function CharactersPage({ client, planStatuses, adding, addingCharacterId
       {isThisAdding ? "Adding…" : "Add to plan"}
     </button>;
   };
-  return <><div className="workspace-view catalog-page" hidden={character !== null}>
+  return <><div ref={catalog} className="workspace-view catalog-page" hidden={!!characterId}>
     <PageHeader eyebrow="Characters" title="Character catalog">
       <div className="catalog-header-meta">
         {rows && <span className="catalog-count"><UsersThree />{rows.length} characters · {rows.filter((r) => r.releaseState === "prerelease").length} prerelease</span>}
@@ -763,14 +775,22 @@ export function CharactersPage({ client, planStatuses, adding, addingCharacterId
         </div>
         <h2>{row.name}</h2><span className={`source-badge ${row.releaseState}`}>{releaseLabel(row)}</span>
         {row.releaseState === "prerelease" && <small>Data may change</small>}
-        <button className="catalog-guide-trigger" type="button" aria-label={`View ${row.name} material guide`} onClick={(event) => {
-          const trigger = event.currentTarget, scroller = trigger.closest<HTMLElement>(".content");
-          origin.current = { trigger, scroller, top: scroller?.scrollTop ?? 0 };
-          setCharacter(row);
-        }}><span aria-hidden="true"><ArrowUpRight weight="bold" /></span></button>
+        <Link className="catalog-guide-trigger" id={`guide-${row.id}`} to={guidePath(row.id)} state={location.key}
+          aria-label={`View ${row.name} material guide`} onClick={(event) => {
+            if (!isPlainClick(event)) return;
+            const { query, sortValue, activeFilterValues, visibleCount } = collection;
+            const top = event.currentTarget.closest<HTMLElement>(".content")?.scrollTop ?? 0;
+            origin.current = { id: row.id, top, query, sortValue, activeFilterValues, visibleCount };
+            onOpenGuide?.(origin.current);
+          }}><span aria-hidden="true"><ArrowUpRight weight="bold" /></span></Link>
         <footer className="catalog-plan-action">{planAction(row, "subtle-button")}</footer>
       </article>)}</div>
     </CollectionRegion>}
-  </div>{character && <MaterialGuide key={character.id} character={character} client={client} onBack={() => setCharacter(null)}
+  </div>{characterId && !character && (rows || message
+    ? <div className="paper quiet-day"><div><h1>{message || "Character not found"}</h1>
+        <Link to={pagePaths.Characters} replace>Back to characters</Link>
+      </div></div>
+    : <div role="status" aria-label="Loading character"><Spinner /></div>)}
+  {character && <MaterialGuide key={character.id} character={character} client={client} onBack={backToCatalog}
     planAction={planAction(character, "gold")} />}</>;
 }

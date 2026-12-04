@@ -20,7 +20,7 @@ body { margin: 0; min-width: 320px; overflow: hidden; background: #071e35 url("/
 button, input, select { font: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: not-allowed; opacity: .46; }
-button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid #d5ab58; outline-offset: 2px; }
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid #d5ab58; outline-offset: 2px; }
 .app-shell { height: 100dvh; min-height: 0; display: grid; grid-template-columns: 208px minmax(0, 1fr); grid-template-rows: 86px minmax(0, 1fr); overflow: hidden; background: #f7f4ec url("/assets/ivory-paper-bg.webp") center/cover; }
 .topbar { grid-column: 1/-1; display: flex; align-items: center; gap: 20px; padding: 0 28px; color: #fbf6e9; background: #071d34 url("/assets/celestial-navigation-bg.webp") center/cover; border-bottom: 2px solid #bd9047; box-shadow: 0 2px 12px #04132377; z-index: 5; }
 .brand { display: flex; align-items: center; gap: 12px; font: 31px Georgia, serif; letter-spacing: -.6px; white-space: nowrap; }
@@ -37,10 +37,11 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 .sidebar { position: relative; min-height: 0; padding: 14px 8px; overflow: hidden; color: #dce3eb; background: #061b31 url("/assets/celestial-navigation-bg.webp") center/cover; border-right: 1px solid #31506c; }
 .sidebar nav { position: relative; display: grid; grid-auto-rows: 49px; gap: 4px; }
 .sidebar nav::before { content: ""; position: absolute; inset: 0 0 auto; height: 49px; pointer-events: none; border: 1px solid #bd9047; border-radius: 7px; background: #183a5d; box-shadow: inset 0 0 0 1px #bd904733, 4px 0 #f2ce76; transform: translateY(calc(var(--active-nav-index, 0) * 53px)); transition: transform 320ms var(--ease-out), box-shadow var(--motion-base) var(--ease-smooth); }
-.sidebar nav button { position: relative; z-index: 1; display: flex; gap: 16px; align-items: center; width: 100%; min-height: 49px; padding: 14px 14px; border: 0; border-radius: 7px; color: #d8dfe8; background: transparent; font: 600 17px Georgia, serif; text-align: left; transition: color var(--motion-base) var(--ease-smooth), transform var(--motion-base) var(--ease-out), background-color var(--motion-fast) var(--ease-smooth); }
-.sidebar nav button.active { color: #f1ce83; background: transparent; }
-.sidebar nav button.active svg { color: #f3cb76; }
-.sidebar nav button svg { transition: color var(--motion-base) var(--ease-smooth), transform var(--motion-base) var(--ease-out); }
+.sidebar nav:not(:has(.active))::before { display: none; }
+.sidebar nav a { text-decoration: none; position: relative; z-index: 1; display: flex; gap: 16px; align-items: center; width: 100%; min-height: 49px; padding: 14px 14px; border: 0; border-radius: 7px; color: #d8dfe8; background: transparent; font: 600 17px Georgia, serif; text-align: left; transition: color var(--motion-base) var(--ease-smooth), transform var(--motion-base) var(--ease-out), background-color var(--motion-fast) var(--ease-smooth); }
+.sidebar nav a.active { color: #f1ce83; background: transparent; }
+.sidebar nav a.active svg { color: #f3cb76; }
+.sidebar nav a svg { transition: color var(--motion-base) var(--ease-smooth), transform var(--motion-base) var(--ease-out); }
 .sidebar-compass { position: absolute; inset: auto 25px 45px; width: 150px; opacity: .56; }
 .drawer-close { display: none; }
 .content { min-width: 0; min-height: 0; padding: 0 27px 24px; overflow: auto; overscroll-behavior-y: contain; view-transition-name: page-content; }
@@ -336,8 +337,8 @@ th { position: sticky; top: 0; color: #5f4a2c; background: #f1eadc; font: 13px G
 ::view-transition-new(page-content) { animation: view-enter 180ms var(--ease-out) 100ms both; }
 
 @media (hover: hover) {
-  .sidebar nav button:not(.active):hover { color: #fff4db; background: #12335199; transform: translateX(3px); }
-  .sidebar nav button:not(.active):hover svg { color: #f3cb76; transform: scale(1.08); }
+  .sidebar nav a:not(.active):hover { color: #fff4db; background: #12335199; transform: translateX(3px); }
+  .sidebar nav a:not(.active):hover svg { color: #f3cb76; transform: scale(1.08); }
   .primary:not(:disabled):hover, .gold:not(:disabled):hover, .queue-footer button:not(:disabled):hover, .state-card button:not(:disabled):hover { transform: translateY(-1px); filter: brightness(1.06); }
   .queue-card:hover, .character-tile:hover, .timeline article:hover, .inventory-grid article:hover, .progress-row:hover { border-color: #ccb78f; box-shadow: 0 9px 24px #43270b16; transform: translateY(-1px); }
 }

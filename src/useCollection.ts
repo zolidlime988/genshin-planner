@@ -37,6 +37,8 @@ export type CollectionModel<T> = Readonly<{
   clearFilters: () => void;
 }>;
 
+export type CollectionSnapshot = Pick<CollectionModel<unknown>, "query" | "sortValue" | "activeFilterValues" | "visibleCount">;
+
 type CollectionConfig<T> = Readonly<{
   searchText: (item: T) => string;
   sortOptions: ReadonlyArray<CollectionSortOption<T>>;
@@ -44,6 +46,7 @@ type CollectionConfig<T> = Readonly<{
   defaultSort: string;
   defaultFilters?: ReadonlyArray<string>;
   batchSize?: number;
+  initial?: CollectionSnapshot | undefined;
 }>;
 
 export const DEFAULT_COLLECTION_BATCH_SIZE = 10;
@@ -52,11 +55,11 @@ const normalize = (value: string): string => value.trim().toLocaleLowerCase("en"
 
 export function useCollection<T>(items: ReadonlyArray<T>, config: CollectionConfig<T>): CollectionModel<T> {
   const batchSize = config.batchSize ?? DEFAULT_COLLECTION_BATCH_SIZE;
-  const [requestedVisible, setRequestedVisible] = useState(batchSize);
+  const [requestedVisible, setRequestedVisible] = useState(config.initial?.visibleCount ?? batchSize);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
-  const [query, setQueryValue] = useState("");
-  const [sortValue, setSort] = useState(config.defaultSort);
-  const [activeFilterValues, setActiveFilterValues] = useState<ReadonlyArray<string>>(config.defaultFilters ?? []);
+  const [query, setQueryValue] = useState(config.initial?.query ?? "");
+  const [sortValue, setSort] = useState(config.initial?.sortValue ?? config.defaultSort);
+  const [activeFilterValues, setActiveFilterValues] = useState<ReadonlyArray<string>>(config.initial?.activeFilterValues ?? config.defaultFilters ?? []);
   const scrollId = useId();
   const loadTimerRef = useRef<number | null>(null);
 
