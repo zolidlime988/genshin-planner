@@ -53,11 +53,31 @@ export function InventoryAmounts({
   const showStepper = tierCount === 1 && !isLargeUnit;
 
   const [texts, setTexts] = useState<readonly string[]>(() => initialAmounts.map(formatAmountInput));
+  const [focusedIndex, setFocusedIndex] = useState<number | null>(null);
+  const [committedAmounts, setCommittedAmounts] = useState<readonly number[]>(initialAmounts);
+  const [prevServerOwnedKey, setPrevServerOwnedKey] = useState(initialAmounts.join(","));
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">("idle");
-  const lastSavedRef = useRef<readonly number[]>(initialAmounts);
   const savedTimerRef = useRef<number | null>(null);
   const stepTimerRef = useRef<number | null>(null);
   const inputRefs = useRef<Array<HTMLInputElement | null>>([]);
+  const serverOwnedKey = initialAmounts.join(",");
+
+  if (serverOwnedKey !== prevServerOwnedKey) {
+    setPrevServerOwnedKey(serverOwnedKey);
+    const isEditingInside = focusedIndex !== null;
+    setTexts((current) => initialAmounts.map((serverVal, idx) => {
+      const currentText = current[idx];
+      const currentParsed = currentText === undefined ? serverVal : parseAmountInput(currentText);
+      const wasDirty = currentParsed !== (committedAmounts[idx] ?? 0);
+      if (idx === focusedIndex || (isEditingInside && wasDirty)) {
+        return currentText ?? formatAmountInput(serverVal);
+      }
+      return formatAmountInput(serverVal);
+    }));
+    if (!isEditingInside) {
+      setCommittedAmounts(initialAmounts);
+    }
+  }
 
   useEffect(() => () => {
     if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
@@ -65,13 +85,13 @@ export function InventoryAmounts({
   }, []);
 
   const commit = async (amounts: readonly number[]) => {
-    const unchanged = amounts.length === lastSavedRef.current.length
-      && amounts.every((value, idx) => value === lastSavedRef.current[idx]);
+    const unchanged = amounts.length === committedAmounts.length
+      && amounts.every((value, idx) => value === committedAmounts[idx]);
     if (unchanged) return;
+    setCommittedAmounts(amounts);
     setSaveState("saving");
     const ok = await onSave(amounts);
     if (ok) {
-      lastSavedRef.current = amounts;
       setSaveState("saved");
       if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
       savedTimerRef.current = window.setTimeout(() => setSaveState("idle"), 1500);
@@ -139,7 +159,7 @@ export function InventoryAmounts({
     }
     if (event.key === "Escape") {
       event.preventDefault();
-      setTexts(lastSavedRef.current.map(formatAmountInput));
+      setTexts(committedAmounts.map(formatAmountInput));
       event.currentTarget.blur();
       return;
     }
@@ -210,9 +230,16 @@ export function InventoryAmounts({
                 spellCheck={false}
                 title={isLargeUnit ? "Type a number or shorthand like 18m or 250k" : undefined}
                 value={text}
+                onFocus={(event) => {
+                  setFocusedIndex(index);
+                  event.currentTarget.select();
+                }}
                 onChange={(event) => handleChange(index, event.currentTarget.value, event.currentTarget.selectionStart)}
                 onKeyDown={(event) => handleKeyDown(index, event)}
-                onBlur={() => commitFromTexts(texts)}
+                onBlur={() => {
+                  setFocusedIndex((current) => (current === index ? null : current));
+                  commitFromTexts(texts);
+                }}
               />
               {compactHint && (
                 <span className="inv-compact-badge" aria-hidden="true">

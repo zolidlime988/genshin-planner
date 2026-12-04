@@ -288,6 +288,7 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
 
 const printable = (value: unknown, fallback = "—"): string => typeof value === "string" || typeof value === "number" ? String(value) : fallback;
 function InventoryPage({ data, client, setNotice, refresh, notice }: { data: BootstrapResponse; client: Api; setNotice: (value: string) => void; refresh: () => Promise<void>; notice: string }) {
+  const [pinnedOrderIds, setPinnedOrderIds] = useState<ReadonlyArray<string> | null>(null);
   const sortOptions: ReadonlyArray<CollectionSortOption<ApiInventoryItem>> = [
     { value: "needed-desc", label: "Still needed · Highest", compare: (left, right) => sum(right.needed) - sum(left.needed) || compareText(materialName(left), materialName(right)) },
     { value: "needed-asc", label: "Still needed · Lowest", compare: (left, right) => sum(left.needed) - sum(right.needed) || compareText(materialName(left), materialName(right)) },
@@ -299,6 +300,12 @@ function InventoryPage({ data, client, setNotice, refresh, notice }: { data: Boo
   const kinds = [...new Set(data.inventoryItems.map((item) => materialKindLabel(item.kind)))].sort(compareText);
   const filterOptions: ReadonlyArray<CollectionFilterOption<ApiInventoryItem>> = kinds.map((label) => ({ value: `kind:${label}`, label, group: "Material type", matches: (item) => materialKindLabel(item.kind) === label }));
   const collection = useCollection(data.inventoryItems, { searchText: (item) => `${materialName(item)} ${materialKindLabel(item.kind)} ${item.kind}`, sortOptions, filterOptions, defaultSort: "needed-desc" });
+  const displayedItems = useMemo(() => {
+    if (!pinnedOrderIds) return collection.items;
+    const byId = new Map(data.inventoryItems.map((entry) => [entry.materialId, entry]));
+    const pinned = pinnedOrderIds.map((id) => byId.get(id)).filter((entry): entry is ApiInventoryItem => entry !== undefined);
+    return pinned.length > 0 ? pinned : collection.items;
+  }, [collection.items, data.inventoryItems, pinnedOrderIds]);
   const save = async (item: ApiInventoryItem, amounts: readonly number[]): Promise<boolean> => {
     try {
       await client.send("PUT", `/api/inventory/${item.materialId}`, { amounts });
@@ -314,12 +321,21 @@ function InventoryPage({ data, client, setNotice, refresh, notice }: { data: Boo
     <PageHeader eyebrow="Shared inventory" title="Materials needed by active plans" />
     <p className="page-note">Need is derived from targets. Owned balances are shared and consumed by queue order with 3:1 upward crafting. EXP balances are entered as points.</p>
     <CollectionRegion label="Inventory" model={collection} surface="inventory" loadingSkeleton={<InventoryGridSkeleton count={4} />}>
-      <div className="inventory-grid">{collection.items.map((item) => {
+      <div className="inventory-grid">{displayedItems.map((item) => {
         const remainingNeed = sum(item.needed);
-        return <article key={item.materialId}>
+        return <article
+          key={item.materialId}
+          onFocusCapture={() => {
+            setPinnedOrderIds((current) => current ?? collection.items.map((entry) => entry.materialId));
+          }}
+          onBlurCapture={(event) => {
+            if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
+            setPinnedOrderIds(null);
+          }}
+        >
           <MaterialAssetImage src={item.imageUrl} materialId={item.materialId} />
           <div><h2>{materialName(item)}</h2><small>{materialKindLabel(item.kind)}</small></div>
-          <InventoryAmounts key={`${item.materialId}:${item.owned.join(",")}`} item={item} onSave={(amounts) => save(item, amounts)} />
+          <InventoryAmounts item={item} onSave={(amounts) => save(item, amounts)} />
           <div className={`need${remainingNeed === 0 ? " is-covered" : ""}`}><span>Still needed</span><strong>{formatNumber(remainingNeed)}{(item.kind === "experience" || item.kind === "weapon-xp") && " XP"}</strong></div>
         </article>;
       })}</div>

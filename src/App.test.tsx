@@ -865,6 +865,66 @@ describe("Resin Runway UI", () => {
     expect(sent).toContainEqual({ method: "PUT", path: "/api/inventory/prosperity", body: { amounts: [1, 7, 3] } });
   });
 
+  it("keeps focus and typed values across tiers when saving updates Still needed order", async () => {
+    const user = userEvent.setup();
+    const gem = {
+      ...dashboard.inventoryItems[0]!,
+      materialId: "vajrada",
+      name: "Vajrada Amethyst Sliver",
+      kind: "gem",
+      owned: [0, 0, 0, 0],
+      needed: [1, 9, 9, 6],
+    };
+    const fillers = Array.from({ length: 12 }, (_, index) => ({
+      ...dashboard.inventoryItems[0]!,
+      materialId: `mat-${index + 1}`,
+      name: `Material ${index + 1}`,
+      owned: [0],
+      needed: [10 + index],
+    }));
+    let state: DashboardViewModel = { ...dashboard, inventoryItems: [gem, ...fillers] };
+    let resolveSave!: () => void;
+    const pendingSave = new Promise<void>((resolve) => { resolveSave = resolve; });
+    const liveClient: Api = {
+      ...client,
+      getBootstrap: async () => state,
+      send: async <T,>(method: "POST" | "PATCH" | "PUT" | "DELETE", path: string, body?: unknown) => {
+        sent.push({ method, path, ...(body === undefined ? {} : { body }) });
+        if (method === "PUT" && path === "/api/inventory/vajrada") {
+          await pendingSave;
+          const amounts = (body as { amounts: number[] }).amounts;
+          state = {
+            ...state,
+            inventoryItems: state.inventoryItems.map((entry) => (
+              entry.materialId === "vajrada" ? { ...entry, owned: amounts, needed: [0, 0, 0, 0] } : entry
+            )),
+          };
+        }
+        return {} as T;
+      },
+    };
+
+    render(<App initialData={state} client={liveClient} />);
+    await user.click(within(screen.getByRole("navigation", { name: "Primary navigation" })).getByRole("button", { name: "Inventory" }));
+
+    const tier1 = screen.getByLabelText("Vajrada Amethyst Sliver tier 1 owned");
+    const tier2 = screen.getByLabelText("Vajrada Amethyst Sliver tier 2 owned");
+
+    await user.click(tier1);
+    await user.keyboard("99{Tab}");
+    expect(tier2).toHaveFocus();
+    await user.keyboard("45");
+    expect(tier2).toHaveValue("45");
+
+    resolveSave();
+    await waitFor(() => expect(screen.getByText(/Vajrada Amethyst Sliver inventory saved/)).toBeInTheDocument());
+
+    // After server refresh drops Still needed to 0, Tier 2 keeps focus and its typed value.
+    expect(tier2).toHaveFocus();
+    expect(tier2).toHaveValue("45");
+    expect(tier1).toHaveValue("99");
+  });
+
   it("previews Enka and applies only explicitly selected showcase progress", async () => {
     const user = userEvent.setup();
     const enkaClient: Api = { ...client, send: async <T,>(method: "POST" | "PATCH" | "PUT" | "DELETE", path: string, body?: unknown) => {
