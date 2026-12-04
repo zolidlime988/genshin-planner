@@ -208,36 +208,47 @@ describe("Resin Runway UI", () => {
   });
 
   it.each([
-    { moraMissing: 0, covered: "5,397,530" },
-    { moraMissing: 397_530, covered: "5,000,000" },
-  ])("groups shortages by material type and shows Mora when $moraMissing is still needed", ({ moraMissing, covered }) => {
+    { moraMissing: 0, covered: "5,397,530", status: "Done" },
+    { moraMissing: 397_530, covered: "5,000,000", status: "In Progress" },
+  ])("groups required materials by type with X/Y progress and status chips when $moraMissing Mora is missing", ({ moraMissing, covered, status }) => {
     const gem = { materialId: "104161", name: "Shivada Jade Sliver", kind: "gem", imageUrl: null, owned: [0, 9, 0, 0], needed: [1, 0, 9, 6], source };
     const boss = { ...gem, materialId: "113001", name: "Boss drop", kind: "boss-drop", owned: [], needed: [46] };
+    const crown = { ...gem, materialId: "crown", name: "Crown of Insight", kind: "crown", owned: [3], needed: [0] };
     const plan = {
       ...shenhe,
       estimate: {
         ...shenhe.estimate,
         moraRequired: 5_397_530,
-        allocationMissing: { mora: [moraMissing], [gem.materialId]: gem.needed, [boss.materialId]: boss.needed },
+        allocationRequired: { mora: [5_397_530], [gem.materialId]: [1, 9, 9, 6], [boss.materialId]: [46], crown: [3] },
+        allocationMissing: { mora: [moraMissing], [gem.materialId]: [1, 0, 9, 6], [boss.materialId]: [46], crown: [0] },
       },
     };
-    render(<App initialData={{ ...dashboard, queue: [plan], inventoryItems: [gem, boss] }} client={client} />);
+    render(<App initialData={{ ...dashboard, queue: [plan], inventoryItems: [gem, boss, crown] }} client={client} />);
     fireEvent.click(screen.getByRole("button", { name: "Planner" }));
     fireEvent.click(screen.getByRole("button", { name: "Details for Shenhe" }));
 
-    const materials = screen.getByRole("region", { name: "Materials still needed" });
+    const materials = screen.getByRole("region", { name: "Required materials" });
     const currency = within(materials).getByRole("region", { name: "Currency" });
     expect(within(currency).getByText("Mora")).toBeInTheDocument();
-    expect(within(currency).getByText(`${moraMissing.toLocaleString("en-US")} needed`)).toBeInTheDocument();
-    expect(within(currency).getByText(`5,397,530 required · ${covered} covered by Inventory`)).toBeInTheDocument();
+    expect(within(currency).getByText(status)).toBeInTheDocument();
+    expect(currency.textContent).toContain(`${covered} / 5,397,530`);
 
     const gems = within(materials).getByRole("region", { name: "Ascension Gem" });
     expect(within(gems).getByText("Shivada Jade")).toBeInTheDocument();
-    for (const [grade, amount] of [["Sliver", "1"], ["Fragment", "0"], ["Chunk", "9"], ["Gemstone", "6"]] as const) {
-      expect(within(gems).getByText(grade).nextElementSibling).toHaveTextContent(amount);
+    expect(within(gems).getByText("In Progress")).toBeInTheDocument();
+    for (const [grade, progress] of [["Sliver", "0/1"], ["Fragment", "9/9"], ["Chunk", "0/9"], ["Gemstone", "0/6"]] as const) {
+      expect(within(gems).getByText(grade).nextElementSibling).toHaveTextContent(progress);
     }
+
     const bosses = within(materials).getByRole("region", { name: "Boss Material" });
-    expect(within(bosses).getByText("46 needed")).toBeInTheDocument();
+    expect(within(bosses).getByText("Not Started")).toBeInTheDocument();
+    expect(bosses.textContent).toContain("0 / 46");
+
+    // Fully covered materials remain visible with a Done status chip.
+    const talentMaterial = within(materials).getByRole("region", { name: "Talent Material" });
+    expect(within(talentMaterial).getByText("Crown of Insight")).toBeInTheDocument();
+    expect(within(talentMaterial).getByText("Done")).toBeInTheDocument();
+    expect(talentMaterial.textContent).toContain("3 / 3");
   });
 
   it("moves every queue item and persists manual order", async () => {
@@ -1110,7 +1121,7 @@ describe("plan lifecycle", () => {
     await user.click(screen.getByRole("button", { name: "Planner" }));
     await user.click(screen.getByRole("button", { name: "Details for Anastasya" }));
 
-    const materials = screen.getByRole("region", { name: "Materials still needed" });
+    const materials = screen.getByRole("region", { name: "Required materials" });
     expect(within(within(materials).getByRole("region", { name: "Enemy Drop" })).getByText("Outside Resin")).toBeInTheDocument();
     expect(within(within(materials).getByRole("region", { name: "Local Specialty" })).getByText("Outside Resin")).toBeInTheDocument();
     expect(within(within(materials).getByRole("region", { name: "Weekly Boss Material" })).queryByText("Outside Resin")).not.toBeInTheDocument();

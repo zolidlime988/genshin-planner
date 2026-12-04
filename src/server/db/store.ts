@@ -124,7 +124,8 @@ export function createD1Store(database: D1Database): ApiStore {
     const inventoryByMaterial = new Map(inventoryRows.map((row) => [row.materialId, parse<number[]>(row.amounts)]));
     const normalizedSettings = settings === undefined ? { worldLevel: 8, adventureRank: 60, serverRegion: "Asia", serverTimeZone: "Asia/Bangkok", displayTimeZone: "Asia/Bangkok", resinPerDay: 180, resinCap: 200, weeklyDiscountedClaims: 3, remainingDiscountedClaims: 3, enkaUid: null } : { worldLevel: settings.worldLevel, adventureRank: settings.adventureRank, serverRegion: settings.serverRegion, serverTimeZone: settings.serverTimeZone, displayTimeZone: settings.displayTimeZone, resinPerDay: settings.resinPerDay, resinCap: settings.resinCap, weeklyDiscountedClaims: settings.weeklyDiscountedClaims, remainingDiscountedClaims: settings.remainingDiscountedClaims, enkaUid: settings.enkaUid };
     const totalNeeded = estimate.plans.reduce<Record<string, number[]>>((result, plan) => { for (const [materialId, amounts] of Object.entries(plan.allocation.missing)) { const current = result[materialId] ?? []; result[materialId] = Array.from({ length: Math.max(current.length, amounts.length) }, (_, index) => (current[index] ?? 0) + (amounts[index] ?? 0)); } return result; }, {});
-    const inventoryItems = materials.filter((material) => inventoryByMaterial.has(material.materialId) || totalNeeded[material.materialId]?.some((amount) => amount > 0)).map((material) => ({ materialId: material.materialId, name: material.name, kind: material.kind, imageUrl: material.imageUrl, owned: inventoryByMaterial.get(material.materialId) ?? [], needed: totalNeeded[material.materialId] ?? [], source: { provider: null, channel: null, version: material.sourceStamp, sourceUrl: material.sourceUrl, fetchedAt: null, etag: null, lastModified: null, verification: null, placeholder: null } }));
+    const totalRequired = estimate.plans.reduce<Record<string, number[]>>((result, plan) => { for (const [materialId, amounts] of Object.entries(plan.requirements)) { const current = result[materialId] ?? []; result[materialId] = Array.from({ length: Math.max(current.length, amounts.length) }, (_, index) => (current[index] ?? 0) + (amounts[index] ?? 0)); } return result; }, {});
+    const inventoryItems = materials.filter((material) => inventoryByMaterial.has(material.materialId) || totalNeeded[material.materialId]?.some((amount) => amount > 0) || totalRequired[material.materialId]?.some((amount) => amount > 0)).map((material) => ({ materialId: material.materialId, name: material.name, kind: material.kind, imageUrl: material.imageUrl, owned: inventoryByMaterial.get(material.materialId) ?? [], needed: totalNeeded[material.materialId] ?? [], source: { provider: null, channel: null, version: material.sourceStamp, sourceUrl: material.sourceUrl, fetchedAt: null, etag: null, lastModified: null, verification: null, placeholder: null } }));
     const rateRows = await all<{ setId: string; family: string; key: string; payload: string }>(database.prepare("SELECT set_id AS setId, family, key, payload FROM captured_rates ORDER BY family, key"));
     const items: ApiQueueItem[] = enrichedPlans.map((plan) => {
       const { weapon } = plan;
@@ -139,6 +140,7 @@ export function createD1Store(database: D1Database): ApiStore {
       }
       const incompleteCosts = blockers.some((blocker) => /^(missing-canonical-requirements|prerelease-unverified|invalid-progression|Progression data is unverified|Selected weapon progress is unavailable)/.test(blocker));
       const moraRequired = incompleteCosts ? undefined : plan.estimate?.requirements.mora?.[0];
+      const allocationRequired = incompleteCosts ? undefined : plan.estimate?.requirements;
       const item: ApiQueueItem = {
         id: plan.id, characterId: plan.characterId, name: plan.name, imageUrl: plan.imageUrl,
         releaseState: plan.releaseState as ApiQueueItem["releaseState"], version: plan.version,
@@ -150,6 +152,7 @@ export function createD1Store(database: D1Database): ApiStore {
           conservativeResin: plan.estimate?.resin.conservative ?? 0, blockers,
           canStartDate: plan.estimate?.canStartDate ?? "", completionDate: plan.estimate?.completionDate ?? "",
           allocationMissing: plan.estimate?.allocation.missing ?? {},
+          ...(allocationRequired === undefined ? {} : { allocationRequired }),
           ...(moraRequired === undefined ? {} : { moraRequired }),
         },
       };

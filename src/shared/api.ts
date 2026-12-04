@@ -14,6 +14,7 @@ export type ApiQueueItem = Readonly<{
   estimate: Readonly<{
     expectedResin: number; bestResin: number; conservativeResin: number; blockers: ReadonlyArray<string>;
     canStartDate: string; completionDate: string; allocationMissing: Readonly<Record<string, ReadonlyArray<number>>>;
+    allocationRequired?: Readonly<Record<string, ReadonlyArray<number>>>;
     moraRequired?: number;
   }>;
 }>;

@@ -27,48 +27,94 @@ const materialGrades = new Map([
   ["gem", ["Sliver", "Fragment", "Chunk", "Gemstone"]],
   ["talent-book", ["Teachings", "Guide", "Philosophies"]],
 ]);
+type MaterialProgressState = "done" | "in-progress" | "not-started";
+
 type MaterialNeed = {
   id: string; name: string; kind: string; imageUrl: string | null;
-  missing: readonly number[]; totalRequired?: number; outsideResin: boolean;
+  required: readonly number[]; covered: readonly number[]; missing: readonly number[];
+  status: MaterialProgressState; outsideResin: boolean;
 };
+
+const materialStatusMeta: Record<MaterialProgressState, { label: string; icon: Icon }> = {
+  done: { label: "Done", icon: CheckCircle },
+  "in-progress": { label: "In Progress", icon: CircleHalf },
+  "not-started": { label: "Not Started", icon: Clock },
+};
+
+function MaterialStatusChip({ status }: { status: MaterialProgressState }) {
+  const { label, icon: Emblem } = materialStatusMeta[status];
+  return (
+    <span className={`material-status-chip ${status}`}>
+      <Emblem weight="bold" aria-hidden="true" />
+      {label}
+    </span>
+  );
+}
 
 const outsideResinPattern = /^Obtain [\d.]+ (\S+) outside resin farming$/;
 function outsideResinMaterialId(blocker: string): string | null {
   return blocker.match(outsideResinPattern)?.[1] ?? null;
 }
 
+function progressStateFor(required: readonly number[], missing: readonly number[]): MaterialProgressState {
+  const totalMissing = missing.reduce((acc, value) => acc + value, 0);
+  if (totalMissing <= 0) return "done";
+  const totalRequired = required.reduce((acc, value) => acc + value, 0);
+  const totalCovered = Math.max(0, totalRequired - totalMissing);
+  return totalCovered > 0 ? "in-progress" : "not-started";
+}
+
 function buildMaterialNeedGroups(
   estimate: ApiQueueItem["estimate"],
   inventoryItems: BootstrapResponse["inventoryItems"],
-): { groups: Map<string, MaterialNeed[]>; shownIds: Set<string> } {
-  const { allocationMissing, moraRequired, blockers } = estimate;
+): { groups: Array<[string, MaterialNeed[]]>; shownIds: Set<string> } {
+  const { allocationMissing, allocationRequired, moraRequired, blockers } = estimate;
   const outsideResinIds = new Set(blockers.map(outsideResinMaterialId).filter((id): id is string => id !== null));
   const moraMissing = allocationMissing.mora?.[0] ?? 0;
+  const moraReq = allocationRequired?.mora?.[0] ?? moraRequired;
   const groups = new Map<string, MaterialNeed[]>();
   const shownIds = new Set<string>();
-  if (moraRequired !== undefined || moraMissing > 0) {
+
+  if ((moraReq !== undefined && moraReq > 0) || moraMissing > 0) {
+    const req = moraReq ?? moraMissing;
+    const cov = Math.max(0, req - moraMissing);
     shownIds.add("mora");
     groups.set(materialKindLabel("currency"), [{
       id: "mora", name: "Mora", kind: "currency",
       imageUrl: inventoryItems.find((item) => item.materialId === "mora")?.imageUrl ?? null,
-      missing: [moraMissing], ...(moraRequired === undefined ? {} : { totalRequired: moraRequired }),
+      required: [req], covered: [cov], missing: [moraMissing],
+      status: progressStateFor([req], [moraMissing]),
       outsideResin: outsideResinIds.has("mora"),
     }]);
   }
+
   for (const item of inventoryItems) {
-    const missing = allocationMissing[item.materialId];
-    if (item.materialId === "mora" || !missing?.some((amount) => amount > 0)) continue;
+    if (item.materialId === "mora") continue;
+    const reqRaw = allocationRequired?.[item.materialId];
+    const missRaw = allocationMissing[item.materialId];
+    const hasReq = reqRaw?.some((amount) => amount > 0) ?? false;
+    const hasMiss = missRaw?.some((amount) => amount > 0) ?? false;
+    if (!hasReq && !hasMiss) continue;
+
+    const length = Math.max(reqRaw?.length ?? 0, missRaw?.length ?? 0);
+    const required = Array.from({ length }, (_, index) => Math.max(reqRaw?.[index] ?? 0, missRaw?.[index] ?? 0));
+    const missing = Array.from({ length }, (_, index) => missRaw?.[index] ?? 0);
+    const covered = required.map((req, index) => Math.max(0, req - (missing[index] ?? 0)));
+
     shownIds.add(item.materialId);
     const kind = item.kind;
     let name = materialName(item);
-    if (missing.length > 1 && kind === "gem") name = name.replace(/ (Sliver|Fragment|Chunk|Gemstone)$/, "");
-    if (missing.length > 1 && kind === "talent-book") name = name.replace(/^(Teachings|Guide|Philosophies) of /, "");
+    if (length > 1 && kind === "gem") name = name.replace(/ (Sliver|Fragment|Chunk|Gemstone)$/, "");
+    if (length > 1 && kind === "talent-book") name = name.replace(/^(Teachings|Guide|Philosophies) of /, "");
     const entry: MaterialNeed = {
       id: item.materialId,
       name,
       kind,
       imageUrl: item.imageUrl,
+      required,
+      covered,
       missing,
+      status: progressStateFor(required, missing),
       outsideResin: outsideResinIds.has(item.materialId),
     };
     const category = materialKindLabel(kind);
@@ -76,38 +122,85 @@ function buildMaterialNeedGroups(
     if (group) group.push(entry);
     else groups.set(category, [entry]);
   }
-  return { groups, shownIds };
+
+  // Keep incomplete categories first and completed ("Done") categories neatly grouped after.
+  const ordered = [...groups].sort(([, leftItems], [, rightItems]) => {
+    const leftDone = leftItems.every((item) => item.status === "done") ? 1 : 0;
+    const rightDone = rightItems.every((item) => item.status === "done") ? 1 : 0;
+    return leftDone - rightDone;
+  });
+
+  return { groups: ordered, shownIds };
 }
 
-function MaterialNeeds({ groups }: { groups: Map<string, MaterialNeed[]> }) {
-  if (!groups.size) return null;
-  return <section className="needed-materials" aria-label="Materials still needed">
-    <h3>Materials still needed</h3>
-    <div className="material-groups">{[...groups].map(([category, items]) => {
+function MaterialNeeds({ groups }: { groups: Array<[string, MaterialNeed[]]> }) {
+  if (!groups.length) return null;
+  const allItems = groups.flatMap(([, items]) => items);
+  const doneCount = allItems.filter((item) => item.status === "done").length;
+
+  return <section className="needed-materials" aria-label="Required materials">
+    <div className="needed-materials-head">
+      <h3>Required materials</h3>
+      <span className={`materials-summary-chip${doneCount === allItems.length ? " is-done" : ""}`}>
+        {doneCount} / {allItems.length} done
+      </span>
+    </div>
+    <div className="material-groups">{groups.map(([category, items]) => {
       const groupOutsideResin = items.length > 0 && items.every((item) => item.outsideResin);
-      return <section className="material-group" aria-label={category} key={category}>
+      const groupAllDone = items.length > 0 && items.every((item) => item.status === "done");
+      const singleItem = items.length === 1 ? items[0] : null;
+      return <section className={`material-group${groupAllDone ? " is-done" : ""}`} aria-label={category} key={category}>
         <header className="material-group-head">
           <h4>{category}</h4>
-          {groupOutsideResin && <span className="outside-resin-tag">Outside Resin</span>}
-        </header>
-        <ul>{items.map(({ id, name, kind, imageUrl, missing, totalRequired, outsideResin }) => <li className="material-need" key={id}>
-          <MaterialAssetImage src={imageUrl} materialId={id} />
-          <div>
-            <div className="material-need-head">
-              <span className="material-name">{name}</span>
-              {!groupOutsideResin && outsideResin && <span className="outside-resin-tag">Outside Resin</span>}
-            </div>
-            {missing.length > 1 ? <dl className="material-grades" aria-label={`${name} needed by grade`}>
-              {missing.map((amount, index) => {
-                const grade = materialGrades.get(kind)?.[index] ?? `Grade ${index + 1}`;
-                return <div key={grade}><dt>{grade}</dt><dd>{formatNumber(amount)}</dd></div>;
-              })}
-            </dl> : <strong>{formatNumber(missing[0] ?? 0)} needed</strong>}
-            {totalRequired !== undefined && <small>
-              {formatNumber(totalRequired)} required · {formatNumber(totalRequired - (missing[0] ?? 0))} covered by Inventory
-            </small>}
+          <div className="material-group-tags">
+            {groupOutsideResin && <span className="outside-resin-tag">Outside Resin</span>}
+            {singleItem && <MaterialStatusChip status={singleItem.status} />}
           </div>
-        </li>)}</ul>
+        </header>
+        <ul>{items.map(({ id, name, kind, imageUrl, required, covered, missing, status, outsideResin }) => {
+          const singleTier = required.length <= 1;
+          const reqVal = required[0] ?? 0;
+          const covVal = covered[0] ?? 0;
+          const missVal = missing[0] ?? 0;
+          const percent = reqVal > 0 ? Math.min(100, Math.round((covVal / reqVal) * 100)) : 100;
+          return <li className={`material-need${status === "done" ? " is-done" : ""}`} key={id}>
+            <MaterialAssetImage src={imageUrl} materialId={id} />
+            <div className="material-need-body">
+              <div className="material-need-head">
+                <span className="material-name">{name}</span>
+                {(!singleItem || (!groupOutsideResin && outsideResin)) && (
+                  <div className="material-item-tags">
+                    {!groupOutsideResin && outsideResin && <span className="outside-resin-tag">Outside Resin</span>}
+                    {!singleItem && <MaterialStatusChip status={status} />}
+                  </div>
+                )}
+              </div>
+              {!singleTier ? <dl className="material-grades" aria-label={`${name} progress by grade`}>
+                {required.map((req, index) => {
+                  const cov = covered[index] ?? 0;
+                  const miss = missing[index] ?? 0;
+                  if (req === 0 && miss === 0 && required.some((val) => val > 0)) return null;
+                  const grade = materialGrades.get(kind)?.[index] ?? `Grade ${index + 1}`;
+                  const gradeState = miss === 0 ? "is-done" : cov > 0 ? "is-partial" : "is-empty";
+                  return <div key={grade} className={gradeState}>
+                    <dt>{grade}</dt>
+                    <dd>{formatNumber(cov)}<span>/{formatNumber(req)}</span></dd>
+                  </div>;
+                })}
+              </dl> : (
+                <div className="material-single-progress">
+                  <div className="material-progress-line">
+                    <strong>{formatNumber(covVal)} <small>/ {formatNumber(reqVal)}</small></strong>
+                    {missVal > 0 && covVal > 0 && <span className="material-left">{formatNumber(missVal)} left</span>}
+                  </div>
+                  <div className="material-progress-bar" aria-hidden="true">
+                    <i className={status} style={{ width: `${percent}%` }} />
+                  </div>
+                </div>
+              )}
+            </div>
+          </li>;
+        })}</ul>
       </section>;
     })}</div>
   </section>;
