@@ -247,6 +247,6 @@ button.outside-resin-info:is(:hover, :focus-visible, [aria-expanded="true"]) { b
   .catalog-portrait .source-badge { font-size: 11px; }
 }
 @media (max-width: 365px) {
-  .brand img { display: none; }
+  .brand { font-size: 17px; }
   .daily-summary span { gap: 4px; font-size: 12px; }
 }

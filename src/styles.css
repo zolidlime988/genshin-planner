@@ -23,7 +23,7 @@ button:disabled { cursor: not-allowed; opacity: .46; }
 a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid #d5ab58; outline-offset: 2px; }
 .app-shell { height: 100dvh; min-height: 0; display: grid; grid-template-columns: 208px minmax(0, 1fr); grid-template-rows: 86px minmax(0, 1fr); overflow: hidden; background: #f7f4ec url("/assets/ivory-paper-bg.webp") center/cover; }
 .topbar { grid-column: 1/-1; display: flex; align-items: center; gap: 20px; padding: 0 28px; color: #fbf6e9; background: #071d34 url("/assets/celestial-navigation-bg.webp") center/cover; border-bottom: 2px solid #bd9047; box-shadow: 0 2px 12px #04132377; z-index: 5; }
-.brand { display: flex; align-items: center; gap: 12px; font: 31px Georgia, serif; letter-spacing: -.6px; white-space: nowrap; }
+.brand { display: flex; align-items: center; gap: .2em; font: 31px Georgia, serif; letter-spacing: -.6px; white-space: nowrap; }
 .brand img { width: 55px; height: 55px; object-fit: contain; }
 .top-meta { margin-left: auto; display: flex; align-items: center; gap: 9px; padding: 8px 10px 8px 16px; border: 1px solid #1c4264; border-radius: 999px; background: #0c2947d6; color: #e8e0d1; font-size: 14px; }
 .top-meta svg { color: #eac46d; }

@@ -32,7 +32,7 @@ export function AppShellSkeleton() {
     <main className="app-shell rr-shell-skeleton" aria-label="Resin Runway" aria-busy="true">
       <header className="topbar">
         <div className="brand">
-          <img src="/assets/resin-runway-icon.svg" width="55" height="55" alt="" />
+          <img src="/assets/resin-runway-icon.svg#header" width="55" height="55" alt="" />
           <strong>Resin Runway</strong>
         </div>
         <div className="top-meta rr-topbar-sk">

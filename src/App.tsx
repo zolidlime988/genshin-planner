@@ -269,7 +269,7 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
   <main className="app-shell" aria-label="Resin Runway" inert={dialogOpen ? true : undefined} aria-hidden={dialogOpen ? true : undefined}>
     <header className="topbar">
       <button className="round-button mobile-nav" aria-label="Open navigation" onClick={() => setDrawer(true)}><List /></button>
-      <div className="brand"><img src="/assets/resin-runway-icon.svg" width="55" height="55" alt="" /><strong>Resin Runway</strong></div>
+      <div className="brand"><img src="/assets/resin-runway-icon.svg#header" width="55" height="55" alt="" /><strong>Resin Runway</strong></div>
       <div className="top-meta">
         <CalendarBlank />
         <span>{date(false)}</span>
