@@ -114,6 +114,7 @@ function resinForecast(plan: ApiQueueItem) {
   const missingSource = blockers.find((blocker) => blocker.startsWith("missing-canonical-source:"));
   return {
     blocker: hardBlocker ?? missingSource,
+    pendingBoss: blockers.find((blocker) => blocker.startsWith("boss-schedule-pending:")),
     hasEstimate: !hardBlocker && (!missingSource || expectedResin > 0),
   };
 }
@@ -174,7 +175,9 @@ export function Dashboard(props: ScreenProps) {
   const plans = allPlans(data);
   const upcoming = data.queue.map((p) => p.estimate.canStartDate).filter((d) => d > today.day).sort()[0];
   const lastDate = data.queue.map((p) => p.estimate.completionDate).sort().at(-1);
-  const incompleteEstimate = data.queue.some((plan) => resinForecast(plan).blocker);
+  const forecasts = data.queue.map(resinForecast);
+  const incompleteEstimate = forecasts.some((forecast) => forecast.blocker);
+  const includesBossEstimates = forecasts.some((forecast) => forecast.hasEstimate && forecast.pendingBoss);
   return <div className="workspace-view today-page">
     <PageHeader eyebrow="Dashboard" title="Today’s farming">
       <button className="gold" disabled={!data.queue.length} onClick={() => controls.review()}><CheckCircle /> Mark plan as done</button>
@@ -229,7 +232,8 @@ export function Dashboard(props: ScreenProps) {
         <section className="paper runway-estimate"><h2>Estimated Resin Needed</h2>
           <strong><Drop weight="duotone" /> {incompleteEstimate && !data.estimates.expectedResin ? "Unknown" : formatNumber(data.estimates.expectedResin)}</strong>
           {(!incompleteEstimate || data.estimates.expectedResin > 0) && <span>{budgetDays(data.estimates.expectedResin, data.settings.resinPerDay)}</span>}
-          {incompleteEstimate && <p>Unverified costs are excluded from the estimate.</p>}
+          {includesBossEstimates && <p>Includes estimates based on boss material types.</p>}
+          {incompleteEstimate && <p>Some material costs are unavailable.</p>}
           {data.queue.length > 0 && <p>{blocked.length ? "Forecast blocked by outstanding items" : ready.length === data.queue.length ? "All queued plans are ready for review" : `Forecast through ${calendarDate(lastDate ?? "")}`}</p>}
         </section>
       </aside>
@@ -255,7 +259,7 @@ function PlanDetails({ plan, data, forecast, primaryBlocker }: {
     </div>
     <MaterialNeeds estimate={plan.estimate} inventoryItems={data.inventoryItems} />
     {plan.status !== "wishlist" && plan.status !== "done" && forecast.hasEstimate && <div className="detail-stats">
-      <strong>{forecast.blocker ? "Estimated Resin for verified sources" : "Estimated Resin Needed"} · {formatNumber(plan.estimate.expectedResin)}</strong>
+      <strong>{forecast.blocker ? "Partial Resin estimate" : "Estimated Resin Needed"} · {formatNumber(plan.estimate.expectedResin)}</strong>
       <span>{budgetDays(plan.estimate.expectedResin, data.settings.resinPerDay)}</span>
       <span>Observed-yield bounds · {formatNumber(plan.estimate.bestResin)}–{formatNumber(plan.estimate.conservativeResin)}</span>
     </div>}
@@ -269,7 +273,7 @@ function PlanRow({ data, controls, plan, client, move, index }: ScreenProps & {
   const [expanded, setExpanded] = useState(false);
   const { estimate, status } = plan;
   const forecast = resinForecast(plan);
-  const primaryBlocker = forecast.blocker ?? estimate.blockers[0];
+  const primaryBlocker = forecast.blocker ?? forecast.pendingBoss ?? estimate.blockers[0];
   const archived = () => {
     if (window.confirm(`Remove ${plan.name} and its saved plan? Use Mark as done to keep the plan.`)) {
       void controls.mutate(() => client.send("DELETE", `/api/character-plans/${plan.id}`), "Plan removed.");
@@ -297,7 +301,9 @@ function PlanRow({ data, controls, plan, client, move, index }: ScreenProps & {
       </div>
       <div className="plan-forecast">
         {active && <><strong>{forecast.hasEstimate ? `${formatNumber(estimate.expectedResin)} Resin` : "Resin unknown"}</strong>
-          {forecast.blocker && forecast.hasEstimate && <span>Verified sources only</span>}
+          {forecast.hasEstimate && (forecast.blocker
+            ? <span>Partial estimate</span>
+            : forecast.pendingBoss && <span>Includes boss-type estimates</span>)}
           {!plan.ready && !estimate.blockers.length && <span>Forecast · {calendarDate(estimate.completionDate)}</span>}
           {!plan.ready && forecast.hasEstimate && estimate.expectedResin > 0 && estimate.canStartDate && <small>Next run · {calendarDate(estimate.canStartDate, true)}</small>}
         </>}

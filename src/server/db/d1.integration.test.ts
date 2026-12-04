@@ -231,7 +231,8 @@ it("publishes a full master and its change report together under actual D1 restr
       },
     });
     expect(state.queue[0]?.estimate.expectedResin).toBeGreaterThan(0);
-    expect(state.queue[0]?.estimate.blockers).toContain("missing-canonical-source: material 113095");
+    expect(state.queue[0]?.estimate.blockers).toContain("boss-schedule-pending: weeklyBoss 113095");
+    expect(state.today.tasks.some((task) => task.materialId === "113095")).toBe(false);
     expect(state.inventoryItems).toContainEqual(expect.objectContaining({ materialId:"113095", name:"Material #113095", needed:[18] }));
     await store.updatePlan(user,planId,{ target:{ ...target, talents:[6,6,6] } });
     expect((await store.bootstrap(user) as BootstrapResponse).queue[0]?.estimate.expectedResin).toBeGreaterThan(0);

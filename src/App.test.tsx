@@ -99,25 +99,41 @@ describe("Resin Runway UI", () => {
   });
 
   it.each([0, 1_580])("explains the missing source and shows only the verified estimate of %i Resin", (expectedResin) => {
-    const drop = { materialId: "113097", name: "Damaged Flint", kind: "boss-drop", imageUrl: null, owned: [], needed: [46], source };
+    const book = { materialId: "104365", name: "Teachings of Glory", kind: "talent-book", imageUrl: null, owned: [], needed: [6], source };
     const plan: ApiQueueItem = {
       ...shenhe, name: "Danica",
       estimate: {
         ...shenhe.estimate, expectedResin, completionDate: "",
-        blockers: ["Obtain 168 Flockingweed outside resin farming", "missing-canonical-source: material 113097"],
+        blockers: ["Obtain 168 Flockingweed outside resin farming", "missing-canonical-source: material 104365"],
       },
     };
-    render(<App initialData={{ ...dashboard, queue: [plan], inventoryItems: [drop], estimates: { ...dashboard.estimates, expectedResin } }} client={client} />);
-    expect(screen.getByText("Unverified costs are excluded from the estimate.")).toBeInTheDocument();
+    render(<App initialData={{ ...dashboard, queue: [plan], inventoryItems: [book], estimates: { ...dashboard.estimates, expectedResin } }} client={client} />);
+    expect(screen.getByText("Some material costs are unavailable.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Planner" }));
     const row = within(screen.getByRole("article", { name: "Danica plan" }));
-    expect(row.getByText(/A farming source is not verified for Damaged Flint/)).toBeInTheDocument();
+    expect(row.getByText(/A farming source is not verified for Teachings of Glory/)).toBeInTheDocument();
     expect(row.getByText(expectedResin > 0 ? "1,580 Resin" : "Resin unknown")).toBeInTheDocument();
-    expect(row.queryByText("Verified sources only") !== null).toBe(expectedResin > 0);
+    expect(row.queryByText("Partial estimate") !== null).toBe(expectedResin > 0);
     expect(row.queryByText(/Forecast ·/)).not.toBeInTheDocument();
     fireEvent.click(row.getByRole("button", { name: "Details for Danica" }));
     expect(row.getByText("Obtain 168 Flockingweed outside Resin activities")).toBeInTheDocument();
-    expect(row.queryByText("Estimated Resin for verified sources · 1,580") !== null).toBe(expectedResin > 0);
+    expect(row.queryByText("Partial Resin estimate · 1,580") !== null).toBe(expectedResin > 0);
+  });
+
+  it("includes the boss-type estimate while the individual boss schedule is pending", () => {
+    const drop = { materialId: "113097", name: "Damaged Flint", kind: "boss-drop", imageUrl: null, owned: [], needed: [46], source };
+    const plan: ApiQueueItem = {
+      ...shenhe, name: "Danica",
+      estimate: { ...shenhe.estimate, expectedResin: 4_580, completionDate: "", blockers: ["boss-schedule-pending: eliteBoss 113097"] },
+    };
+    render(<App initialData={{ ...dashboard, queue: [plan], inventoryItems: [drop], estimates: { ...dashboard.estimates, expectedResin: 4_580 } }} client={client} />);
+    expect(screen.getByText("Includes estimates based on boss material types.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Planner" }));
+    const row = within(screen.getByRole("article", { name: "Danica plan" }));
+    expect(row.getByText("4,580 Resin")).toBeInTheDocument();
+    expect(row.getByText("Includes boss-type estimates")).toBeInTheDocument();
+    expect(row.getByText("Boss schedule pending for Damaged Flint. Resin estimate uses Boss Material rates.")).toBeInTheDocument();
+    expect(row.queryByText(/Forecast ·/)).not.toBeInTheDocument();
   });
 
   it("asks for a daily budget instead of inventing Resin days when the budget is zero", () => {

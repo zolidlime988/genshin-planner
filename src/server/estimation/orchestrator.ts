@@ -22,10 +22,12 @@ type FarmTask = Readonly<{
   discountedResinPerRun?: number;
   availability: ScheduledTaskInput["availability"];
 }>;
+type BossMaterials = Pick<ParsedEstimateBootstrapInput["characterRequirements"][number]["mappings"], "bossMaterial" | "weeklyMaterial">;
 type PreparedPlan = Readonly<{
   plan: PersistedPlanEstimate;
   requirements: MutableInventory;
   blockers: string[];
+  bossMaterials?: BossMaterials;
 }>;
 
 const vector = (values: readonly number[]): number[] => [...values];
@@ -67,6 +69,7 @@ const addScheduledTalentBooks = (
 const preparePlan = (input: ParsedEstimateBootstrapInput, plan: PersistedPlanEstimate): PreparedPlan => {
   const requirements: MutableInventory = {};
   const blockers: string[] = [];
+  let bossMaterials: BossMaterials | undefined;
   try {
     if (characterHasDelta(plan)) {
       const catalog = input.characterRequirements.find((row) => row.characterId === plan.characterId);
@@ -79,6 +82,7 @@ const preparePlan = (input: ParsedEstimateBootstrapInput, plan: PersistedPlanEst
       const character = calculateCharacterRequirements(plan.current, plan.target);
       const talents = calculateTalentRequirements(plan.current.talents, plan.target.talents);
       const map = catalog.mappings;
+      bossMaterials = map;
       add(requirements, map.characterXp, [character.characterXp]);
       add(requirements, map.mora, [character.mora + talents.mora]);
       add(requirements, map.gem, character.gem);
@@ -113,7 +117,7 @@ const preparePlan = (input: ParsedEstimateBootstrapInput, plan: PersistedPlanEst
   } catch (error) {
     blockers.push(`invalid-progression: ${error instanceof Error ? error.message : String(error)}`);
   }
-  return { plan, requirements, blockers };
+  return { plan, requirements, blockers, ...(bossMaterials ? { bossMaterials } : {}) };
 };
 
 const sourceMaterials = (source: MaterialSource): string[] => {
@@ -122,14 +126,16 @@ const sourceMaterials = (source: MaterialSource): string[] => {
   return [source.materialId];
 };
 
-const farmingFor = (input: ParsedEstimateBootstrapInput, missing: MaterialInventory): Readonly<{
+const farmingFor = (input: ParsedEstimateBootstrapInput, missing: MaterialInventory, bossMaterials?: BossMaterials): Readonly<{
   tasks: FarmTask[];
   materials: PlanEstimateView["materials"];
   blockers: string[];
+  unscheduledBossEstimates: MaterialEstimateView[];
 }> => {
   const tasks: FarmTask[] = [];
   const materials: PlanEstimateView["materials"] = [];
   const blockers: string[] = [];
+  const unscheduledBossEstimates: MaterialEstimateView[] = [];
   const handled = new Set<string>();
   const activeEliteRate = getEliteBossRate(input.settings.worldLevel);
 
@@ -187,24 +193,52 @@ const farmingFor = (input: ParsedEstimateBootstrapInput, missing: MaterialInvent
       ...(discountedResinPerRun === undefined ? {} : { discountedResinPerRun }), availability });
   }
   for (const [materialId, amounts] of Object.entries(missing)) {
-    if (hasNeed(amounts) && !handled.has(materialId)) blockers.push(`missing-canonical-source: material ${materialId}`);
+    if (!hasNeed(amounts) || handled.has(materialId)) continue;
+    let kind: "eliteBoss" | "weeklyBoss";
+    let estimate: MaterialEstimateView;
+    if (materialId === bossMaterials?.bossMaterial) {
+      if (activeEliteRate.status === "blocked") {
+        blockers.push(`rates-not-configured: ${activeEliteRate.blocker}`);
+        continue;
+      }
+      kind = "eliteBoss";
+      // A pending boss source cannot establish which gems overlap with its drops.
+      estimate = estimateEliteBossRuns({ bossMaterial: total(amounts), gemEquivalent: 0 }, activeEliteRate.rate);
+    } else if (materialId === bossMaterials?.weeklyMaterial) {
+      const rate = CAPTURED_RATE_MASTER_V1.weeklyBoss.filter((row) => row.adventureRank <= input.settings.adventureRank).at(-1);
+      if (rate === undefined) {
+        blockers.push(`rates-not-configured: weekly boss Adventure Rank ${input.settings.adventureRank}`);
+        continue;
+      }
+      kind = "weeklyBoss";
+      // Pending runs have no claim date or known place in the weekly discount budget.
+      estimate = estimateWeeklyBossRuns({ weeklyMaterial: total(amounts), gemEquivalent: 0 }, rate, 0);
+    } else {
+      blockers.push(`missing-canonical-source: material ${materialId}`);
+      continue;
+    }
+    materials.push({ materialId, kind, missing: vector(amounts), estimate });
+    unscheduledBossEstimates.push(estimate);
+    blockers.push(`boss-schedule-pending: ${kind} ${materialId}`);
   }
-  return { tasks, materials, blockers };
+  return { tasks, materials, blockers, unscheduledBossEstimates };
 };
 
-const runsFor = (task: FarmTask, scenario: Scenario): number => {
-  const bound = task.estimate[scenario];
-  return "runs" in bound ? bound.runs : task.estimate.expected.runs;
+const estimateFor = (estimate: MaterialEstimateView, scenario: Scenario) => {
+  const bound = estimate[scenario];
+  return "runs" in bound ? bound : estimate.expected;
 };
 
 const missingSource = (blocker: string) => blocker.startsWith("missing-canonical-source:");
 const missingRates = (blocker: string) => blocker.startsWith("rates-not-configured:");
+const pendingBossSchedule = (blocker: string) => blocker.startsWith("boss-schedule-pending:");
+const cannotSchedule = (blocker: string) => missingRates(blocker) || missingSource(blocker) || pendingBossSchedule(blocker);
 
 const grossExpected = (input: ParsedEstimateBootstrapInput, prepared: PreparedPlan): number => {
   if (prepared.blockers.length > 0) return 0;
-  const farm = farmingFor(input, prepared.requirements);
-  if (farm.blockers.some((blocker) => missingRates(blocker) || missingSource(blocker))) return 0;
-  return farm.tasks.reduce((sum, task) => sum + runsFor(task, "expected") * task.resinPerRun, 0);
+  const farm = farmingFor(input, prepared.requirements, prepared.bossMaterials);
+  if (farm.blockers.some(cannotSchedule)) return 0;
+  return farm.tasks.reduce((sum, task) => sum + task.estimate.expected.runs * task.resinPerRun, 0);
 };
 
 export function buildEstimatesView(unparsed: EstimateBootstrapInput): EstimatesView {
@@ -216,7 +250,7 @@ export function buildEstimatesView(unparsed: EstimateBootstrapInput): EstimatesV
   const ordered = orderedPlans.map((plan) => preparedById.get(plan.id)!);
   const allocation = allocateInventorySequentially(ordered.map((entry) => ({ id: entry.plan.id, requirements: entry.requirements })), input.inventory);
   const missingById = new Map(allocation.allocations.map((entry) => [entry.id, entry.missing]));
-  const farms = new Map(ordered.map((entry) => [entry.plan.id, farmingFor(input, missingById.get(entry.plan.id) ?? {})]));
+  const farms = new Map(ordered.map((entry) => [entry.plan.id, farmingFor(input, missingById.get(entry.plan.id) ?? {}, entry.bossMaterials)]));
   const startDate = gameDayKey(new Date(input.asOf), input.settings.serverTimeZone, input.settings.resetHour);
   // Within a plan, prefer limited claims and rotating domains to always-open activities.
   const rank = { weekly: 0, domain: 1, always: 2 };
@@ -229,7 +263,7 @@ export function buildEstimatesView(unparsed: EstimateBootstrapInput): EstimatesV
   const scenarioSchedules = new Map<Scenario, ReturnType<typeof farmCalendar>>();
   for (const scenario of ["expected", "best", "conservative"] as const) {
     const tasks = activities.map(({ id, task }) => ({
-      id, runs: runsFor(task, scenario), resinPerRun: task.resinPerRun,
+      id, runs: estimateFor(task.estimate, scenario).runs, resinPerRun: task.resinPerRun,
       ...(task.discountedResinPerRun === undefined ? {} : { discountedResinPerRun: task.discountedResinPerRun }),
       availability: task.availability,
     }));
@@ -258,14 +292,19 @@ export function buildEstimatesView(unparsed: EstimateBootstrapInput): EstimatesV
     const blockers = [...entry.blockers, ...farm.blockers];
     const scheduleFor = (scenario: Scenario) => scenarioSchedules.get(scenario)!.schedule.filter((task) => owners.get(task.id) === entry.plan.id && task.resin > 0);
     const expectedSchedule = scheduleFor("expected");
-    const incomplete = entry.blockers.length > 0 || farm.blockers.some((blocker) => missingRates(blocker) || missingSource(blocker));
+    const incomplete = entry.blockers.length > 0 || farm.blockers.some(cannotSchedule);
     const hasUnscheduledRuns = expectedSchedule.some((row) => !row.completionDate);
     const canStartDate = expectedSchedule.map((row) => row.canStartDate).filter(Boolean).sort()[0]
       ?? (incomplete || hasUnscheduledRuns ? "" : startDate);
     const completionDate = incomplete || hasUnscheduledRuns ? ""
       : expectedSchedule.map((row) => row.completionDate).sort().at(-1) ?? startDate;
     if (hasUnscheduledRuns) blockers.push("Increase the daily Resin budget to forecast this plan.");
-    const resin = Object.fromEntries((["expected", "best", "conservative"] as const).map((scenario) => [scenario, scheduleFor(scenario).reduce((sum, task) => sum + task.resin, 0)])) as PlanEstimateView["resin"];
+    const unscheduledBossEstimates = entry.blockers.length || farm.blockers.some(missingRates) ? [] : farm.unscheduledBossEstimates;
+    const resin = Object.fromEntries((["expected", "best", "conservative"] as const).map((scenario) => {
+      const scheduled = scheduleFor(scenario).reduce((sum, task) => sum + task.resin, 0);
+      const unscheduled = unscheduledBossEstimates.reduce((sum, estimate) => sum + estimateFor(estimate, scenario).resin, 0);
+      return [scenario, scheduled + unscheduled];
+    })) as PlanEstimateView["resin"];
     views.push({ id: entry.plan.id, characterId: entry.plan.characterId, priority: entry.plan.priority, requirements: entry.requirements, allocation: { missing }, materials: farm.materials, resin, blockers, canStartDate, completionDate });
   }
   const totals = {

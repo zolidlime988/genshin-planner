@@ -156,12 +156,12 @@ test("schedules verified activities when another material has no verified source
   const input = baseInput();
   input.plans = input.plans.slice(0, 1);
   const complete = buildEstimatesView(input).plans[0]!;
-  input.sources = input.sources.filter((source) => source.kind !== "weeklyBoss");
+  input.sources = input.sources.filter((source) => source.kind !== "mastery");
 
   const partial = buildEstimatesView(input);
   const plan = partial.plans[0]!;
-  expect(plan.allocation.missing.hellfire).toEqual([6]);
-  expect(plan.blockers).toContain("missing-canonical-source: material hellfire");
+  expect(plan.allocation.missing.prosperity).toEqual([0, 0, 36]);
+  expect(plan.blockers).toContain("missing-canonical-source: material prosperity");
   expect(plan.blockers).not.toContain("Increase the daily Resin budget to forecast this plan.");
   expect(plan.resin.expected).toBeGreaterThan(0);
   expect(plan.resin.expected).toBeLessThan(complete.resin.expected);
@@ -169,8 +169,29 @@ test("schedules verified activities when another material has no verified source
   expect(plan.completionDate).toBe("");
   expect(partial.totals.completionDate).toBe("");
   expect(partial.totals.resin).toEqual(plan.resin);
-  expect(partial.today.tasks).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "mastery" })]));
-  expect(partial.today.tasks.some((task) => task.kind === "weeklyBoss")).toBe(false);
+  expect(partial.today.tasks).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "weeklyBoss" })]));
+  expect(partial.today.tasks.some((task) => task.kind === "mastery")).toBe(false);
+});
+
+test("adds boss-type Resin estimates without scheduling unnamed boss runs or assigning weekly discounts", () => {
+  const input = baseInput();
+  input.plans = input.plans.slice(0, 1);
+  input.settings.adventureRank = 60;
+  input.sources = input.sources.filter((source) => source.kind !== "eliteBoss" && source.kind !== "weeklyBoss");
+  input.sources.push({ kind: "eliteBoss", sourceId: "known-gem-boss", bossMaterialId: "other-drop", gemMaterialId: "shivada" });
+  const result = buildEstimatesView(input);
+  const plan = result.plans[0]!;
+  const supplied = buildEstimatesView({ ...input, inventory: { "boss-drop": [20], hellfire: [6] } });
+  expect(plan.materials).toEqual(expect.arrayContaining([
+    expect.objectContaining({ materialId: "boss-drop", kind: "eliteBoss", estimate: expect.objectContaining({ expected: expect.objectContaining({ runs: 8, resin: 320 }) }) }),
+    expect.objectContaining({ materialId: "hellfire", kind: "weeklyBoss", estimate: expect.objectContaining({ expected: expect.objectContaining({ runs: 8, resin: 480 }) }) }),
+  ]));
+  expect(plan.resin.expected - supplied.plans[0]!.resin.expected).toBe(800);
+  expect(plan.blockers).toEqual(expect.arrayContaining(["boss-schedule-pending: eliteBoss boss-drop", "boss-schedule-pending: weeklyBoss hellfire"]));
+  expect(plan.blockers.some((blocker) => blocker.startsWith("missing-canonical-source"))).toBe(false);
+  expect(plan.completionDate).toBe("");
+  expect(result.today.tasks).toEqual(supplied.today.tasks);
+  expect(supplied.plans[0]!.blockers.some((blocker) => blocker.startsWith("boss-schedule-pending"))).toBe(false);
 });
 
 test("returns rates-not-configured and no resin fallback at World Level 10", () => {

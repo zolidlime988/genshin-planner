@@ -25,6 +25,13 @@ export const humanizeBlocker = (blocker: string, inventory: ReadonlyArray<ApiInv
   if (/^missing-canonical-requirements: character \S+$/.test(blocker)) return "Planner has no validated material costs for this character yet.";
   if (/^missing-canonical-requirements: weapon \S+$/.test(blocker)) return "Planner has no validated material costs for the selected weapon yet.";
   if (blocker.startsWith("prerelease-unverified:")) return "Prerelease requirements are not verified yet. Data may change.";
+  const pendingBoss = blocker.match(/^boss-schedule-pending: (eliteBoss|weeklyBoss) (\S+)$/);
+  if (pendingBoss) {
+    const item = inventory.find((row) => row.materialId === pendingBoss[2]);
+    const name = item ? materialName(item) : pendingBoss[2];
+    const pricing = pendingBoss[1] === "weeklyBoss" ? "standard Weekly Boss claim costs" : "Boss Material rates";
+    return `Boss schedule pending for ${name}. Resin estimate uses ${pricing}.`;
+  }
   const missingSource = blocker.match(/^missing-canonical-source: material (\S+)$/);
   if (missingSource) {
     const materialId = missingSource[1] ?? "material";
