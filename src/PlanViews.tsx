@@ -29,54 +29,87 @@ const materialGrades = new Map([
 ]);
 type MaterialNeed = {
   id: string; name: string; kind: string; imageUrl: string | null;
-  missing: readonly number[]; totalRequired?: number;
+  missing: readonly number[]; totalRequired?: number; outsideResin: boolean;
 };
 
-function MaterialNeeds({ estimate, inventoryItems }: { estimate: ApiQueueItem["estimate"]; inventoryItems: BootstrapResponse["inventoryItems"] }) {
-  const { allocationMissing, moraRequired } = estimate;
+const outsideResinPattern = /^Obtain [\d.]+ (\S+) outside resin farming$/;
+function outsideResinMaterialId(blocker: string): string | null {
+  return blocker.match(outsideResinPattern)?.[1] ?? null;
+}
+
+function buildMaterialNeedGroups(
+  estimate: ApiQueueItem["estimate"],
+  inventoryItems: BootstrapResponse["inventoryItems"],
+): { groups: Map<string, MaterialNeed[]>; shownIds: Set<string> } {
+  const { allocationMissing, moraRequired, blockers } = estimate;
+  const outsideResinIds = new Set(blockers.map(outsideResinMaterialId).filter((id): id is string => id !== null));
   const moraMissing = allocationMissing.mora?.[0] ?? 0;
   const groups = new Map<string, MaterialNeed[]>();
+  const shownIds = new Set<string>();
   if (moraRequired !== undefined || moraMissing > 0) {
+    shownIds.add("mora");
     groups.set(materialKindLabel("currency"), [{
       id: "mora", name: "Mora", kind: "currency",
       imageUrl: inventoryItems.find((item) => item.materialId === "mora")?.imageUrl ?? null,
       missing: [moraMissing], ...(moraRequired === undefined ? {} : { totalRequired: moraRequired }),
+      outsideResin: outsideResinIds.has("mora"),
     }]);
   }
   for (const item of inventoryItems) {
     const missing = allocationMissing[item.materialId];
     if (item.materialId === "mora" || !missing?.some((amount) => amount > 0)) continue;
+    shownIds.add(item.materialId);
     const kind = item.kind;
     let name = materialName(item);
     if (missing.length > 1 && kind === "gem") name = name.replace(/ (Sliver|Fragment|Chunk|Gemstone)$/, "");
     if (missing.length > 1 && kind === "talent-book") name = name.replace(/^(Teachings|Guide|Philosophies) of /, "");
-    const entry = { id: item.materialId, name, kind, imageUrl: item.imageUrl, missing };
+    const entry: MaterialNeed = {
+      id: item.materialId,
+      name,
+      kind,
+      imageUrl: item.imageUrl,
+      missing,
+      outsideResin: outsideResinIds.has(item.materialId),
+    };
     const category = materialKindLabel(kind);
     const group = groups.get(category);
     if (group) group.push(entry);
     else groups.set(category, [entry]);
   }
+  return { groups, shownIds };
+}
+
+function MaterialNeeds({ groups }: { groups: Map<string, MaterialNeed[]> }) {
   if (!groups.size) return null;
   return <section className="needed-materials" aria-label="Materials still needed">
     <h3>Materials still needed</h3>
-    <div className="material-groups">{[...groups].map(([category, items]) => <section className="material-group" aria-label={category} key={category}>
-      <h4>{category}</h4>
-      <ul>{items.map(({ id, name, kind, imageUrl, missing, totalRequired }) => <li className="material-need" key={id}>
-        <MaterialAssetImage src={imageUrl} materialId={id} />
-        <div>
-          <span className="material-name">{name}</span>
-          {missing.length > 1 ? <dl className="material-grades" aria-label={`${name} needed by grade`}>
-            {missing.map((amount, index) => {
-              const grade = materialGrades.get(kind)?.[index] ?? `Grade ${index + 1}`;
-              return <div key={grade}><dt>{grade}</dt><dd>{formatNumber(amount)}</dd></div>;
-            })}
-          </dl> : <strong>{formatNumber(missing[0] ?? 0)} needed</strong>}
-          {totalRequired !== undefined && <small>
-            {formatNumber(totalRequired)} required · {formatNumber(totalRequired - (missing[0] ?? 0))} covered by Inventory
-          </small>}
-        </div>
-      </li>)}</ul>
-    </section>)}</div>
+    <div className="material-groups">{[...groups].map(([category, items]) => {
+      const groupOutsideResin = items.length > 0 && items.every((item) => item.outsideResin);
+      return <section className="material-group" aria-label={category} key={category}>
+        <header className="material-group-head">
+          <h4>{category}</h4>
+          {groupOutsideResin && <span className="outside-resin-tag">Outside Resin</span>}
+        </header>
+        <ul>{items.map(({ id, name, kind, imageUrl, missing, totalRequired, outsideResin }) => <li className="material-need" key={id}>
+          <MaterialAssetImage src={imageUrl} materialId={id} />
+          <div>
+            <div className="material-need-head">
+              <span className="material-name">{name}</span>
+              {!groupOutsideResin && outsideResin && <span className="outside-resin-tag">Outside Resin</span>}
+            </div>
+            {missing.length > 1 ? <dl className="material-grades" aria-label={`${name} needed by grade`}>
+              {missing.map((amount, index) => {
+                const grade = materialGrades.get(kind)?.[index] ?? `Grade ${index + 1}`;
+                return <div key={grade}><dt>{grade}</dt><dd>{formatNumber(amount)}</dd></div>;
+              })}
+            </dl> : <strong>{formatNumber(missing[0] ?? 0)} needed</strong>}
+            {totalRequired !== undefined && <small>
+              {formatNumber(totalRequired)} required · {formatNumber(totalRequired - (missing[0] ?? 0))} covered by Inventory
+            </small>}
+          </div>
+        </li>)}</ul>
+      </section>;
+    })}</div>
   </section>;
 }
 
@@ -255,6 +288,12 @@ export function Dashboard(props: ScreenProps) {
 function PlanDetails({ plan, data, forecast, primaryBlocker }: {
   plan: ApiQueueItem; data: BootstrapResponse; forecast: ReturnType<typeof resinForecast>; primaryBlocker: string | undefined;
 }) {
+  const { groups, shownIds } = buildMaterialNeedGroups(plan.estimate, data.inventoryItems);
+  const remainingBlockers = plan.estimate.blockers.filter((blocker) => {
+    if (blocker === primaryBlocker) return false;
+    const materialId = outsideResinMaterialId(blocker);
+    return !(materialId && shownIds.has(materialId));
+  });
   return <div className="plan-details">
     <div className="hero-progress">
       <ProgressMetric label="Level" current={plan.current.level} target={plan.target.level} />
@@ -268,13 +307,13 @@ function PlanDetails({ plan, data, forecast, primaryBlocker }: {
         {plan.weapon && <small>Lv. {plan.weapon.currentLevel} → {plan.weapon.targetLevel} · R{plan.weapon.refinement}</small>}
       </div>
     </div>
-    <MaterialNeeds estimate={plan.estimate} inventoryItems={data.inventoryItems} />
+    <MaterialNeeds groups={groups} />
     {plan.status !== "wishlist" && plan.status !== "done" && forecast.hasEstimate && <div className="detail-stats">
       <strong>{forecast.blocker ? "Partial Resin estimate" : "Estimated Resin Needed"} · {formatNumber(plan.estimate.expectedResin)}</strong>
       <span>{budgetDays(plan.estimate.expectedResin, data.settings.resinPerDay)}</span>
       <span>Observed-yield bounds · {formatNumber(plan.estimate.bestResin)}–{formatNumber(plan.estimate.conservativeResin)}</span>
     </div>}
-    {plan.estimate.blockers.filter((blocker) => blocker !== primaryBlocker).map((blocker) => <p key={blocker} className="blocker-note">{humanizeBlocker(blocker, data.inventoryItems)}</p>)}
+    {remainingBlockers.map((blocker) => <p key={blocker} className="blocker-note">{humanizeBlocker(blocker, data.inventoryItems)}</p>)}
   </div>;
 }
 

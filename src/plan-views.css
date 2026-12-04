@@ -114,9 +114,12 @@
 .plan-details h3 { font-size: 16px; }
 .material-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr)); gap: 9px; margin-top: 10px; }
 .material-group { min-width: 0; padding: 10px; border: 1px solid #e2d5bf; border-radius: 8px; background: #fffcf6; }
-.material-group h4 { margin: 0 0 8px; color: #70502b; font-size: 12px; }
+.material-group-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.material-group-head h4 { margin: 0; color: #70502b; font-size: 12px; }
+.outside-resin-tag { flex: 0 0 auto; display: inline-flex; align-items: center; padding: 2px 7px; border: 1px solid #e7c6b3; border-radius: 999px; color: #8d4121; background: #f9e8de; font-size: 10px; font-weight: 700; line-height: 1.3; white-space: nowrap; }
 .material-group ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .material-need { display: grid; grid-template-columns: 42px minmax(0, 1fr); align-items: start; gap: 8px; }
+.material-need-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; }
 .material-need .material-art { width: 42px; height: 42px; object-fit: contain; border: 2px solid #58728c; border-radius: 7px; background: #234769; }
 .material-name { display: block; color: #23354b; font-size: 12px; font-weight: 700; overflow-wrap: anywhere; }
 .material-need strong, .material-need small { display: block; margin-top: 2px; }
