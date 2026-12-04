@@ -204,17 +204,18 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 .summary-strip { display: flex; align-items: baseline; gap: 18px; padding: 18px; }
 .summary-strip strong { color: #604620; font: 30px Georgia, serif; }
 .summary-strip span:last-child { margin-left: auto; color: #68727d; font-size: 11px; }
-.inventory-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
-.inventory-grid article { display: grid; grid-template-columns: 56px minmax(110px, 1fr) minmax(186px, 1.15fr) minmax(110px, auto); align-items: center; gap: 12px; padding: 13px; }
-.inventory-grid .material-art { width: 56px; height: 56px; object-fit: contain; border-radius: 7px; background: #244969; }
-.inventory-grid h2 { margin: 0; font: 17px Georgia, serif; }
+.inventory-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 490px), 1fr)); gap: 10px; }
+.inventory-grid article { position: relative; min-width: 0; display: grid; grid-template-columns: 50px minmax(96px, 1fr) minmax(164px, 1.12fr) minmax(68px, auto); align-items: center; gap: 10px; padding: 12px; }
+.inventory-grid article > div:nth-child(2) { min-width: 0; }
+.inventory-grid .material-art { width: 50px; height: 50px; object-fit: contain; border-radius: 7px; background: #244969; }
+.inventory-grid h2 { margin: 0; font: 16px/1.2 Georgia, serif; overflow-wrap: anywhere; }
 .inventory-grid small { color: #7c838a; font-size: 10px; }
-.inventory-tier-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.inventory-levels { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
-.inventory-levels.is-single { width: 148px; max-width: 148px; justify-self: end; }
-.inventory-grid .need { display: grid; justify-items: end; }
+.inventory-tier-head { display: flex; align-items: center; min-width: 0; }
+.inventory-levels { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 5px; min-width: 0; }
+.inventory-levels.is-single { width: 142px; max-width: 142px; justify-self: end; }
+.inventory-grid .need { display: grid; justify-items: end; min-width: 0; }
 .inventory-grid .need span { color: #7c838a; font-size: 10px; white-space: nowrap; }
-.inventory-grid .need strong { color: #62491f; font: 20px Georgia, serif; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.inventory-grid .need strong { color: #62491f; font: 19px Georgia, serif; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .provenance { display: flex; gap: 12px; align-items: center; padding: 13px 16px; color: #456176; }
 .provenance div { display: grid; gap: 3px; }
 .provenance span { color: #71808c; font-size: 10px; }

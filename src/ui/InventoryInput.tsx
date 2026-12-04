@@ -181,6 +181,11 @@ export function InventoryAmounts({
     <div
       className={`inventory-levels${tierCount === 1 ? " is-single" : ""}${isLargeUnit ? " is-large-unit" : ""}`}
     >
+      {saveState !== "idle" && (
+        <span className={`inv-save-pill${saveState === "saved" ? " is-saved" : ""}`} aria-live="polite">
+          {saveState === "saving" ? <><Spinner size={10} />Saving</> : <><Check size={10} weight="bold" />Saved</>}
+        </span>
+      )}
       {texts.map((text, index) => {
         const numericValue = parseAmountInput(text);
         const compactHint = isLargeUnit ? formatCompactAmount(numericValue) : null;
@@ -195,18 +200,6 @@ export function InventoryAmounts({
                 {tierInfo && <i className={`inv-rarity-dot grade-${tierInfo.rarity}`} aria-hidden="true" />}
                 <span>{labelText}</span>
               </span>
-              {index === 0 && saveState === "saving" && (
-                <span className="rr-inline-save-state">
-                  <Spinner size={11} />
-                  Saving
-                </span>
-              )}
-              {index === 0 && saveState === "saved" && (
-                <span className="rr-inline-save-state is-saved">
-                  <Check size={11} weight="bold" />
-                  Saved
-                </span>
-              )}
             </span>
             <div className={`inv-input-shell${showStepper ? " has-stepper" : ""}${compactHint ? " has-hint" : ""}`}>
               {showStepper && (

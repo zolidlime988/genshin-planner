@@ -7,14 +7,36 @@
 .inv-tier-label {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 3px;
   min-width: 0;
   max-width: 100%;
   color: #5c6774;
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 700;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.01em;
   white-space: nowrap;
+}
+
+.inv-save-pill {
+  position: absolute;
+  top: 5px;
+  right: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #f5ebd7;
+  color: #715120;
+  font-size: 9.5px;
+  font-weight: 700;
+  pointer-events: none;
+  animation: notice-enter 140ms var(--ease-out) both;
+}
+
+.inv-save-pill.is-saved {
+  background: #e1f2e7;
+  color: #1f6047;
 }
 
 .inv-tier-label > span {
@@ -145,8 +167,8 @@
 }
 
 .inventory-levels.is-single.is-large-unit {
-  width: 176px;
-  max-width: 176px;
+  width: 168px;
+  max-width: 168px;
 }
 
 .inventory-grid .need.is-covered strong {
