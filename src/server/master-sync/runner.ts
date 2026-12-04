@@ -1,12 +1,14 @@
+import type { AssetStore } from "../assets/store";
 import { fetchLunarisManifest, type FetchLike } from "../providers/lunaris";
 import { activate, stageRows, unchanged } from "./activation";
+import { syncAssetsForStage, syncAssetsFromDb } from "./assets";
 import { type MasterDB, sql } from "./db";
 import { failRun, progress } from "./runs";
 import { inline, manifestUrl, prepareSnapshot, prereleaseCostRevision, timedFetch, type Checkpoint } from "./source";
 
-export type RunOptions = { fetcher?: FetchLike; step?: Checkpoint; url?: string; force?: boolean };
+export type RunOptions = { fetcher?: FetchLike; step?: Checkpoint; url?: string; force?: boolean; assets?: AssetStore };
 export async function runMasterSync(db: MasterDB, id: string, options: RunOptions = {}) {
-  const { step = inline, fetcher = timedFetch, url = manifestUrl } = options;
+  const { step = inline, fetcher = timedFetch, url = manifestUrl, assets } = options;
   const checked: Checkpoint = (name, work) => step(name, async () => { await progress(db,id,name); return work(); });
   const succeeded = async () => (await db.rows(sql("SELECT id FROM master_sync_runs WHERE id=? AND status='succeeded'", id))).length > 0;
   try {
@@ -30,13 +32,18 @@ export async function runMasterSync(db: MasterDB, id: string, options: RunOption
       return result;
     });
     if (update.status === "unchanged") {
-      await step("Recording unchanged master data", async () => { if (!await succeeded()) await unchanged(db,id); return true; });
+      const assetResult = assets ? await syncAssetsFromDb(db, assets, fetcher, checked) : null;
+      await step(assetResult?.change ? "Recording synced artwork" : "Recording unchanged master data", async () => {
+        if (!await succeeded()) await unchanged(db, id, assetResult?.change ?? null);
+        return true;
+      });
       return;
     }
     const prepared = await prepareSnapshot(update.manifest,fetcher,checked);
     await checked("Staging verified master records", async () => { await stageRows(db,id,prepared.rows); return true; });
+    const assetResult = assets ? await syncAssetsForStage(db, prepared.rows, assets, fetcher, checked) : null;
     await step("Publishing the verified master", async () => {
-      if (!await succeeded()) { await progress(db,id,"Publishing the verified master"); await activate(db,id,update,url,prepared); }
+      if (!await succeeded()) { await progress(db,id,"Publishing the verified master"); await activate(db,id,update,url,prepared,assetResult?.change ?? null); }
       return true;
     });
   } catch (error) {

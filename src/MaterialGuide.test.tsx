@@ -39,7 +39,7 @@ describe("read-only character guide", () => {
     expect(screen.getByRole("note")).toHaveTextContent("Prerelease data may change");
     expect(screen.getByText("Bow")).toBeVisible();
     expect(get).toHaveBeenCalledWith(path(character.id));
-    expect(send).toHaveBeenCalledExactlyOnceWith("POST","/api/catalog/characters/discover");
+    expect(send).not.toHaveBeenCalled();
     await user.keyboard("{Escape}");
     expect(screen.getByRole("searchbox")).toHaveValue("Anast");
     expect(card).toHaveFocus();

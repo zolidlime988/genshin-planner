@@ -8,6 +8,7 @@ import {
 import type { Api } from "./App";
 import { MaterialAssetImage } from "./PresentationParts";
 import { formatNumber, type CatalogCharacter } from "./presentation";
+import { toLocalAssetUrl } from "./shared/assets";
 import type { CharacterMaterialGuide, GuideItem } from "./shared/material-guide";
 import { MaterialGuideSkeleton, Skeleton } from "./ui/Loading";
 import "./material-guide.css";
@@ -65,10 +66,13 @@ function ItemGroup({ group, guide }: { group: typeof groups[number]; guide: Char
 
 function CharacterArt({ artUrl, portraitUrl, catalogPortrait }: { artUrl?: string | null; portraitUrl?: string | null; catalogPortrait: string | null }) {
   const [failed, setFailed] = useState<string[]>([]);
-  const src = [artUrl, portraitUrl, catalogPortrait].find((url) => url && !failed.includes(url));
+  const localArt = toLocalAssetUrl(artUrl);
+  const localPortrait = toLocalAssetUrl(portraitUrl);
+  const localCatalog = toLocalAssetUrl(catalogPortrait);
+  const src = [localArt, localPortrait, localCatalog].find((url) => url && !failed.includes(url));
   return src ? (
     <img
-      className={`mg-character-art${src === artUrl ? " splash" : " portrait"}`}
+      className={`mg-character-art${src === localArt ? " splash" : " portrait"}`}
       src={src}
       alt=""
       decoding="async"

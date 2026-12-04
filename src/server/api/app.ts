@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import type { CharacterMaterialGuide } from "../../shared/material-guide";
 import type { SyncHistory, SyncStart } from "../../shared/master-sync";
+import { serveAssetResponse, type AssetStore } from "../assets/store";
 import type { AuthenticatedUser } from "../auth";
 import { applyEnkaPreview } from "../providers/enka";
 import { prioritySchema, queueOrderSchema } from "../../shared/planning";
@@ -89,7 +90,7 @@ const parseBody = async <T extends z.ZodType>(request: Request, schema: T): Prom
     : Response.json({ error: { code: "VALIDATION_ERROR", message: "Request data did not match the required contract", issues: parsed.error.issues } }, { status: 422 });
 };
 
-export function createApiApp(options: Readonly<{ store: ApiStore; identity: IdentityResolver; masterSync?: { history(cursor: string | null): Promise<SyncHistory>; start(): Promise<SyncStart> } }>) {
+export function createApiApp(options: Readonly<{ store: ApiStore; identity: IdentityResolver; assets?: AssetStore; masterSync?: { history(cursor: string | null): Promise<SyncHistory>; start(): Promise<SyncStart> } }>) {
   const app = new Hono<AppBindings>();
   app.onError((error) => {
     if (error instanceof HTTPException) return failure(error.status === 409 ? "PLANNER_CONFLICT" : "REQUEST_ERROR", error.message, error.status);
@@ -105,6 +106,8 @@ export function createApiApp(options: Readonly<{ store: ApiStore; identity: Iden
       return failure("AUTHENTICATION_ERROR", "Unable to authenticate this request", 401);
     }
   });
+  app.get("/api/assets/:category/:name", (context) =>
+    serveAssetResponse(context.req.raw, options.assets, context.req.param("category"), context.req.param("name")));
   app.get("/api/master-sync/runs", async (context) => {
     if (!options.masterSync) return failure("SYNC_UNAVAILABLE", "Master sync is unavailable.", 503);
     context.header("Cache-Control", "no-store");

@@ -3,6 +3,7 @@
 // Runtime types generated with workerd@1.20260811.1 2026-08-13 nodejs_compat
 interface __BaseEnv_Env {
 	RESIN_DB: D1Database;
+	RESIN_ASSETS: R2Bucket;
 	ASSETS: Fetcher;
 	APP_ENV: string;
 	DEV_USER_EMAIL: string;

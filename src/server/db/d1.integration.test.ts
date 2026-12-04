@@ -164,11 +164,9 @@ it("discovers new prerelease characters without creating plans or replacing veri
     const rows = async () => (await db.prepare("SELECT name,release_state FROM characters WHERE id IN ('99990001','99990002') ORDER BY id").all()).results;
     const prerelease = await rows();
     expect(prerelease).toEqual([{ name: "Anastasya", release_state: "prerelease" }, { name: "Danica", release_state: "prerelease" }]);
-    const feed = lunarisFeed();
-    const discoveredGuide = await getCharacterMaterialGuide(db, "99990001", feed.fetcher);
-    expect(discoveredGuide).toMatchObject({ name: "Anastasya", state: "prerelease", status: "preview", version: "7.2.54" });
-    expect(feed.requests).toEqual(["/data/7.2.54/en/char/99990001.json", "/data/7.2.54/materiallist.json"]);
-    expect(await getCharacterMaterialGuide(db, "99990002", async () => new Response(null, {status:503}))).toMatchObject({ status:"unavailable" });
+    // Unsynced placeholder characters stay local without triggering live provider fetches while browsing.
+    const unsyncedGuide = await getCharacterMaterialGuide(db, "99990001");
+    expect(unsyncedGuide).toMatchObject({ name: "Anastasya", state: "prerelease", status: "unavailable", sourceUrl: null });
     const afterReading = await store.bootstrap(user) as BootstrapResponse;
     expect(afterReading.queue).toEqual(before.queue);
     expect(afterReading.inactivePlans).toEqual(before.inactivePlans);
@@ -187,8 +185,7 @@ it("discovers new prerelease characters without creating plans or replacing veri
     expect(await discoverCharacters(db, async () => new Response("", { status: 503 }))).toEqual({ changed: false, offline: true });
     expect(await rows()).toEqual(prerelease);
     await db.prepare("UPDATE characters SET release_state='archived' WHERE id='99990002'").run();
-    expect(await getCharacterMaterialGuide(db, "99990002", feed.fetcher)).toBeNull();
-    expect(feed.requests).toHaveLength(2);
+    expect(await getCharacterMaterialGuide(db, "99990002")).toBeNull();
   } finally { await proxy.dispose(); }
 }, 25_000);
 
@@ -204,18 +201,17 @@ it("publishes a full master and its change report together under actual D1 restr
     expect(history.runs[0]?.summary).toContainEqual({category:"Characters",action:"added",count:2,examples:["Prerelease Hero","Stable Hero"]});
     // Guides for both channels live in the master snapshot. Offline reads must never create a plan.
     const workerDb = proxy.env.RESIN_DB;
-    const noNetwork = (): Promise<Response> => { throw new Error("Unexpected provider fetch"); };
     const beforePlans = await workerDb.prepare("SELECT id,updated_at FROM character_plans ORDER BY id").all();
-    const betaGuide = await getCharacterMaterialGuide(workerDb,"10000999",noNetwork);
+    const betaGuide = await getCharacterMaterialGuide(workerDb, "10000999");
     expect(betaGuide).toMatchObject({state:"prerelease",status:"preview",version:"7.0.50"});
-    expect(betaGuide?.ascension[0]).toMatchObject({name:"Preview material 101",quantity:1});
-    const releasedGuide = await getCharacterMaterialGuide(workerDb,"10000001",noNetwork);
+    expect(betaGuide?.ascension[0]).toMatchObject({name:"Preview material 101",quantity:1,imageUrl:"/api/assets/item/UI_ItemIcon_101"});
+    const releasedGuide = await getCharacterMaterialGuide(workerDb, "10000001");
     expect(releasedGuide).toMatchObject({state:"released",status:"verified",version:"7.0.0"});
-    expect(releasedGuide?.ascension[0]).toMatchObject({name:"Material 101"});
+    expect(releasedGuide?.ascension[0]).toMatchObject({name:"Material 101",imageUrl:"/api/assets/item/UI_ItemIcon_101"});
     expect(await workerDb.prepare("SELECT source_snapshot_id FROM requirement_sets WHERE entity_id='10000999' AND active=1").first()).toEqual({ source_snapshot_id:"lunaris:7.0.50:one:prerelease" });
     const afterPlans = await workerDb.prepare("SELECT id,updated_at FROM character_plans ORDER BY id").all();
     expect(afterPlans.results).toEqual(beforePlans.results);
-    expect(await getCharacterMaterialGuide(workerDb,"99999999",noNetwork)).toBeNull();
+    expect(await getCharacterMaterialGuide(workerDb, "99999999")).toBeNull();
     const store = createD1Store(workerDb);
     const user = { id:"preview-test", email:"preview@example.test" };
     const current = { level:1, ascension:0, talents:[1,1,1] as [number,number,number] };

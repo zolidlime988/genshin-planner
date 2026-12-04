@@ -1,5 +1,5 @@
 export const masterCron = "17 */6 * * *";
-export const syncCategories = ["Characters", "Weapons", "Materials", "Character costs", "Weapon costs"] as const;
+export const syncCategories = ["Characters", "Weapons", "Materials", "Character costs", "Weapon costs", "Assets"] as const;
 export type SyncCategory = typeof syncCategories[number];
 export type SyncChange = { category: SyncCategory; action: "added" | "updated" | "archived" | "deactivated"; count: number; examples: string[] };
 export type SyncRun = {

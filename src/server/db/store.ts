@@ -13,6 +13,7 @@ import { fetchEnkaPreview } from "../providers/enka";
 import type { QueueOrder } from "../../shared/planning";
 import { buildEstimatesView, type EstimateBootstrapInput, type EstimatesView } from "../estimation";
 import type { ApiQueueItem, BootstrapResponse } from "../../shared/api";
+import { materialLocalAssetUrl, toLocalAssetUrl } from "../../shared/assets";
 
 const now = (): string => new Date().toISOString();
 const id = (): string => crypto.randomUUID();
@@ -98,7 +99,7 @@ export function createD1Store(database: D1Database): ApiStore {
         const target = parse<ProgressionPoint>(plan.weaponTarget);
         weapon = {
           instanceId: plan.targetWeaponInstanceId, weaponId: plan.weaponId, name: plan.weaponName,
-          imageUrl: plan.weaponImageUrl, rarity: plan.weaponRarity, refinement: plan.weaponRefinement ?? 1,
+          imageUrl: toLocalAssetUrl(plan.weaponImageUrl), rarity: plan.weaponRarity, refinement: plan.weaponRefinement ?? 1,
           currentLevel: current.level, currentAscension: current.ascension, targetLevel: target.level, targetAscension: target.ascension,
         };
       }
@@ -128,7 +129,7 @@ export function createD1Store(database: D1Database): ApiStore {
     const totalRequired = estimate.plans.reduce<Record<string, number[]>>((result, plan) => { for (const [materialId, amounts] of Object.entries(plan.requirements)) { const current = result[materialId] ?? []; result[materialId] = Array.from({ length: Math.max(current.length, amounts.length) }, (_, index) => (current[index] ?? 0) + (amounts[index] ?? 0)); } return result; }, {});
     const inventoryItems = materials.filter((material) => inventoryByMaterial.has(material.materialId) || totalNeeded[material.materialId]?.some((amount) => amount > 0) || totalRequired[material.materialId]?.some((amount) => amount > 0)).map((material) => {
       const crafted = totalCrafted[material.materialId];
-      return { materialId: material.materialId, name: material.name, kind: material.kind, imageUrl: material.imageUrl, owned: inventoryByMaterial.get(material.materialId) ?? [], needed: totalNeeded[material.materialId] ?? [], ...(crafted ? { crafted } : {}), source: { provider: null, channel: null, version: material.sourceStamp, sourceUrl: material.sourceUrl, fetchedAt: null, etag: null, lastModified: null, verification: null, placeholder: null } };
+      return { materialId: material.materialId, name: material.name, kind: material.kind, imageUrl: materialLocalAssetUrl(material.imageUrl, material.materialId), owned: inventoryByMaterial.get(material.materialId) ?? [], needed: totalNeeded[material.materialId] ?? [], ...(crafted ? { crafted } : {}), source: { provider: null, channel: null, version: material.sourceStamp, sourceUrl: material.sourceUrl, fetchedAt: null, etag: null, lastModified: null, verification: null, placeholder: null } };
     });
     const rateRows = await all<{ setId: string; family: string; key: string; payload: string }>(database.prepare("SELECT set_id AS setId, family, key, payload FROM captured_rates ORDER BY family, key"));
     const items: ApiQueueItem[] = enrichedPlans.map((plan) => {
@@ -148,7 +149,7 @@ export function createD1Store(database: D1Database): ApiStore {
       const craftedEntries = incompleteCosts ? [] : Object.entries(plan.estimate?.allocation.crafted ?? {}).filter(([, amounts]) => amounts.some((amount) => amount > 0));
       const allocationCrafted = craftedEntries.length > 0 ? Object.fromEntries(craftedEntries) : undefined;
       const item: ApiQueueItem = {
-        id: plan.id, characterId: plan.characterId, name: plan.name, imageUrl: plan.imageUrl,
+        id: plan.id, characterId: plan.characterId, name: plan.name, imageUrl: toLocalAssetUrl(plan.imageUrl),
         releaseState: plan.releaseState as ApiQueueItem["releaseState"], version: plan.version,
         releaseVersion: characterReleaseVersion(plan.characterId, plan.releaseState), source: catalogSource(plan),
         changeMarker: plan.changeMarker, priority: plan.priority, orderIndex: plan.orderIndex, roleLabel: plan.roleLabel,
@@ -171,7 +172,7 @@ export function createD1Store(database: D1Database): ApiStore {
     });
     const today = { ...estimate.today, tasks: estimate.today.tasks.map((task) => {
       const material = materials.find((row) => row.materialId === task.materialId);
-      return { ...task, materialName: material?.name ?? task.materialId, imageUrl: material?.imageUrl ?? null };
+      return { ...task, materialName: material?.name ?? task.materialId, imageUrl: materialLocalAssetUrl(material?.imageUrl, task.materialId) };
     }) };
     const state: BootstrapResponse = {
       revision, today, user: { id: user.id, email: user.email }, settings: normalizedSettings,
@@ -213,8 +214,8 @@ export function createD1Store(database: D1Database): ApiStore {
         all<{ id: string; name: string; rarity: number; weaponType: string; assetUrl: string | null; sourceVersion: string } & Omit<CatalogSourceRow, "version">>(database.prepare("SELECT weapons.id, weapons.name, weapons.rarity, weapons.weapon_type AS weaponType, weapons.asset_url AS assetUrl, COALESCE(snapshots.version, weapons.source_stamp) AS sourceVersion, weapons.source_url AS sourceUrl, snapshots.provider AS sourceProvider, snapshots.channel AS sourceChannel, snapshots.fetched_at AS fetchedAt, snapshots.etag, snapshots.last_modified AS lastModified, snapshots.verification, COALESCE(json_extract(weapons.metadata, '$.placeholder'), snapshots.placeholder) AS placeholder FROM weapons LEFT JOIN provider_snapshots AS snapshots ON snapshots.id = weapons.source_snapshot_id WHERE COALESCE(weapons.metadata->>'channel','') != 'archived' ORDER BY weapons.name")),
       ]);
       return {
-        characters: characters.map(({ id, name, releaseState, version, assetUrl, ...source }) => ({ id, name, releaseState, version, releaseVersion: characterReleaseVersion(id, releaseState), assetUrl, source: catalogSource({ ...source, version }) })),
-        weapons: weapons.map(({ id, name, rarity, weaponType, assetUrl, sourceVersion, ...source }) => ({ id, name, rarity, weaponType, assetUrl, source: catalogSource({ ...source, version: sourceVersion }) })),
+        characters: characters.map(({ id, name, releaseState, version, assetUrl, ...source }) => ({ id, name, releaseState, version, releaseVersion: characterReleaseVersion(id, releaseState), assetUrl: toLocalAssetUrl(assetUrl), source: catalogSource({ ...source, version }) })),
+        weapons: weapons.map(({ id, name, rarity, weaponType, assetUrl, sourceVersion, ...source }) => ({ id, name, rarity, weaponType, assetUrl: toLocalAssetUrl(assetUrl), source: catalogSource({ ...source, version: sourceVersion }) })),
       };
     },
     createPlan: async (user, plan) => {

@@ -8,6 +8,7 @@ import {
 } from "@phosphor-icons/react";
 import type { Api } from "./App";
 import type { ApiDailyTask, ApiInventoryItem, ApiQueueItem, BootstrapResponse, PlanAction, PlanStatus } from "./shared/api";
+import { toLocalAssetUrl } from "./shared/assets";
 import { CollectionRegion } from "./CollectionControls";
 import { MaterialGuide } from "./MaterialGuide";
 import { Collapsible } from "./ui/Collapsible";
@@ -273,7 +274,11 @@ function Status({ status }: { status: PlanStatus }) {
   return <span className={`plan-status ${status}`}><Symbol weight="bold" aria-hidden />{label}</span>;
 }
 function Portrait({ plan }: { plan: ApiQueueItem }) {
-  return <img className="plan-portrait" src={plan.imageUrl || "/assets/resin-runway-mark.webp"} alt={`${plan.name} portrait`} />;
+  const fallback = "/assets/resin-runway-mark.webp";
+  const src = toLocalAssetUrl(plan.imageUrl) || fallback;
+  return <img className="plan-portrait" src={src} alt={`${plan.name} portrait`} onError={(event) => {
+    if (event.currentTarget.getAttribute("src") !== fallback) event.currentTarget.src = fallback;
+  }} />;
 }
 function ClosePlanButton({ plan, controls }: { plan: ApiQueueItem; controls: PlanControls }) {
   return <button className="subtle-button close-plan" aria-label={`Mark ${plan.name} as done`} onClick={() => controls.review(plan)}>
@@ -414,7 +419,7 @@ function PlanDetails({ plan, data, forecast, primaryBlocker }: {
       <ProgressMetric label="Skill" current={plan.current.talents[1]} target={plan.target.talents[1]} visual="talent" icon={Sparkle} />
       <ProgressMetric label="Burst" current={plan.current.talents[2]} target={plan.target.talents[2]} visual="talent" icon={ShieldChevron} />
       <div className="weapon-metric">
-        {plan.weapon?.imageUrl && <img src={plan.weapon.imageUrl} alt="" />}
+        {toLocalAssetUrl(plan.weapon?.imageUrl) && <img src={toLocalAssetUrl(plan.weapon?.imageUrl)!} alt="" onError={(event) => { event.currentTarget.style.display = "none"; }} />}
         <span>Weapon</span><strong>{plan.weapon?.name ?? "Not selected"}</strong>
         {plan.weapon && <small>Lv. {plan.weapon.currentLevel} → {plan.weapon.targetLevel} · R{plan.weapon.refinement}</small>}
       </div>
@@ -690,7 +695,6 @@ export function CharactersPage({ client, planStatuses, adding, addingCharacterId
   onAdd: (character: CatalogCharacter) => Promise<void>;
 }) {
   const [rows, setRows] = useState<CatalogCharacter[] | null>(null);
-  const [discovering, setDiscovering] = useState(false);
   const [message, setMessage] = useState("");
   const [character, setCharacter] = useState<CatalogCharacter | null>(null);
   const origin = useRef<{ trigger: HTMLButtonElement; scroller: HTMLElement | null; top: number } | null>(null);
@@ -705,24 +709,18 @@ export function CharactersPage({ client, planStatuses, adding, addingCharacterId
   useEffect(() => {
     let alive = true;
     const load = async () => {
-      const list = await client.get<CatalogCharacter[]>("/api/catalog/characters");
-      if (alive) setRows(catalogCharacters(list));
-    };
-    const refresh = async () => {
       try {
-        await load(); // Render the saved catalog before waiting for any provider.
-        if (!alive) return;
-        setDiscovering(true);
-        const result = await client.send<{ changed: boolean; offline?: boolean }>("POST", "/api/catalog/characters/discover");
-        if (!alive) return;
-        if (result.changed) await load();
-        setMessage(result.offline ? "Showing the saved catalog. Automatic discovery will retry later." : "");
-      } catch { if (alive) setMessage("Could not refresh the character catalog."); }
-      finally { if (alive) setDiscovering(false); }
+        const list = await client.get<CatalogCharacter[]>("/api/catalog/characters");
+        if (alive) {
+          setRows(catalogCharacters(list));
+          setMessage("");
+        }
+      } catch {
+        if (alive) setMessage("Could not load the character catalog.");
+      }
     };
-    void refresh();
-    const timer = window.setInterval(() => void refresh(), 900_000);
-    return () => { alive = false; window.clearInterval(timer); };
+    void load();
+    return () => { alive = false; };
   }, [client]);
   const sortOptions: CollectionSortOption<CatalogCharacter>[] = [
     { value: "featured", label: "Prerelease first", compare: (a, b) =>
@@ -750,11 +748,6 @@ export function CharactersPage({ client, planStatuses, adding, addingCharacterId
   return <><div className="workspace-view catalog-page" hidden={character !== null}>
     <PageHeader eyebrow="Characters" title="Character catalog">
       <div className="catalog-header-meta">
-        {rows && discovering && (
-          <span className="rr-discover-chip" role="status">
-            <Spinner size={12} />Checking updates…
-          </span>
-        )}
         {rows && <span className="catalog-count"><UsersThree />{rows.length} characters · {rows.filter((r) => r.releaseState === "prerelease").length} prerelease</span>}
       </div>
     </PageHeader>
@@ -765,7 +758,9 @@ export function CharactersPage({ client, planStatuses, adding, addingCharacterId
       </div>
     ) : <CollectionRegion label="Characters" model={collection} surface="roster" loadingSkeleton={<CharacterGridSkeleton count={5} />}>
       <div className="portrait-grid">{collection.items.map((row) => <article className={`paper catalog-portrait ${row.releaseState}`} key={row.id}>
-        <div><img src={row.assetUrl || "/assets/resin-runway-mark.webp"} alt="" loading="lazy" decoding="async" /></div>
+        <div><img src={toLocalAssetUrl(row.assetUrl) || "/assets/resin-runway-mark.webp"} alt="" loading="lazy" decoding="async" onError={(event) => {
+          if (event.currentTarget.getAttribute("src") !== "/assets/resin-runway-mark.webp") event.currentTarget.src = "/assets/resin-runway-mark.webp";
+        }} /></div>
         <h2>{row.name}</h2><span className={`source-badge ${row.releaseState}`}>{releaseLabel(row)}</span>
         {row.releaseState === "prerelease" && <small>Data may change</small>}
         <button className="catalog-guide-trigger" type="button" aria-label={`View ${row.name} material guide`} onClick={(event) => {

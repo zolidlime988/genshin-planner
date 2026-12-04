@@ -167,15 +167,12 @@ describe("Resin Runway UI", () => {
     expect(within(estimateCard!).getByText("Set a daily Resin budget to estimate days")).toBeInTheDocument();
   });
 
-  it("uses the alternate material images and keeps the category visible when artwork is unavailable", () => {
-    const missingEnkaUrl = "https://enka.network/ui/UI_ItemIcon_113075.png";
-    const nanoka = "https://static.nanoka.cc/assets/gi/UI_ItemIcon_113075.webp";
-    const lunaris = "https://api.lunaris.moe/data/assets/items/UI_ItemIcon_113075.webp";
+  it("serves same-origin synced material images and keeps the category visible when artwork is unavailable", () => {
     const weeklyDrop = {
       materialId: "113075",
       name: "Ascended Sample: Queen",
       kind: "weekly-drop",
-      imageUrl: missingEnkaUrl,
+      imageUrl: "https://enka.network/ui/UI_ItemIcon_113075.png",
       owned: [0],
       needed: [12],
       source,
@@ -195,16 +192,14 @@ describe("Resin Runway UI", () => {
     const weeklyBossMaterials = screen.getByRole("region", { name: "Weekly Boss Material" });
     const card = within(weeklyBossMaterials).getByRole("listitem");
     expect(within(card).getByText("Ascended Sample: Queen")).toBeInTheDocument();
-    const img = () => card.querySelector("img")!;
-    for (const url of [missingEnkaUrl, nanoka, lunaris]) {
-      expect(img()).toHaveAttribute("src", url);
-      fireEvent.error(img());
-    }
+    const img = card.querySelector("img")!;
+    expect(img).toHaveAttribute("src", "/api/assets/item/UI_ItemIcon_113075");
+    fireEvent.error(img);
     expect(within(card).getByRole("img", { name: "Artwork unavailable" })).toBeInTheDocument();
     expect(within(weeklyBossMaterials).getByRole("heading", { name: "Weekly Boss Material" })).toBeInTheDocument();
     const experience = screen.getByRole("region", { name: "Character EXP" });
     expect(within(experience).getByRole("listitem").querySelector("img"))
-      .toHaveAttribute("src", "https://enka.network/ui/UI_ItemIcon_104003.png");
+      .toHaveAttribute("src", "/api/assets/item/UI_ItemIcon_104003");
   });
 
   it.each([
@@ -1024,17 +1019,17 @@ describe("Resin Runway UI", () => {
   });
 });
 describe("plan lifecycle", () => {
-  it("shows characters discovered after the initial load even without any plans", async () => {
+  it("shows synchronized prerelease characters without passive discovery calls or creating plans", async () => {
     const user = userEvent.setup();
-    let found = false;
+    const passiveCalls: string[] = [];
     const catalog: Api = {
-      ...client, get: async <T,>() => (found ? ["Danica", "Anastasya"].map((name, i) => ({
+      ...client,
+      get: async <T,>() => ["Danica", "Anastasya"].map((name, i) => ({
         id: String(i), name, releaseState: "prerelease", version: "7.2.54", releaseVersion: null, assetUrl: null, source,
-      })) : []) as T,
+      })) as T,
       send: async <T,>(_method: string, path: string) => {
-        expect(path).toBe("/api/catalog/characters/discover");
-        found = true;
-        return { changed: true } as T;
+        passiveCalls.push(path);
+        return { changed: false } as T;
       },
     };
     render(<App client={catalog} initialData={{ ...dashboard, queue: [] }} />);
@@ -1042,6 +1037,7 @@ describe("plan lifecycle", () => {
     expect(await screen.findByRole("heading", { name: "Danica" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Anastasya" })).toBeInTheDocument();
     expect(screen.getAllByText(/Prerelease · v7/)).toHaveLength(2);
+    expect(passiveCalls).toEqual([]);
     expect(screen.queryByRole("button", { name: /Edit plan|Add character|Import|Archive/ })).not.toBeInTheDocument();
   });
 

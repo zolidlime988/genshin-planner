@@ -1,3 +1,4 @@
+import type { SyncChange } from "../../shared/master-sync";
 import type { fetchLunarisManifest } from "../providers/lunaris";
 import { type Command, type MasterDB, sql } from "./db";
 import { root, type Prepared, type StageRow } from "./source";
@@ -58,19 +59,32 @@ const summarize = (delta: string, id: string) => sql(`WITH changes(category,name
     SELECT value AS item FROM json_each(master_sync_runs.summary) UNION ALL
     SELECT json_object('category',category,'action',action,'count',total,'examples',json(examples)) FROM grouped)) WHERE id=?1`,id);
 
-export async function unchanged(db: MasterDB, id: string) {
+export async function unchanged(db: MasterDB, id: string, assetChange: SyncChange | null = null) {
   const now = stamp();
+  const result = assetChange ? "updated" : "unchanged";
+  const summary = JSON.stringify(assetChange ? [assetChange] : []);
   await db.write([guard(id),
     sql("UPDATE provider_sync_states SET last_success_at=?,last_error=NULL,updated_at=? WHERE provider='lunaris'", now, now),
-    sql(`UPDATE master_sync_runs SET status='succeeded',result='unchanged',stage='Finished',finished_at=?1,touched_at=?1,
+    sql(`UPDATE master_sync_runs SET status='succeeded',result=?3,summary=?4,stage='Finished',finished_at=?1,touched_at=?1,
       live_version=(SELECT version FROM provider_snapshots WHERE provider='lunaris' AND channel='stable' AND state='active' LIMIT 1),
-      prerelease_version=(SELECT version FROM provider_snapshots WHERE provider='lunaris' AND channel='prerelease' AND state='active' LIMIT 1) WHERE id=?2`, now, id)]);
+      prerelease_version=(SELECT version FROM provider_snapshots WHERE provider='lunaris' AND channel='prerelease' AND state='active' LIMIT 1) WHERE id=?2`, now, id, result, summary)]);
 }
 
-export async function activate(db: MasterDB, id: string, update: Updated, url: string, prepared: Pick<Prepared,"stableVerification"|"prereleaseVerification">) {
+export async function activate(
+  db: MasterDB,
+  id: string,
+  update: Updated,
+  url: string,
+  prepared: Pick<Prepared, "stableVerification" | "prereleaseVerification">,
+  assetChange: SyncChange | null = null,
+) {
   const now = stamp(), { manifest, etag, lastModified } = update;
   const stable = `lunaris:${manifest.liveVersion}:${manifest.timestamp}`, preview = `lunaris:${manifest.prereleaseVersion}:${manifest.timestamp}:prerelease`;
   const commands = [guard(id), ...deltas.map((delta) => summarize(delta,id))];
+  if (assetChange) {
+    commands.push(sql(`UPDATE master_sync_runs SET summary=(SELECT json_group_array(json(item)) FROM (
+      SELECT value AS item FROM json_each(master_sync_runs.summary) UNION ALL SELECT ?2)) WHERE id=?1`, id, JSON.stringify(assetChange)));
+  }
   for (const [snapshot, channel, version, placeholder, verification] of [
     [stable, "stable", manifest.liveVersion, 0, prepared.stableVerification],
     [preview, "prerelease", manifest.prereleaseVersion, 1, prepared.prereleaseVerification],

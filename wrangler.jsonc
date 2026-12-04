@@ -26,6 +26,12 @@
       "migrations_dir": "./drizzle"
     }
   ],
+  "r2_buckets": [
+    {
+      "binding": "RESIN_ASSETS",
+      "bucket_name": "resin-runway-assets"
+    }
+  ],
   "observability": {
     "enabled": true,
     "head_sampling_rate": 1

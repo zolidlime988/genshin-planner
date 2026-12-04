@@ -35,7 +35,7 @@ export function wranglerDB(options: CliOptions): MasterDB {
     },
   };
 }
-export async function syncCli(options: CliOptions, deps: Pick<RunOptions,"fetcher"> & { database?: () => MasterDB } = {}) {
+export async function syncCli(options: CliOptions, deps: Pick<RunOptions, "fetcher" | "assets"> & { database?: () => MasterDB } = {}) {
   const fetcher = deps.fetcher ?? timedFetch, url = options.url ?? manifestUrl;
   if (options.dryRun) {
     const update = await fetchLunarisManifest(fetcher,url);
@@ -46,7 +46,7 @@ export async function syncCli(options: CliOptions, deps: Pick<RunOptions,"fetche
   const db = deps.database ? deps.database() : wranglerDB(options);
   const claimed = await claimRun(db,"manual","cli");
   if (claimed.joined) return { runId: claimed.run.id, joined: true, status: claimed.run.status };
-  await runMasterSync(db,claimed.run.id,{ fetcher, url, force: !!options.force });
+  await runMasterSync(db, claimed.run.id, { fetcher, url, force: !!options.force, ...(deps.assets ? { assets: deps.assets } : {}) });
   const [run] = await db.rows<{ status: string; result: string; summary: string }>(sql("SELECT status,result,summary FROM master_sync_runs WHERE id=?",claimed.run.id));
   return { runId: claimed.run.id, status: run?.status, result: run?.result, changes: JSON.parse(run?.summary ?? "[]") as SyncChange[] };
 }

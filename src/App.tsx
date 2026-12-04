@@ -8,6 +8,7 @@ import {
 } from "@phosphor-icons/react";
 
 import type { ApiInventoryItem, ApiQueueItem, BootstrapResponse, CatalogResponse, PlanAction, PlanStatus } from "./shared/api";
+import { toLocalAssetUrl } from "./shared/assets";
 import { isGenericTravelerId, parseTravelerProfileId } from "./shared/traveler";
 import { CollectionRegion } from "./CollectionControls";
 import { useCollection, type CollectionFilterOption, type CollectionSortOption } from "./useCollection";
@@ -536,7 +537,9 @@ function AddPlanForm({ client, planStatuses, onDone }: { client: Api; planStatus
           <div className="catalog-list" role="listbox" aria-label="Character catalog">
             {collection.items.map((row) => (
               <button type="button" role="option" aria-selected={selected === row.id} key={row.id} onClick={() => setSelected(row.id)}>
-                <img src={row.assetUrl ?? ""} alt="" loading="lazy" decoding="async" />
+                <img src={toLocalAssetUrl(row.assetUrl) || "/assets/resin-runway-mark.webp"} alt="" loading="lazy" decoding="async" onError={(event) => {
+                  if (event.currentTarget.getAttribute("src") !== "/assets/resin-runway-mark.webp") event.currentTarget.src = "/assets/resin-runway-mark.webp";
+                }} />
                 <span><strong>{row.name}</strong><small>{releaseLabel(row)}{row.releaseState === "prerelease" && " · data may change"}</small></span>
                 {selected === row.id && <Check />}
               </button>
@@ -709,7 +712,9 @@ function PlanForm({ plan, client, onDone }: { plan: ApiQueueItem; client: Api; o
   ];
   return <form className="plan-form plan-editor" onSubmit={(event) => { void save(event); }}>
     <section className="plan-editor-profile" aria-label={`${plan.name} plan settings`}>
-      <img src={plan.imageUrl ?? ""} alt={`${plan.name} portrait`} />
+      <img src={toLocalAssetUrl(plan.imageUrl) || "/assets/resin-runway-mark.webp"} alt={`${plan.name} portrait`} onError={(event) => {
+        if (event.currentTarget.getAttribute("src") !== "/assets/resin-runway-mark.webp") event.currentTarget.src = "/assets/resin-runway-mark.webp";
+      }} />
       <div className="plan-editor-intro"><span>Development plan</span><h3>{plan.name}</h3><p>Set the progress you own now and the build you want to reach.</p><div className="badge-row"><span className={`tag ${plan.priority.toLowerCase()}`}>{plan.priority}</span><span className={`source-badge ${plan.releaseState}`}>{sourceLabel(plan)}</span></div></div>
       <div className="plan-editor-settings">
         {travelerAvatarId !== null && (

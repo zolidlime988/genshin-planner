@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 
 import { createApiApp } from "./server/api/app";
+import { r2AssetStore } from "./server/assets/store";
 import { resolveIdentity } from "./server/auth";
 import { createD1Store } from "./server/db/store";
 
@@ -32,6 +33,7 @@ app.get("/api/health", (context) => context.json({ status: "ok" }));
 app.all("/api/*", async (context) => {
   const api = createApiApp({
     store: createD1Store(context.env.RESIN_DB),
+    ...(context.env.RESIN_ASSETS ? { assets: r2AssetStore(context.env.RESIN_ASSETS) } : {}),
     masterSync: { history: (cursor) => history(context.env, cursor), start: () => start(context.env, "manual") },
     identity: (request) => resolveIdentity(request, context.env),
   });
