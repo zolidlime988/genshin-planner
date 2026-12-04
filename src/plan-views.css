@@ -152,7 +152,9 @@
 .material-grades dd { display: inline-flex; align-items: baseline; margin: 0; color: #1c2e42; font-weight: 800; font-variant-numeric: tabular-nums; }
 .material-grades > div.is-done dd { color: #195d48; }
 .material-grades dd span { color: #6d7985; font-weight: 600; font-size: 10px; }
-.material-craft-mark { margin-left: 3px; align-self: center; font-size: 9.5px; color: #2b7b5b; flex: 0 0 auto; }
+.material-craft-trigger { margin-left: 3px; align-self: center; width: 15px; height: 15px; border-radius: 999px; transition: background-color var(--motion-fast) var(--ease-smooth), transform var(--motion-fast) var(--ease-out); }
+.material-craft-trigger:hover, .material-craft-trigger[aria-expanded="true"] { background: #195d481a; transform: scale(1.12); }
+.material-craft-mark { font-size: 9.5px; color: #2b7b5b; flex: 0 0 auto; }
 .plan-row .blocker-note { width: fit-content; border-radius: 5px; color: #8d4121; padding: 5px 9px; margin: 10px 0 0; }
 .detail-stats { padding: 12px; gap: 8px 20px; color: #526276; font-size: 13px; }
 .detail-stats strong { color: #70502b; }

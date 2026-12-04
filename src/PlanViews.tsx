@@ -12,6 +12,7 @@ import { CollectionRegion } from "./CollectionControls";
 import { MaterialGuide } from "./MaterialGuide";
 import { Collapsible } from "./ui/Collapsible";
 import { CharacterGridSkeleton, PlanRowsSkeleton, Spinner } from "./ui/Loading";
+import { Tooltip } from "./ui/Tooltip";
 import { useCollection, type CollectionSortOption } from "./useCollection";
 import {
   catalogCharacters, catalogFilters, catalogSort, formatNumber, humanizeBlocker, materialKindLabel, materialName,
@@ -187,11 +188,20 @@ function MaterialNeeds({ groups }: { groups: Array<[string, MaterialNeed[]]> }) 
                     if (req === 0 && miss === 0 && required.some((val) => val > 0)) return null;
                     const grade = materialGrades.get(kind)?.[index] ?? `Grade ${index + 1}`;
                     const gradeState = miss === 0 ? "is-done" : cov > 0 ? "is-partial" : "is-empty";
-                    return <div key={grade} className={gradeState} title={craft > 0 ? `Includes ${formatNumber(craft)} crafted 3:1 from lower tiers` : undefined}>
+                    return <div key={grade} className={gradeState}>
                       <dt>{grade}</dt>
                       <dd>
                         {formatNumber(cov)}<span>/{formatNumber(req)}</span>
-                        {craft > 0 && <Sparkle className="material-craft-mark" weight="fill" aria-label={`Includes ${formatNumber(craft)} crafted 3:1`} />}
+                        {craft > 0 && (
+                          <Tooltip
+                            label={`Includes ${formatNumber(craft)} crafted 3:1`}
+                            heading="3:1 Alchemy crafting"
+                            content={`Includes +${formatNumber(craft)} ${grade} crafted upward from surplus lower-tier stock in your Inventory.`}
+                            triggerClassName="material-craft-trigger"
+                          >
+                            <Sparkle className="material-craft-mark" weight="fill" aria-hidden="true" />
+                          </Tooltip>
+                        )}
                       </dd>
                     </div>;
                   })}

@@ -227,6 +227,13 @@
   font-weight: 700;
   line-height: 1.3;
   white-space: nowrap;
+  transition: background-color var(--motion-fast) var(--ease-smooth), border-color var(--motion-fast) var(--ease-smooth);
+}
+
+.inv-craft-tag:hover,
+.inv-craft-tag[aria-expanded="true"] {
+  background: #e1f1e6;
+  border-color: #b7d5bf;
 }
 
 @media (max-width: 560px) {

@@ -19,6 +19,7 @@ import { gameDayKey } from "./domain/scheduler";
 import { Dropdown, type DropdownOption } from "./ui/Dropdown";
 import { getMaterialTierMeta, tierOneEquivalent } from "./ui/amount-format";
 import { InventoryAmounts } from "./ui/InventoryInput";
+import { Tooltip } from "./ui/Tooltip";
 import {
   AppShellSkeleton,
   CatalogModalSkeleton,
@@ -357,7 +358,7 @@ function InventoryPage({ data, client, setNotice, refresh, notice }: { data: Boo
           <MaterialAssetImage src={item.imageUrl} materialId={item.materialId} />
           <div><h2>{materialName(item)}</h2><small>{materialKindLabel(item.kind)}</small></div>
           <InventoryAmounts item={item} onSave={(amounts) => save(item, amounts)} />
-          <div className={`need${isMultiTier ? " is-tiered" : ""}${remainingNeed === 0 ? " is-covered" : ""}`} title={needTooltip}>
+          <div className={`need${isMultiTier ? " is-tiered" : ""}${remainingNeed === 0 ? " is-covered" : ""}`}>
             <span>Still needed</span>
             {isMultiTier && remainingNeed > 0 ? (
               <div className="inv-need-tiers" aria-label={`${materialName(item)} still needed by tier`}>
@@ -375,10 +376,15 @@ function InventoryPage({ data, client, setNotice, refresh, notice }: { data: Boo
             ) : (
               <strong>{formatNumber(remainingNeed)}{(item.kind === "experience" || item.kind === "weapon-xp") && " XP"}</strong>
             )}
-            {craftedTiers.length > 0 && (
-              <span className="inv-craft-tag" title={`Includes 3:1 upward crafting (${craftedSummary})`}>
+            {craftedTiers.length > 0 && needTooltip && (
+              <Tooltip
+                label={`3:1 crafting details for ${materialName(item)}`}
+                heading="3:1 Alchemy crafting"
+                content={needTooltip}
+                triggerClassName="inv-craft-tag"
+              >
                 3:1 craft
-              </span>
+              </Tooltip>
             )}
           </div>
         </article>;
