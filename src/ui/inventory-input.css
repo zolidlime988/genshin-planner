@@ -214,11 +214,13 @@
   color: #6b7682;
 }
 
+button.ui-tooltip-trigger.inv-craft-tag,
 .inv-craft-tag {
+  min-height: 0;
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  padding: 1px 6px;
+  padding: 1px 7px;
   border-radius: 999px;
   border: 1px solid #d5e2d8;
   background: #eef6f0;
@@ -230,6 +232,8 @@
   transition: background-color var(--motion-fast) var(--ease-smooth), border-color var(--motion-fast) var(--ease-smooth);
 }
 
+button.ui-tooltip-trigger.inv-craft-tag:hover,
+button.ui-tooltip-trigger.inv-craft-tag[aria-expanded="true"],
 .inv-craft-tag:hover,
 .inv-craft-tag[aria-expanded="true"] {
   background: #e1f1e6;

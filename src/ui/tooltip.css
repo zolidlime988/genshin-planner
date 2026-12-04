@@ -1,4 +1,5 @@
-.ui-tooltip-trigger {
+button.ui-tooltip-trigger {
+  min-height: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
