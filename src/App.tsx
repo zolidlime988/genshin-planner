@@ -17,6 +17,7 @@ import { CharactersPage, Dashboard, Planner, CompletionReview, type PlanView, ty
 import { MasterSyncPanel } from "./MasterSyncPanel";
 import { gameDayKey } from "./domain/scheduler";
 import { Dropdown, type DropdownOption } from "./ui/Dropdown";
+import { InventoryAmounts } from "./ui/InventoryInput";
 import {
   AppShellSkeleton,
   CatalogModalSkeleton,
@@ -313,67 +314,17 @@ function InventoryPage({ data, client, setNotice, refresh, notice }: { data: Boo
     <PageHeader eyebrow="Shared inventory" title="Materials needed by active plans" />
     <p className="page-note">Need is derived from targets. Owned balances are shared and consumed by queue order with 3:1 upward crafting. EXP balances are entered as points.</p>
     <CollectionRegion label="Inventory" model={collection} surface="inventory" loadingSkeleton={<InventoryGridSkeleton count={4} />}>
-      <div className="inventory-grid">{collection.items.map((item) => <article key={item.materialId}>
-        <MaterialAssetImage src={item.imageUrl} materialId={item.materialId} />
-        <div><h2>{materialName(item)}</h2><small>{materialKindLabel(item.kind)}</small></div>
-        <InventoryAmounts key={`${item.materialId}:${item.owned.join(",")}`} item={item} onSave={(amounts) => save(item, amounts)} />
-        <div className="need"><span>Still needed</span><strong>{formatNumber(sum(item.needed))}{(item.kind === "experience" || item.kind === "weapon-xp") && " XP"}</strong></div>
-      </article>)}</div>
+      <div className="inventory-grid">{collection.items.map((item) => {
+        const remainingNeed = sum(item.needed);
+        return <article key={item.materialId}>
+          <MaterialAssetImage src={item.imageUrl} materialId={item.materialId} />
+          <div><h2>{materialName(item)}</h2><small>{materialKindLabel(item.kind)}</small></div>
+          <InventoryAmounts key={`${item.materialId}:${item.owned.join(",")}`} item={item} onSave={(amounts) => save(item, amounts)} />
+          <div className={`need${remainingNeed === 0 ? " is-covered" : ""}`}><span>Still needed</span><strong>{formatNumber(remainingNeed)}{(item.kind === "experience" || item.kind === "weapon-xp") && " XP"}</strong></div>
+        </article>;
+      })}</div>
     </CollectionRegion>
     <p className="notice" aria-live="polite">{notice}</p>
-  </div>;
-}
-function InventoryAmounts({ item, onSave }: { item: ApiInventoryItem; onSave: (amounts: readonly number[]) => Promise<boolean> }) {
-  const tierCount = Math.max(1, item.owned.length, item.needed.length);
-  const initialAmounts = Array.from({ length: tierCount }, (_, index) => item.owned[index] ?? 0);
-  const [values, setValues] = useState(() => initialAmounts.map(String));
-  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">("idle");
-  const lastSavedRef = useRef<readonly number[]>(initialAmounts);
-  const savedTimerRef = useRef<number | null>(null);
-
-  useEffect(() => () => {
-    if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
-  }, []);
-
-  const update = (index: number, value: string): readonly number[] => {
-    const next = values.map((entry, entryIndex) => entryIndex === index ? value : entry);
-    setValues(next);
-    return next.map((entry) => Math.max(0, Math.floor(Number(entry) || 0)));
-  };
-
-  const commit = async (amounts: readonly number[]) => {
-    const unchanged = amounts.length === lastSavedRef.current.length
-      && amounts.every((value, idx) => value === lastSavedRef.current[idx]);
-    if (unchanged) return;
-    setSaveState("saving");
-    const ok = await onSave(amounts);
-    if (ok) {
-      lastSavedRef.current = amounts;
-      setSaveState("saved");
-      if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
-      savedTimerRef.current = window.setTimeout(() => setSaveState("idle"), 1500);
-    } else {
-      setSaveState("idle");
-    }
-  };
-
-  return <div className={`inventory-levels${tierCount === 1 ? " is-single" : ""}`}>
-    {values.map((value, index) => <label key={index}>
-      <span className="inventory-tier-head">
-        {tierCount === 1 ? "Owned" : `Tier ${index + 1}`}
-        {index === 0 && saveState === "saving" && <span className="rr-inline-save-state"><Spinner size={11} />Saving</span>}
-        {index === 0 && saveState === "saved" && <span className="rr-inline-save-state is-saved"><Check size={11} weight="bold" />Saved</span>}
-      </span>
-      <input
-        aria-label={tierCount === 1 ? `${materialName(item)} owned` : `${materialName(item)} tier ${index + 1} owned`}
-        type="number"
-        min="0"
-        step="1"
-        value={value}
-        onChange={(event) => { update(index, event.currentTarget.value); }}
-        onBlur={(event) => { void commit(update(index, event.currentTarget.value)); }}
-      />
-    </label>)}
   </div>;
 }
 function RatesPage({ data, kind }: { data: BootstrapResponse; kind: "Domains" | "Bosses" }) {

@@ -209,9 +209,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 .inventory-grid .material-art { width: 56px; height: 56px; object-fit: contain; border-radius: 7px; background: #244969; }
 .inventory-grid h2 { margin: 0; font: 17px Georgia, serif; }
 .inventory-grid small { color: #7c838a; font-size: 10px; }
-.inventory-grid label { display: grid; gap: 4px; font-size: 10px; }
 .inventory-tier-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.inventory-grid input { width: 100%; padding: 8px; border: 1px solid #b9a98d; border-radius: 5px; }
 .inventory-levels { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
 .inventory-levels.is-single { width: 148px; max-width: 148px; justify-self: end; }
 .inventory-grid .need { display: grid; justify-items: end; }
