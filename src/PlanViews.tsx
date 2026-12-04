@@ -1,4 +1,4 @@
-import { MaterialAssetImage, PageHeader } from "./PresentationParts";
+import { CharacterSplash, MaterialAssetImage, PageHeader } from "./PresentationParts";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import {
   Archive, ArrowDown, ArrowRight, ArrowUp, ArrowUpRight, ArrowCounterClockwise, Backpack, BookmarkSimple,
@@ -758,9 +758,9 @@ export function CharactersPage({ client, planStatuses, adding, addingCharacterId
       </div>
     ) : <CollectionRegion label="Characters" model={collection} surface="roster" loadingSkeleton={<CharacterGridSkeleton count={5} />}>
       <div className="portrait-grid">{collection.items.map((row) => <article className={`paper catalog-portrait ${row.releaseState}`} key={row.id}>
-        <div><img src={toLocalAssetUrl(row.assetUrl) || "/assets/resin-runway-mark.webp"} alt="" loading="lazy" decoding="async" onError={(event) => {
-          if (event.currentTarget.getAttribute("src") !== "/assets/resin-runway-mark.webp") event.currentTarget.src = "/assets/resin-runway-mark.webp";
-        }} /></div>
+        <div className="catalog-splash character-theme" data-element={row.element?.toLowerCase()}>
+          <CharacterSplash artUrl={row.artUrl} lazy />
+        </div>
         <h2>{row.name}</h2><span className={`source-badge ${row.releaseState}`}>{releaseLabel(row)}</span>
         {row.releaseState === "prerelease" && <small>Data may change</small>}
         <button className="catalog-guide-trigger" type="button" aria-label={`View ${row.name} material guide`} onClick={(event) => {

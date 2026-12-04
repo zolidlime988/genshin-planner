@@ -12,7 +12,7 @@ import { characterReleaseVersion } from "../providers/character-release-versions
 import { fetchEnkaPreview } from "../providers/enka";
 import type { QueueOrder } from "../../shared/planning";
 import { buildEstimatesView, type EstimateBootstrapInput, type EstimatesView } from "../estimation";
-import type { ApiQueueItem, BootstrapResponse } from "../../shared/api";
+import type { ApiQueueItem, BootstrapResponse, CatalogResponse } from "../../shared/api";
 import { materialLocalAssetUrl, toLocalAssetUrl } from "../../shared/assets";
 
 const now = (): string => new Date().toISOString();
@@ -210,11 +210,23 @@ export function createD1Store(database: D1Database): ApiStore {
     discoverCharacters: () => discoverCharacters(database),
     catalogs: async () => {
       const [characters, weapons] = await Promise.all([
-        all<{ id: string; name: string; releaseState: "released" | "prerelease" | "archived"; version: string; assetUrl: string | null } & CatalogSourceRow>(database.prepare("SELECT characters.id, characters.name, characters.release_state AS releaseState, characters.version, characters.asset_url AS assetUrl, characters.source_url AS sourceUrl, snapshots.provider AS sourceProvider, snapshots.channel AS sourceChannel, snapshots.fetched_at AS fetchedAt, snapshots.etag, snapshots.last_modified AS lastModified, snapshots.verification, COALESCE(json_extract(characters.metadata, '$.placeholder'), snapshots.placeholder) AS placeholder FROM characters LEFT JOIN provider_snapshots AS snapshots ON snapshots.id = characters.source_snapshot_id WHERE characters.release_state != 'archived' ORDER BY characters.name")),
+        all<Omit<CatalogResponse["characters"][number], "source" | "releaseVersion"> & CatalogSourceRow>(database.prepare(`
+          SELECT characters.id, characters.name, characters.release_state AS releaseState, characters.version,
+            characters.asset_url AS assetUrl, json_extract(characters.material_guide, '$.artUrl') AS artUrl,
+            json_extract(characters.material_guide, '$.element') AS element, characters.source_url AS sourceUrl,
+            snapshots.provider AS sourceProvider, snapshots.channel AS sourceChannel, snapshots.fetched_at AS fetchedAt,
+            snapshots.etag, snapshots.last_modified AS lastModified, snapshots.verification,
+            COALESCE(json_extract(characters.metadata, '$.placeholder'), snapshots.placeholder) AS placeholder
+          FROM characters LEFT JOIN provider_snapshots AS snapshots ON snapshots.id = characters.source_snapshot_id
+          WHERE characters.release_state != 'archived' ORDER BY characters.name`)),
         all<{ id: string; name: string; rarity: number; weaponType: string; assetUrl: string | null; sourceVersion: string } & Omit<CatalogSourceRow, "version">>(database.prepare("SELECT weapons.id, weapons.name, weapons.rarity, weapons.weapon_type AS weaponType, weapons.asset_url AS assetUrl, COALESCE(snapshots.version, weapons.source_stamp) AS sourceVersion, weapons.source_url AS sourceUrl, snapshots.provider AS sourceProvider, snapshots.channel AS sourceChannel, snapshots.fetched_at AS fetchedAt, snapshots.etag, snapshots.last_modified AS lastModified, snapshots.verification, COALESCE(json_extract(weapons.metadata, '$.placeholder'), snapshots.placeholder) AS placeholder FROM weapons LEFT JOIN provider_snapshots AS snapshots ON snapshots.id = weapons.source_snapshot_id WHERE COALESCE(weapons.metadata->>'channel','') != 'archived' ORDER BY weapons.name")),
       ]);
       return {
-        characters: characters.map(({ id, name, releaseState, version, assetUrl, ...source }) => ({ id, name, releaseState, version, releaseVersion: characterReleaseVersion(id, releaseState), assetUrl: toLocalAssetUrl(assetUrl), source: catalogSource({ ...source, version }) })),
+        characters: characters.map(({ id, name, releaseState, version, assetUrl, artUrl, element, ...source }) => ({
+          id, name, releaseState, version, releaseVersion: characterReleaseVersion(id, releaseState),
+          assetUrl: toLocalAssetUrl(assetUrl), artUrl: toLocalAssetUrl(artUrl), element: element ?? null,
+          source: catalogSource({ ...source, version }),
+        })),
         weapons: weapons.map(({ id, name, rarity, weaponType, assetUrl, sourceVersion, ...source }) => ({ id, name, rarity, weaponType, assetUrl: toLocalAssetUrl(assetUrl), source: catalogSource({ ...source, version: sourceVersion }) })),
       };
     },

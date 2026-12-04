@@ -136,11 +136,6 @@
   gap: 8px;
 }
 
-.rr-sk-portrait-banner {
-  align-self: stretch;
-  height: clamp(112px, 12vw, 185px);
-}
-
 .rr-sk-portrait-title {
   margin-top: 6px;
 }

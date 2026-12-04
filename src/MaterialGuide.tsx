@@ -6,9 +6,8 @@ import {
 } from "@phosphor-icons/react";
 
 import type { Api } from "./App";
-import { MaterialAssetImage } from "./PresentationParts";
+import { CharacterSplash, MaterialAssetImage } from "./PresentationParts";
 import { formatNumber, type CatalogCharacter } from "./presentation";
-import { toLocalAssetUrl } from "./shared/assets";
 import type { CharacterMaterialGuide, GuideItem } from "./shared/material-guide";
 import { MaterialGuideSkeleton, Skeleton } from "./ui/Loading";
 import "./material-guide.css";
@@ -64,23 +63,6 @@ function ItemGroup({ group, guide }: { group: typeof groups[number]; guide: Char
   );
 }
 
-function CharacterArt({ artUrl, portraitUrl, catalogPortrait }: { artUrl?: string | null; portraitUrl?: string | null; catalogPortrait: string | null }) {
-  const [failed, setFailed] = useState<string[]>([]);
-  const localArt = toLocalAssetUrl(artUrl);
-  const localPortrait = toLocalAssetUrl(portraitUrl);
-  const localCatalog = toLocalAssetUrl(catalogPortrait);
-  const src = [localArt, localPortrait, localCatalog].find((url) => url && !failed.includes(url));
-  return src ? (
-    <img
-      className={`mg-character-art${src === localArt ? " splash" : " portrait"}`}
-      src={src}
-      alt=""
-      decoding="async"
-      onError={() => setFailed((previous) => [...previous, src])}
-    />
-  ) : null;
-}
-
 export function MaterialGuide({ character, client, onBack, planAction }: { character: CatalogCharacter; client: Api; onBack: () => void; planAction: ReactNode }) {
   const [guide, setGuide] = useState<CharacterMaterialGuide | null>(null);
   const [error, setError] = useState(false);
@@ -114,7 +96,7 @@ export function MaterialGuide({ character, client, onBack, planAction }: { chara
   const preview = (guide?.state ?? character.releaseState) === "prerelease";
   const betaNote = preview && guide?.note && /^prerelease\b.*\bmay change\b/i.test(guide.note) ? guide.note : null;
   const detailNote = guide?.note && guide.note !== betaNote ? guide.note : guide?.status === "partial" ? "Some material details are still unavailable." : null;
-  const element = guide?.element?.toLowerCase() ?? "";
+  const element = (guide?.element ?? character.element)?.toLowerCase() ?? "";
   const Element = elements[element] ?? Diamond;
   const Weapon = weapons[guide?.weapon?.toLowerCase() ?? ""] ?? Sword;
   const release = guide?.version || character.version;
@@ -123,7 +105,7 @@ export function MaterialGuide({ character, client, onBack, planAction }: { chara
 
   return (
     <article
-      className="material-guide"
+      className="material-guide character-theme"
       data-element={element}
       aria-labelledby="mg-name"
       aria-busy={isLoading || undefined}
@@ -143,7 +125,9 @@ export function MaterialGuide({ character, client, onBack, planAction }: { chara
       </div>
       <div className="mg-sheet">
         <header className="mg-hero">
-          <CharacterArt artUrl={guide?.artUrl ?? null} portraitUrl={guide?.portraitUrl ?? null} catalogPortrait={character.assetUrl} />
+          <div className="mg-character-art">
+            <CharacterSplash artUrl={guide?.artUrl ?? character.artUrl} pending={isLoading} />
+          </div>
           <div className="mg-edition">
             <StarFour weight="fill" aria-hidden="true" />
             <span>{release ? `Version ${release} · ` : ""}Material guide</span>

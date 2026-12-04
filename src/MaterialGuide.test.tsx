@@ -24,6 +24,26 @@ const planActions = { planStatuses: new Map<string, PlanStatus>(), adding: false
 afterEach(cleanup);
 
 describe("read-only character guide", () => {
+  it("reuses catalog splash art while the guide loads and removes the skeleton on load or error", async () => {
+    const get = vi.fn().mockResolvedValueOnce([{ ...character, artUrl: guide.artUrl, element: guide.element }])
+      .mockResolvedValueOnce(guide);
+    const { container } = render(<CharactersPage client={{ get } as unknown as Api} {...planActions} />);
+    const openGuide = await screen.findByRole("button", { name: "View Anastasya material guide" });
+    const card = container.querySelector(".catalog-splash")!;
+    expect(card.querySelector("img")).toHaveAttribute("src", guide.artUrl);
+    expect(card.querySelector(".rr-sk")).toBeInTheDocument();
+    fireEvent.load(card.querySelector("img")!);
+    expect(card.querySelector(".rr-sk")).toBeNull();
+
+    fireEvent.click(openGuide);
+    const banner = container.querySelector(".mg-character-art")!;
+    expect(banner.querySelector("img")).toHaveAttribute("src", guide.artUrl);
+    expect(banner.querySelector(".rr-sk")).toBeInTheDocument();
+    await screen.findByText("Shivada Jade Sliver");
+    fireEvent.error(banner.querySelector("img")!);
+    expect(banner).toBeEmptyDOMElement();
+  });
+
   it("opens from a focused card, groups named materials with exact quantities, and returns to the same search and focus", async () => {
     const user = userEvent.setup(), get = vi.fn((p: string) => Promise.resolve(p === path(character.id) ? guide : [character]));
     const send = vi.fn(() => Promise.resolve({ changed: false }));
