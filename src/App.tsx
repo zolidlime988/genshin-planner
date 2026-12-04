@@ -289,16 +289,16 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
 const printable = (value: unknown, fallback = "—"): string => typeof value === "string" || typeof value === "number" ? String(value) : fallback;
 function InventoryPage({ data, client, setNotice, refresh, notice }: { data: BootstrapResponse; client: Api; setNotice: (value: string) => void; refresh: () => Promise<void>; notice: string }) {
   const sortOptions: ReadonlyArray<CollectionSortOption<ApiInventoryItem>> = [
+    { value: "needed-desc", label: "Still needed · Highest", compare: (left, right) => sum(right.needed) - sum(left.needed) || compareText(materialName(left), materialName(right)) },
+    { value: "needed-asc", label: "Still needed · Lowest", compare: (left, right) => sum(left.needed) - sum(right.needed) || compareText(materialName(left), materialName(right)) },
     { value: "name-asc", label: "Material name · A to Z", compare: (left, right) => compareText(materialName(left), materialName(right)) },
     { value: "name-desc", label: "Material name · Z to A", compare: (left, right) => compareText(materialName(right), materialName(left)) },
-    { value: "needed-desc", label: "Still needed · Highest", compare: (left, right) => sum(right.needed) - sum(left.needed) },
-    { value: "needed-asc", label: "Still needed · Lowest", compare: (left, right) => sum(left.needed) - sum(right.needed) },
-    { value: "owned-desc", label: "Owned · Highest", compare: (left, right) => sum(right.owned) - sum(left.owned) },
-    { value: "owned-asc", label: "Owned · Lowest", compare: (left, right) => sum(left.owned) - sum(right.owned) },
+    { value: "owned-desc", label: "Owned · Highest", compare: (left, right) => sum(right.owned) - sum(left.owned) || compareText(materialName(left), materialName(right)) },
+    { value: "owned-asc", label: "Owned · Lowest", compare: (left, right) => sum(left.owned) - sum(right.owned) || compareText(materialName(left), materialName(right)) },
   ];
   const kinds = [...new Set(data.inventoryItems.map((item) => materialKindLabel(item.kind)))].sort(compareText);
   const filterOptions: ReadonlyArray<CollectionFilterOption<ApiInventoryItem>> = kinds.map((label) => ({ value: `kind:${label}`, label, group: "Material type", matches: (item) => materialKindLabel(item.kind) === label }));
-  const collection = useCollection(data.inventoryItems, { searchText: (item) => `${materialName(item)} ${materialKindLabel(item.kind)} ${item.kind}`, sortOptions, filterOptions, defaultSort: "name-asc" });
+  const collection = useCollection(data.inventoryItems, { searchText: (item) => `${materialName(item)} ${materialKindLabel(item.kind)} ${item.kind}`, sortOptions, filterOptions, defaultSort: "needed-desc" });
   const save = async (item: ApiInventoryItem, amounts: readonly number[]): Promise<boolean> => {
     try {
       await client.send("PUT", `/api/inventory/${item.materialId}`, { amounts });

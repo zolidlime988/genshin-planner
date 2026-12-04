@@ -504,11 +504,12 @@ describe("Resin Runway UI", () => {
     expect(screen.getByRole("combobox", { name: "Order build queue by" })).toBeInTheDocument();
 
     await user.click(within(primary).getByRole("button", { name: "Inventory" }));
+    const inventoryOrder = screen.getByRole("combobox", { name: "Order inventory by" });
+    expect(inventoryOrder).toHaveAttribute("data-value", "needed-desc");
     const inventorySearch = screen.getByRole("searchbox", { name: "Search inventory" });
     await user.type(inventorySearch, "Material 12");
     expect(screen.getByRole("heading", { name: "Material 12" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Material 1" })).not.toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "Order inventory by" })).toBeInTheDocument();
 
     await user.click(within(primary).getByRole("button", { name: "Domains" }));
     expect(screen.getByRole("searchbox", { name: "Search domains rate table" })).toBeInTheDocument();
