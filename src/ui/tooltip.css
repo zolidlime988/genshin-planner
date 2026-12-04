@@ -19,11 +19,12 @@ button.ui-tooltip-trigger {
 
 .ui-tooltip {
   z-index: 60;
-  max-width: min(252px, calc(100vw - 24px));
-  padding: 8px 11px;
+  width: max-content;
+  max-width: min(304px, calc(100vw - 24px));
+  padding: 12px 14px;
   border: 1px solid #c9a76066;
   border-radius: 9px;
-  background: #14273ef7;
+  background: #14273e;
   color: #f4eee1;
   box-shadow: 0 12px 28px #07132247, 0 2px 6px #07132224;
   pointer-events: auto;
@@ -67,20 +68,75 @@ button.ui-tooltip-trigger {
 
 .ui-tooltip-heading {
   display: block;
-  margin-bottom: 2px;
+  margin-bottom: 6px;
   color: #f0cf88;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 700;
-  letter-spacing: 0.02em;
   line-height: 1.3;
 }
 
 .ui-tooltip-body {
   margin: 0;
   color: #e7eef6;
-  font-size: 11.5px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.craft-breakdown {
+  min-width: min(248px, calc(100vw - 54px));
+  font-size: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.craft-breakdown th,
+.craft-breakdown td {
+  position: static;
+  padding: 4px 0 4px 12px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  text-align: right;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.craft-breakdown th:first-child {
+  padding-left: 0;
+  text-align: left;
+}
+
+.craft-breakdown thead {
+  color: #c2d2e3;
+  font-size: 12px;
   font-weight: 500;
-  line-height: 1.45;
+  border-bottom: 1px solid #3c5067;
+}
+
+.craft-breakdown td {
+  color: #fff;
+  font-weight: 700;
+}
+
+.craft-breakdown .craft-gain { color: #93e5c0; }
+.craft-breakdown .craft-zero { color: #b4c4d6; font-weight: 400; }
+
+.craft-summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 3px;
+  padding-top: 7px;
+  border-top: 1px solid #3c5067;
+  color: #c2d2e3;
+  font-size: 13px;
+}
+
+.craft-summary strong {
+  color: #fff;
+  font-size: 14px;
+  white-space: nowrap;
 }
 
 @keyframes tooltip-enter {

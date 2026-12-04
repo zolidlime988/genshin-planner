@@ -194,7 +194,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .character-tile p, .timeline p { margin: 0 0 7px; color: #66717d; font-size: 12px; }
 .character-tile small { display: block; margin-top: 7px; color: #8b5d24; font-size: 10px; }
 .tile-actions { display: flex; gap: 7px; }
-.tile-actions button, .data-page article button { padding: 7px 11px; border: 1px solid #bda36f; border-radius: 6px; color: #69512b; background: #fff8e9; }
+.tile-actions button { padding: 7px 11px; border: 1px solid #bda36f; border-radius: 6px; color: #69512b; background: #fff8e9; }
 .tile-actions .danger { color: #7d3e3a; border-color: #d3a7a0; }
 .timeline article { display: grid; grid-template-columns: 34px 62px 1fr auto; align-items: center; gap: 13px; padding: 13px 16px; }
 .timeline article > b { font: 24px var(--app-font); }

@@ -1,7 +1,37 @@
 import { useState, type ReactNode } from "react";
 import { Package } from "@phosphor-icons/react";
+import { formatNumber } from "./presentation";
 import { materialLocalAssetUrl, toLocalAssetUrl } from "./shared/assets";
 import { Skeleton } from "./ui/Loading";
+
+export function CraftingBreakdown({ rows, tierOneNeeded }: {
+  rows: readonly { grade: string; crafted: number; needed: number }[];
+  tierOneNeeded?: number;
+}) {
+  return (
+    <>
+      <table className="craft-breakdown">
+        <thead>
+          <tr><th scope="col">Grade</th><th scope="col">Can craft</th><th scope="col">Still needed</th></tr>
+        </thead>
+        <tbody>
+          {rows.map(({ grade, crafted, needed }) => (
+            <tr key={grade}>
+              <th scope="row">{grade}</th>
+              <td className={crafted ? "craft-gain" : "craft-zero"}>{crafted ? `+${formatNumber(crafted)}` : "0"}</td>
+              <td className={needed ? undefined : "craft-zero"}>{formatNumber(needed)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="craft-summary">
+        {tierOneNeeded === undefined ? "Uses surplus lower-tier materials." :
+          tierOneNeeded === 0 ? "Fully covered after crafting" :
+            <>Still needed in Tier 1 units <strong>≈ {formatNumber(tierOneNeeded)}</strong></>}
+      </div>
+    </>
+  );
+}
 
 export function CharacterSplash({ artUrl, pending = false, lazy = false }: {
   artUrl: string | null | undefined;

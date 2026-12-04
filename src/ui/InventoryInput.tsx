@@ -1,5 +1,5 @@
 import { Check, Minus, Plus } from "@phosphor-icons/react";
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 
 import type { ApiInventoryItem } from "../shared/api";
 import { materialName } from "../presentation";
@@ -16,6 +16,7 @@ export function InventoryAmounts({
   item: ApiInventoryItem;
   onSave: (amounts: readonly number[]) => Promise<boolean>;
 }) {
+  const fieldId = useId();
   const tierCount = Math.max(1, item.owned.length, item.needed.length);
   const initialAmounts = Array.from({ length: tierCount }, (_, index) => item.owned[index] ?? 0);
   const isLargeUnit = LARGE_UNIT_KINDS.has(item.kind);
@@ -162,13 +163,13 @@ export function InventoryAmounts({
         const ariaLabel = tierCount === 1 ? `${displayName} owned` : `${displayName} tier ${index + 1} owned`;
 
         return (
-          <label key={index} className="inv-field" title={tierInfo?.title}>
-            <span className="inventory-tier-head">
+          <div key={index} className="inv-field" title={tierInfo?.title}>
+            <label className="inventory-tier-head" htmlFor={`${fieldId}-${index}`}>
               <span className="inv-tier-label">
                 {tierInfo && <i className={`inv-rarity-dot grade-${tierInfo.rarity}`} aria-hidden="true" />}
                 <span>{labelText}</span>
               </span>
-            </span>
+            </label>
             <div className={`inv-input-shell${showStepper ? " has-stepper" : ""}${compactHint ? " has-hint" : ""}`}>
               {showStepper && (
                 <button
@@ -179,10 +180,11 @@ export function InventoryAmounts({
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => stepAmount(index, -1)}
                 >
-                  <Minus size={12} weight="bold" aria-hidden="true" />
+                  <Minus size={16} weight="bold" aria-hidden="true" />
                 </button>
               )}
               <input
+                id={`${fieldId}-${index}`}
                 ref={(node) => { inputRefs.current[index] = node; }}
                 aria-label={ariaLabel}
                 type="text"
@@ -215,11 +217,11 @@ export function InventoryAmounts({
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => stepAmount(index, 1)}
                 >
-                  <Plus size={12} weight="bold" aria-hidden="true" />
+                  <Plus size={16} weight="bold" aria-hidden="true" />
                 </button>
               )}
             </div>
-          </label>
+          </div>
         );
       })}
     </div>

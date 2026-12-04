@@ -157,7 +157,7 @@ export function Tooltip({
         onMouseLeave={scheduleClose}
       >
         {heading && <strong className="ui-tooltip-heading">{heading}</strong>}
-        <p className="ui-tooltip-body">{content}</p>
+        <div className="ui-tooltip-body">{content}</div>
       </div>,
       document.body,
     )

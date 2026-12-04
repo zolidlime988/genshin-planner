@@ -70,6 +70,8 @@ describe("InventoryInput", () => {
 
     render(<InventoryAmounts item={crown} onSave={onSave} />);
     const input = screen.getByLabelText("Crown of Insight owned");
+    await user.click(screen.getByText("Owned"));
+    expect(input).toHaveFocus();
     expect(input).toHaveValue("5");
 
     await user.click(screen.getByRole("button", { name: "Increase Crown of Insight owned" }));

@@ -1,4 +1,4 @@
-import { CharacterSplash, MaterialAssetImage, PageHeader } from "./PresentationParts";
+import { CharacterSplash, CraftingBreakdown, MaterialAssetImage, PageHeader } from "./PresentationParts";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import {
@@ -204,7 +204,7 @@ function MaterialNeeds({ groups }: { groups: Array<[string, MaterialNeed[]]> }) 
                           <Tooltip
                             label={`Includes ${formatNumber(craft)} crafted 3:1`}
                             heading="3:1 Alchemy crafting"
-                            content={`Includes +${formatNumber(craft)} ${grade} crafted upward from surplus lower-tier stock in your Inventory.`}
+                            content={<CraftingBreakdown rows={[{ grade, crafted: craft, needed: miss }]} />}
                             triggerClassName="material-craft-trigger"
                           >
                             <Sparkle className="material-craft-mark" weight="fill" aria-hidden="true" />

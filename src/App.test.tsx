@@ -290,7 +290,7 @@ describe("Resin Runway UI", () => {
     expect(within(gems).getByText("In Progress")).toBeInTheDocument();
     const craftTrigger = within(gems).getByRole("button", { name: "Includes 4 crafted 3:1" });
     fireEvent.mouseEnter(craftTrigger);
-    expect(screen.getByRole("tooltip")).toHaveTextContent("Includes +4 Fragment crafted upward from surplus lower-tier stock in your Inventory.");
+    expect(within(screen.getByRole("tooltip")).getByRole("row", { name: "Fragment +4 0" })).toBeInTheDocument();
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
     for (const [grade, progress] of [["Sliver", "0/1"], ["Fragment", "9/9"], ["Chunk", "0/9"], ["Gemstone", "0/6"]] as const) {
@@ -933,7 +933,12 @@ describe("Resin Runway UI", () => {
     const shortage = screen.getByLabelText("Teachings of Prosperity still needed by tier");
     expect(shortage).toHaveTextContent("4T2");
     expect(shortage).toHaveTextContent("1T3");
-    expect(screen.getByText("3:1 craft")).toBeInTheDocument();
+    await user.click(screen.getByText("3:1 craft"));
+    const tooltip = screen.getByRole("tooltip");
+    expect(within(tooltip).getByRole("row", { name: "Grade Can craft Still needed" })).toBeInTheDocument();
+    expect(within(tooltip).getByRole("row", { name: "Tier 2 0 4" })).toBeInTheDocument();
+    expect(within(tooltip).getByRole("row", { name: "Tier 3 +2 1" })).toBeInTheDocument();
+    expect(tooltip).toHaveTextContent("Still needed in Tier 1 units ≈ 21");
     const tierTwo = screen.getByLabelText("Teachings of Prosperity tier 2 owned");
     await user.clear(tierTwo); await user.type(tierTwo, "7"); await user.tab();
     expect(sent).toContainEqual({ method: "PUT", path: "/api/inventory/prosperity", body: { amounts: [1, 7, 3] } });

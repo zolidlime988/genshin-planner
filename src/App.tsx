@@ -1,4 +1,4 @@
-import { MaterialAssetImage, PageHeader } from "./PresentationParts";
+import { CraftingBreakdown, MaterialAssetImage, PageHeader } from "./PresentationParts";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link, NavigationType, useLocation, useMatches, useNavigate, useNavigationType } from "react-router-dom";
@@ -376,21 +376,7 @@ function InventoryPage({ data, client, setNotice, refresh, notice }: { data: Boo
         const missingTiers = isMultiTier
           ? item.needed.map((amount, index) => ({ amount, index })).filter((entry) => entry.amount > 0)
           : [];
-        const craftedTiers = isMultiTier
-          ? (item.crafted ?? []).map((amount, index) => ({ amount, index })).filter((entry) => entry.amount > 0)
-          : [];
-        const craftedSummary = craftedTiers
-          .map(({ amount, index }) => `+${formatNumber(amount)} ${getMaterialTierMeta(item.kind, index).label}`)
-          .join(", ");
-        const missingSummary = missingTiers
-          .map(({ amount, index }) => `${formatNumber(amount)} ${getMaterialTierMeta(item.kind, index).label}`)
-          .join(", ");
-        const t1Eq = isMultiTier ? tierOneEquivalent(item.needed) : 0;
-        const needTooltip = isMultiTier
-          ? (remainingNeed === 0
-            ? (craftedTiers.length > 0 ? `Covered after 3:1 crafting (${craftedSummary})` : undefined)
-            : `${craftedTiers.length > 0 ? `After 3:1 crafting (${craftedSummary}): ` : ""}${missingSummary} still needed (≈ ${formatNumber(t1Eq)} Tier 1 eq.)`)
-          : undefined;
+        const hasCrafting = isMultiTier && item.crafted?.some((amount) => amount > 0);
         return <article
           key={item.materialId}
           onFocusCapture={() => {
@@ -422,11 +408,18 @@ function InventoryPage({ data, client, setNotice, refresh, notice }: { data: Boo
             ) : (
               <strong>{formatNumber(remainingNeed)}{(item.kind === "experience" || item.kind === "weapon-xp") && " XP"}</strong>
             )}
-            {craftedTiers.length > 0 && needTooltip && (
+            {hasCrafting && (
               <Tooltip
                 label={`3:1 crafting details for ${materialName(item)}`}
                 heading="3:1 Alchemy crafting"
-                content={needTooltip}
+                content={<CraftingBreakdown
+                  rows={Array.from({ length: tierCount }, (_, index) => ({
+                    grade: getMaterialTierMeta(item.kind, index).label,
+                    crafted: item.crafted?.[index] ?? 0,
+                    needed: item.needed[index] ?? 0,
+                  })).filter((row) => row.crafted || row.needed)}
+                  tierOneNeeded={tierOneEquivalent(item.needed)}
+                />}
                 triggerClassName="inv-craft-tag"
               >
                 3:1 craft

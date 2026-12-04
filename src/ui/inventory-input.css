@@ -118,13 +118,14 @@
 }
 
 .inv-step-btn {
-  width: 30px;
-  height: 36px;
+  width: 32px;
+  align-self: stretch;
   flex: 0 0 auto;
   display: grid;
   place-items: center;
   padding: 0;
   border: 0;
+  border-radius: 0;
   background: #f8f3e8;
   color: #5e4b2b;
   transition:
@@ -147,6 +148,11 @@
 
 .inv-step-btn:active:not(:disabled) {
   background: #e6d4b0;
+}
+
+.inv-step-btn:focus-visible {
+  outline: 2px solid #92651e;
+  outline-offset: -3px;
 }
 
 .inv-step-btn:disabled {
@@ -250,13 +256,12 @@ button.ui-tooltip-trigger.inv-craft-tag[aria-expanded="true"],
     min-height: 42px;
   }
 
-  .inv-input-shell input,
-  .inv-step-btn {
+  .inv-input-shell input {
     height: 40px;
   }
 
   .inv-step-btn {
-    width: 34px;
+    width: 40px;
   }
 
   .inventory-levels.is-single.is-large-unit {
