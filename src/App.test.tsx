@@ -237,7 +237,7 @@ describe("Resin Runway UI", () => {
     const gems = within(materials).getByRole("region", { name: "Ascension Gem" });
     expect(within(gems).getByText("Shivada Jade")).toBeInTheDocument();
     expect(within(gems).getByText("In Progress")).toBeInTheDocument();
-    expect(within(gems).getByText("Includes 3:1 crafting · +4 Fragment")).toBeInTheDocument();
+    expect(within(gems).getByLabelText("Includes 4 crafted 3:1")).toBeInTheDocument();
     for (const [grade, progress] of [["Sliver", "0/1"], ["Fragment", "9/9"], ["Chunk", "0/9"], ["Gemstone", "0/6"]] as const) {
       expect(within(gems).getByText(grade).nextElementSibling).toHaveTextContent(progress);
     }

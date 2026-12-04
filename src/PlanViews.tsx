@@ -166,10 +166,6 @@ function MaterialNeeds({ groups }: { groups: Array<[string, MaterialNeed[]]> }) 
           const covVal = covered[0] ?? 0;
           const missVal = missing[0] ?? 0;
           const percent = reqVal > 0 ? Math.min(100, Math.round((covVal / reqVal) * 100)) : 100;
-          const craftedSummary = crafted
-            .map((amount, index) => (amount > 0 ? `+${formatNumber(amount)} ${materialGrades.get(kind)?.[index] ?? `Grade ${index + 1}`}` : null))
-            .filter((part): part is string => part !== null)
-            .join(", ");
           return <li className={`material-need${status === "done" ? " is-done" : ""}`} key={id}>
             <MaterialAssetImage src={imageUrl} materialId={id} />
             <div className="material-need-body">
@@ -182,7 +178,7 @@ function MaterialNeeds({ groups }: { groups: Array<[string, MaterialNeed[]]> }) 
                   </div>
                 )}
               </div>
-              {!singleTier ? <>
+              {!singleTier ? (
                 <dl className="material-grades" aria-label={`${name} progress by grade`}>
                   {required.map((req, index) => {
                     const cov = covered[index] ?? 0;
@@ -193,17 +189,14 @@ function MaterialNeeds({ groups }: { groups: Array<[string, MaterialNeed[]]> }) 
                     const gradeState = miss === 0 ? "is-done" : cov > 0 ? "is-partial" : "is-empty";
                     return <div key={grade} className={gradeState} title={craft > 0 ? `Includes ${formatNumber(craft)} crafted 3:1 from lower tiers` : undefined}>
                       <dt>{grade}</dt>
-                      <dd>{formatNumber(cov)}<span>/{formatNumber(req)}</span></dd>
+                      <dd>
+                        {formatNumber(cov)}<span>/{formatNumber(req)}</span>
+                        {craft > 0 && <Sparkle className="material-craft-mark" weight="fill" aria-label={`Includes ${formatNumber(craft)} crafted 3:1`} />}
+                      </dd>
                     </div>;
                   })}
                 </dl>
-                {craftedSummary && (
-                  <p className="material-craft-note">
-                    <Sparkle weight="fill" aria-hidden="true" />
-                    <span>Includes 3:1 crafting · {craftedSummary}</span>
-                  </p>
-                )}
-              </> : (
+              ) : (
                 <div className="material-single-progress">
                   <div className="material-progress-line">
                     <strong>{formatNumber(covVal)} <small>/ {formatNumber(reqVal)}</small></strong>
