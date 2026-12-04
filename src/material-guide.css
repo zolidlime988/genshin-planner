@@ -17,7 +17,7 @@
 .character-theme[data-element="hydro"] { --mg-accent: #a6d6ff; --mg-ink: #143854; --mg-wash: #1b4775; }
 .character-theme[data-element="dendro"] { --mg-accent: #d0e99c; --mg-ink: #303e2f; --mg-wash: #3c5037; }
 .mg-nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 2px 0 12px; }
-.mg-back { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; padding: 6px 11px; border: 1px solid #d5c6ad; border-radius: 7px; background: #fffcf5; color: #354457; font: 700 13px Manrope, sans-serif; }
+.mg-back { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; padding: 6px 11px; border: 1px solid #d5c6ad; border-radius: 7px; background: #fffcf5; color: #354457; font: 700 13px var(--app-font); }
 .mg-back:hover { background: #fff5de; border-color: #ac8547; }
 .mg-nav :is(.character-plan-button, .plan-status) { min-height: 42px; padding-inline: 12px; font-size: 13px; font-weight: 700; }
 .mg-nav .character-plan-button { background: #946526; }
@@ -30,21 +30,21 @@
 .mg-character-art img { width: 100%; height: 100%; object-fit: contain; object-position: inherit; filter: drop-shadow(0 10px 13px #03132166); }
 .character-theme .splash-skeleton { position: absolute; inset: 0; background-image: linear-gradient(105deg, transparent 25%, #dcefff24 46%, transparent 67%); }
 .mg-character-art .splash-skeleton { mask-image: linear-gradient(90deg, transparent, #000 32%); }
-.mg-edition { position: relative; display: flex; justify-content: center; align-items: center; gap: 10px; margin: 19px 16px 0; color: #f0f4ff; text-shadow: 0 1px 6px #030b16, 0 1px 2px #030b16; font: 600 clamp(10px,1.05vw,14px)/1.4 Georgia, serif; text-transform: uppercase; letter-spacing: .17em; }
+.mg-edition { position: relative; display: flex; justify-content: center; align-items: center; gap: 10px; margin: 19px 16px 0; color: #f0f4ff; text-shadow: 0 1px 6px #030b16, 0 1px 2px #030b16; font: 600 clamp(10px,1.05vw,14px)/1.4 var(--app-font); text-transform: uppercase; letter-spacing: .17em; }
 .mg-edition svg { width: 11px; height: 11px; color: var(--mg-accent); }
 .mg-hero-label { position: relative; align-self: end; max-width: 75%; padding: 24px clamp(24px,4.3vw,64px) clamp(21px,3.3vw,43px); }
-.mg-hero-label h1 { margin: 0; color: #faf9f4; font: normal clamp(35px,5.2vw,78px)/1.02 Georgia, "Times New Roman", serif; font-variant: small-caps; letter-spacing: .025em; overflow-wrap: break-word; text-shadow: 0 2px 10px #061625; }
+.mg-hero-label h1 { margin: 0; color: #faf9f4; font: normal clamp(35px,5.2vw,78px)/1.02 var(--app-font); font-variant: small-caps; letter-spacing: .025em; overflow-wrap: break-word; text-shadow: 0 2px 10px #061625; }
 .mg-hero-label h1:focus { outline: none; }
 .mg-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 13px; }
 .mg-tags:empty { display: none; }
-.mg-tags > span { min-height: 27px; display: inline-flex; align-items: center; gap: 5px; color: #f6f7fb; border: 1px solid #b2c7d45e; border-radius: 20px; padding: 4px 9px; background: #091421d6; font: 700 12px/1.2 Manrope, sans-serif; }
+.mg-tags > span { min-height: 27px; display: inline-flex; align-items: center; gap: 5px; color: #f6f7fb; border: 1px solid #b2c7d45e; border-radius: 20px; padding: 4px 9px; background: #091421d6; font: 700 12px/1.2 var(--app-font); }
 .mg-tags > span > svg { width: 15px; height: 15px; color: var(--mg-accent); }
 .mg-tags > .mg-rarity { border-color: #d4ad6266; }
 .mg-tags > .mg-beta { color: #f9dc9c; border-color: #ebc17880; background: #332a19d9; }
 .mg-stars { display: inline-flex; color: #ffda7d; align-items: center; gap: 1px; }
 .mg-body { position: relative; background: linear-gradient(125deg,#0e1c2d 14%,#111d30 66%,color-mix(in srgb,var(--mg-ink) 68%,#10172a)); padding: 0 clamp(16px,2.7vw,38px) 23px; }
 .mg-overview { padding: 0 0 16px; text-align: center; }
-.mg-overview h2 { color: #eff5ff; margin: 6px 0 3px; font: 500 clamp(20px,2.5vw,33px)/1.15 Georgia, serif; font-variant: small-caps; }
+.mg-overview h2 { color: #eff5ff; margin: 6px 0 3px; font: 500 clamp(20px,2.5vw,33px)/1.15 var(--app-font); font-variant: small-caps; }
 .mg-overview p { margin: 0; color: var(--mg-muted); font-size: 12px; }
 .mg-ornament { display: flex; gap: 11px; align-items: center; justify-content: center; color: var(--mg-accent); }
 .mg-ornament svg { width: 13px; height: 13px; }
@@ -57,7 +57,7 @@
 .mg-group { min-width: 0; align-self: stretch; padding: clamp(12px,1.55vw,22px); background: #cedbea07; border: 1px solid #a1b2cf2d; border-radius: 10px; }
 .mg-group > header { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; margin-bottom: 12px; }
 .mg-group > header > svg { width: 20px; height: 20px; color: var(--mg-accent); }
-.mg-group h2 { margin: 0; color: #f0f5ff; font: 500 clamp(19px,1.9vw,27px)/1.1 Georgia, serif; font-variant: small-caps; letter-spacing: .025em; }
+.mg-group h2 { margin: 0; color: #f0f5ff; font: 500 clamp(19px,1.9vw,27px)/1.1 var(--app-font); font-variant: small-caps; letter-spacing: .025em; }
 .mg-group > header span { color: #b7c7da; font-size: 11px; }
 .mg-group > header::after { content: ""; flex: 1; height: 1px; margin-left: 3px; min-width: 12px; background: var(--mg-line); }
 .mg-common { grid-column: 1 / -1; }
@@ -72,7 +72,7 @@
 .mg-item-art > .material-art { width: 93%; height: 93%; object-fit: contain; padding: 2px 2px 8px; }
 .mg-item-art .mg-stars { position: absolute; bottom: 3px; left: 0; right: 0; justify-content: center; filter: drop-shadow(0 1px 1px #20140b); }
 .mg-item-art .mg-stars svg { width: 8px; height: 8px; }
-.mg-amount { display: block; margin: 6px 0 2px; color: #fbfbfd; font: 700 clamp(17px,1.7vw,25px)/1.15 Manrope, sans-serif; font-variant-numeric: tabular-nums; }
+.mg-amount { display: block; margin: 6px 0 2px; color: #fbfbfd; font: 700 clamp(17px,1.7vw,25px)/1.15 var(--app-font); font-variant-numeric: tabular-nums; }
 .mg-amount.large { font-size: clamp(15px,1.35vw,21px); }
 .mg-item-name { display: block; color: #d4ddeb; overflow-wrap: anywhere; font-size: 11px; line-height: 1.35; }
 .mg-common ul { grid-template-columns: repeat(auto-fit,minmax(min(100%,140px),max-content)); justify-content: center; }

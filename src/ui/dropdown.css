@@ -201,7 +201,7 @@
   padding: 8px 9px 4px;
   color: #8b662d;
   font-size: 10px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
@@ -305,7 +305,7 @@
 }
 
 .rr-dropdown-menu-topbar .rr-dropdown-option-label {
-  font: 600 15px Georgia, serif;
+  font: 600 15px var(--app-font);
 }
 
 .rr-dropdown-menu-compact .rr-dropdown-option {

@@ -161,7 +161,7 @@
   background: #f3ead6;
   color: #7c5922;
   font-size: 10px;
-  font-weight: 800;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
 }
@@ -203,7 +203,7 @@
 }
 
 .inv-need-chip b {
-  font-weight: 800;
+  font-weight: 700;
   color: #213245;
 }
 

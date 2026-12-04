@@ -1,8 +1,8 @@
-.settings-subtitle { margin: 7px 0 0; font: 22px Georgia, serif; }
+.settings-subtitle { margin: 7px 0 0; font: 22px var(--app-font); }
 .master-sync { min-width: 0; border: 1px solid #dbccb4; border-radius: 13px; background: #fffcf6; color: #233345; box-shadow: 0 5px 16px #43270b0c; }
 .master-sync-heading { display: flex; justify-content: space-between; align-items: center; gap: 18px; padding: 20px 22px 15px; }
-.master-sync-heading .sync-eyebrow { margin: 0 0 4px; font-size: 10px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: #795729; }
-.master-sync h2, .sync-history h3 { margin: 0; font-family: Georgia, serif; color: #1a2b3c; }
+.master-sync-heading .sync-eyebrow { margin: 0 0 4px; font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #795729; }
+.master-sync h2, .sync-history h3 { margin: 0; color: #1a2b3c; }
 .master-sync h2 { font-size: 25px; }
 .master-sync-heading p { margin: 6px 0 0; color: #576578; font-size: 13px; line-height: 1.5; }
 .sync-now { display: inline-flex; gap: 6px; align-items: center; justify-content: center; white-space: nowrap; min-height: 38px; }
@@ -34,7 +34,7 @@
 .sync-table th:last-child, .sync-table td:last-child { padding-right: 12px; }
 .sync-table-wrap .sync-loading-more, .sync-table-wrap .sync-error, .sync-table-wrap .sync-infinite-sentinel, .sync-table-wrap .sync-end { padding-inline: 12px; padding-bottom: 12px; }
 .sync-table small { margin-top: 3px; overflow-wrap: anywhere; }
-.sync-status { display: inline-block; padding: 3px 8px; border-radius: 5px; font-size: 11px; font-weight: 800; }
+.sync-status { display: inline-block; padding: 3px 8px; border-radius: 5px; font-size: 11px; font-weight: 700; }
 .sync-succeeded { color: #275a41; background: #e1eee3; } .sync-failed { color: #933b2a; background: #f8e2db; }
 .sync-queued, .sync-running { color: #285574; background: #dfebf4; }
 .sync-change-toggle { display: inline-flex; align-items: center; gap: 5px; padding: 2px 0; border: 0; background: transparent; font-weight: 700; color: #735021; }
