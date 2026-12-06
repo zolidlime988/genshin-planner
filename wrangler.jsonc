@@ -40,5 +40,63 @@
     "enabled": true,
     "head_sampling_rate": 1,
     "logs": { "invocation_logs": false }
+  },
+  "env": {
+    "production": {
+      "name": "resin-runway",
+      "workflows": [
+        {
+          "binding": "LUNARIS_SYNC",
+          "name": "resin-runway-lunaris-sync",
+          "class_name": "MasterSyncWorkflow"
+        }
+      ],
+      "triggers": {
+        "crons": [
+          "17 */6 * * *",
+          "*/5 * * * *"
+        ]
+      },
+      "vars": {
+        "APP_ENV": "production",
+        "DEV_USER_EMAIL": "",
+        "APP_ORIGIN": "https://genshin-planner.chinonline.cc"
+      },
+      "images": {
+        "binding": "IMAGES"
+      },
+      "ratelimits": [
+        {
+          "name": "LINE_TEST_LIMIT",
+          "namespace_id": "1001",
+          "simple": {
+            "limit": 1,
+            "period": 60
+          }
+        }
+      ],
+      "d1_databases": [
+        {
+          "binding": "RESIN_DB",
+          "database_name": "resin-runway",
+          "database_id": "fa742142-740e-427d-8591-1ca1dec108b2",
+          "migrations_dir": "./drizzle"
+        }
+      ],
+      "r2_buckets": [
+        {
+          "binding": "RESIN_ASSETS",
+          "bucket_name": "resin-runway-assets"
+        }
+      ],
+      "routes": [
+        {
+          "pattern": "genshin-planner.chinonline.cc",
+          "custom_domain": true
+        }
+      ],
+      "workers_dev": false,
+      "preview_urls": false
+    }
   }
 }
