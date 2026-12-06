@@ -75,7 +75,7 @@ export type Brief = ReturnType<typeof morningBrief>;
 export type BriefAssets = {
   icons: (string | null)[];
   portraits: (string | null)[];
-  actions: string[];
+  actions: string[] | null;
 };
 export const taskHint = "Tap a task in LINE to check it off.";
 export function flexMessage(brief: Brief, origin: string, assets: BriefAssets, feedback?: string) {
@@ -157,11 +157,11 @@ export function flexMessage(brief: Brief, origin: string, assets: BriefAssets, f
     ]);
     const items = group.rows.map((row) => {
       const icon = assets.icons[row.index];
-      const data = assets.actions[row.index];
-      if (!data) throw new Error("Missing check action");
+      const data = assets.actions?.[row.index];
+      if (assets.actions && !data) throw new Error("Missing check action");
       return {
         ...line([
-          {
+          ...(data ? [{
             ...stack([]),
             width: "17px",
             height: "17px",
@@ -169,7 +169,7 @@ export function flexMessage(brief: Brief, origin: string, assets: BriefAssets, f
             cornerRadius: "4px",
             borderWidth: "1px",
             borderColor: "#708399",
-          },
+          }] : []),
           ...(icon ? [image(icon, "30px")] : []),
           {
             ...stack(
@@ -197,7 +197,7 @@ export function flexMessage(brief: Brief, origin: string, assets: BriefAssets, f
         paddingStart: "9px",
         paddingTop: "10px",
         paddingBottom: "8px",
-        action: { type: "postback", label: "Check task", data },
+        ...(data ? { action: { type: "postback", label: "Check task", data } } : {}),
       };
     });
     return { ...stack([identity, ...items]), paddingAll: "14px", paddingBottom: "8px" };
@@ -252,7 +252,7 @@ export function flexMessage(brief: Brief, origin: string, assets: BriefAssets, f
       footer: {
         ...stack(
           [
-            ...(blocks.length ? [text(taskHint, "xs", gray)] : []),
+            ...(blocks.length && assets.actions ? [text(taskHint, "xs", gray)] : []),
             {
               ...text("Record drops in Inventory", "sm", "#79531B", true),
               decoration: "underline",

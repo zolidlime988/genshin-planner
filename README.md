@@ -61,6 +61,8 @@ The card groups the next five unchecked tasks by character. Its progress bars re
 
 In a one-to-one LINE chat, tapping a task records its scheduled runs and returns a refreshed card using the [LINE reply API](https://developers.line.biz/en/reference/messaging-api/#send-reply-message). The webhook verifies both the LINE signature and a task signature bound to the account, date, revision and run cost. An old card only refreshes the schedule. Only subscribed friends can check tasks. Use Dashboard to uncheck tasks and Inventory to record drops. If a reply fails after a successful check, the check persists. A second tap cannot spend Resin twice.
 
+In **Settings → LINE Notifications**, **Test connection** checks whether the Official Account can [read your LINE profile](https://developers.line.biz/en/reference/messaging-api/#get-profile). It sends nothing and leaves friendship and consent unchanged. **Send test notification** pushes one labeled, read-only Morning Brief to the signed-in friend, even with daily messages off. It uses the channel's message quota and leaves scheduled deliveries alone. The `LINE_TEST_LIMIT` binding [limits](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/) test attempts to one per account per minute at each Cloudflare location. Check the chat to confirm receipt.
+
 Set `ADMIN_ACCOUNT_IDENTIFIER=LINE` and store `ADMIN_ACCOUNT_ID` as the exact provider-scoped User ID, not the public username. No other provider or email is supported yet. Both values must match to view history and run Master sync. Admin status never grants access to another account's game data.
 
 ```sh

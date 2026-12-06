@@ -2,7 +2,7 @@ import { bodyLimit } from "hono/body-limit";
 import { backupLimit } from "./shared/backup";
 import { exportBackup, restoreBackup } from "./server/db/backup";
 import { serveBriefIcon, servePortrait } from "./server/brief-icons";
-import { briefCron, dispatchBriefs, notifications, webhook } from "./server/notifications";
+import { briefCron, dispatchBriefs, notifications, testNotifications, webhook } from "./server/notifications";
 import { Hono } from "hono";
 
 import { createApiApp } from "./server/api/app";
@@ -61,6 +61,8 @@ app.all("/api/*", async (context) => {
     account: async (req, user) => {
       const path = new URL(req.url).pathname;
       const db = context.env.RESIN_DB;
+      if (path === "/api/account/notifications" && req.method === "POST")
+        return testNotifications(req, context.env, user);
       if (path === "/api/account/notifications" && ["GET", "PUT"].includes(req.method))
         return notifications(req, context.env, user);
       if (path === "/api/account/export" && req.method === "GET")

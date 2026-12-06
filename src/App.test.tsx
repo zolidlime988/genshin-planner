@@ -1238,6 +1238,49 @@ it("keeps Master data out of a regular account and saves explicit LINE opt-in", 
   expect(screen.getByRole("button", { name: "Restore from file" })).toBeEnabled();
 });
 
+it("tests LINE without opting in, shows feedback, and prevents duplicate clicks", async () => {
+  const user = userEvent.setup();
+  const get = vi.fn().mockResolvedValue({ configured: true, friend: true, enabled: false, time: "08:00" });
+  let finish!: (result: { message: string }) => void;
+  const send = vi.fn().mockResolvedValueOnce({ message: "Profile verified" })
+    .mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }))
+    .mockRejectedValueOnce(new Error("Wait a minute"));
+  render(<App initialData={{ ...dashboard, user: { ...dashboard.user, role: "user", provider: "LINE" } }}
+    client={{ ...client, get, send }} />, "/settings");
+  const check = await screen.findByRole("button", { name: "Test connection" });
+  const push = screen.getByRole("button", { name: "Send test notification" });
+  expect(send).not.toHaveBeenCalled();
+  await user.click(check);
+  expect(send).toHaveBeenLastCalledWith("POST", "/api/account/notifications", { action: "test-connection" });
+  expect(await screen.findByText("Profile verified")).toBeVisible();
+  await user.dblClick(push);
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(send).toHaveBeenLastCalledWith("POST", "/api/account/notifications", { action: "send-test" });
+  expect(push).toBeDisabled();
+  expect(check).toBeDisabled();
+  expect(screen.getByText("Sending test notification…")).toBeVisible();
+  finish({ message: "LINE accepted the request" });
+  expect(await screen.findByText("LINE accepted the request")).toBeVisible();
+  await user.click(push);
+  expect(await screen.findByText("Wait a minute")).toHaveAttribute("role", "alert");
+  expect(screen.queryByText("LINE accepted the request")).toBeNull();
+  expect(screen.getByRole("switch", { name: "Daily Morning Brief" })).toHaveAttribute("aria-checked", "false");
+  expect(screen.getByText("No message scheduled")).toBeVisible();
+});
+
+it.each([
+  ["DEV", false, false, false],
+  ["LINE", false, true, false],
+  ["LINE", true, false, true],
+] as const)("limits LINE tests for %s (configured %s, friend %s)", async (provider, configured, friend, canCheck) => {
+  const get = vi.fn().mockResolvedValue({ configured, friend, enabled: false, time: "08:00" });
+  render(<App initialData={{ ...dashboard, user: { ...dashboard.user, role: "user", provider } }}
+    client={{ ...client, get }} />, "/settings");
+  const check = await screen.findByRole("button", { name: "Test connection" });
+  expect(check).toHaveProperty("disabled", !canCheck);
+  expect(screen.getByRole("button", { name: "Send test notification" })).toBeDisabled();
+});
+
 it("reviews a backup for the signed-in account before any replacement", async () => {
   const current = { plans: 2, weapons: 1, inventory: 6, checks: 0, imports: 0 };
   const review = { accountId: "dest", revision: 5, digest: "hash", current, incoming: { ...current, plans: 4 } };

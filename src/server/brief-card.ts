@@ -13,12 +13,14 @@ const bind = (userId: string, subject: string, payload: string) =>
 const fingerprint = (row: Brief["rows"][number]) =>
   digest(JSON.stringify([row.id, row.runs, row.resin, row.discounted]));
 
-export async function buildCard(env: BriefEnv, subject: string, state: BootstrapResponse, feedback?: string) {
+export async function buildCard(
+  env: BriefEnv, subject: string, state: BootstrapResponse, options: { feedback?: string; test?: boolean } = {},
+) {
   const brief = morningBrief(state),
     secret = env.LINE_MESSAGING_CHANNEL_SECRET!,
     origin = appOrigin(env)!;
   const [actions, icons, portraits] = await Promise.all([
-    Promise.all(
+    options.test ? null : Promise.all(
       brief.rows.map(async (row) => {
         const payload = ["rr1", brief.date, state.revision, await fingerprint(row)].join(".");
         return payload + "." + (await signBrief(secret, bind(state.user.id, subject, payload)));
@@ -27,7 +29,7 @@ export async function buildCard(env: BriefEnv, subject: string, state: Bootstrap
     Promise.all(brief.rows.map((row) => publishIcon(env.RESIN_ASSETS, row.icon, origin))),
     Promise.all(brief.groups.map((g) => publishPortrait(env.RESIN_ASSETS, env.IMAGES, g.portrait, origin, secret))),
   ]);
-  return flexMessage(brief, origin, { actions, icons, portraits }, feedback);
+  return flexMessage(brief, origin, { actions, icons, portraits }, options.test ? "Test notification · Read-only" : options.feedback);
 }
 
 const checkEvent = z.object({
@@ -88,7 +90,7 @@ export async function handleTaskPostback(env: BriefEnv, raw: unknown) {
       break;
     }
   }
-  const card = await buildCard(env, subject, state, feedback);
+  const card = await buildCard(env, subject, state, { feedback });
   const response = await fetch("https://api.line.me/v2/bot/message/reply", {
     method: "POST",
     headers: { Authorization: "Bearer " + env.LINE_MESSAGING_ACCESS_TOKEN, "Content-Type": "application/json" },

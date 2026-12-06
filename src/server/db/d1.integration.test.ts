@@ -16,6 +16,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { getPlatformProxy } from "wrangler";
 import { createD1Store } from "./store";
 import { createApiApp } from "../api/app";
+import worker from "../../worker";
 import { discoverCharacters } from "../providers/discover-characters";
 import { lunarisFeed } from "../../test/master-sync-fixtures";
 import { getCharacterMaterialGuide } from "./character-material-guide";
@@ -314,6 +315,58 @@ it("verifies LINE OAuth, reserves one brief per day, handles signed blocks and l
     await expect(resolveIdentity(req,env)).rejects.toMatchObject({status:401});
   } finally { fetchMock.mockRestore(); await proxy.dispose(); }
 },30000);
+
+it("checks the signed-in LINE profile and pushes only a read-only test without scheduling a brief", async () => {
+  const proxy = await getPlatformProxy<Env>({ persist: { path: resolve(await fixture(), "v3") } });
+  const line = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected network call"));
+  try {
+    const origin = "https://app.test", subject = "U" + "a".repeat(32), id = "dev:demo@resin.runway";
+    const env = { ...proxy.env, APP_ORIGIN: origin, LINE_MESSAGING_CHANNEL_SECRET: "secret", LINE_MESSAGING_ACCESS_TOKEN: "test" };
+    const db = env.RESIN_DB;
+    const invoke = (action: string, headers: Record<string,string> = {}, extra = {}) => worker.fetch(
+      new Request(origin + "/api/account/notifications", {
+        method: "POST", body: JSON.stringify({ action, ...extra }),
+        headers: { origin, "X-Account": encodeURIComponent(id), Cookie: "__Host-rr=test", ...headers },
+      }) as Parameters<typeof worker.fetch>[0], env, {} as ExecutionContext,
+    );
+    expect((await invoke("send-test")).status).toBe(401);
+    await db.prepare("INSERT INTO line_accounts(subject,user_id,display_name) VALUES(?,?,'Guest')").bind(subject,id).run();
+    await db.prepare("INSERT INTO sessions VALUES(?,?,?)").bind(await digest("test"),id,Date.now()+60000).run();
+    expect((await invoke("send-test", { origin: "https://other.test" })).status).toBe(403);
+    expect((await invoke("send-test", { "X-Account": "other" })).status).toBe(401);
+    expect((await invoke("send-test", { "X-Account": "" })).status).toBe(403);
+    expect((await invoke("send-test", {}, { to: "someone-else" })).status).toBe(422);
+    expect((await invoke("send-test")).status).toBe(409);
+    expect(line).not.toHaveBeenCalled();
+
+    line.mockResolvedValueOnce(Response.json({ userId: subject, displayName: "Private" }));
+    const check = await invoke("test-connection");
+    expect(check.status).toBe(200);
+    expect(await check.text()).not.toMatch(/Private|Uaaaa/);
+    expect(line.mock.lastCall?.[0]).toBe("https://api.line.me/v2/bot/profile/" + subject);
+    expect(await db.prepare("SELECT friend FROM line_accounts").first()).toEqual({ friend: 0 });
+    line.mockResolvedValueOnce(new Response(null, { status: 401 }));
+    expect((await invoke("test-connection")).status).toBe(502);
+    line.mockResolvedValueOnce(new Response(null, { status: 404 }));
+    expect((await invoke("test-connection")).status).toBe(409);
+
+    await db.prepare("UPDATE line_accounts SET friend=1").run();
+    const before = await db.prepare("SELECT * FROM line_accounts").first();
+    line.mockClear().mockResolvedValueOnce(Response.json({}));
+    expect((await invoke("send-test")).status).toBe(200);
+    const [url, init] = line.mock.lastCall!;
+    expect(url).toBe("https://api.line.me/v2/bot/message/push");
+    expect(JSON.parse(init!.body as string)).toMatchObject({ to: subject, messages: [{ type: "flex" }] });
+    expect(init?.body).toContain("Test notification");
+    expect(init?.body).toContain("Today’s farming");
+    expect(init?.body).not.toMatch(/postback|Tap a task/);
+    expect(await db.prepare("SELECT * FROM line_accounts").first()).toEqual(before);
+    expect(await db.prepare("SELECT 1 FROM brief_deliveries").first()).toBeNull();
+    env.LINE_TEST_LIMIT = { limit: async () => ({ success: false }) };
+    expect((await invoke("send-test")).status).toBe(429);
+    expect(line).toHaveBeenCalledTimes(1);
+  } finally { line.mockRestore(); await proxy.dispose(); }
+}, 30000);
 
 it("restores cross-account including Undo and daily checks, rejects stale reviews and isolates both owners",async()=>{
   const proxy = await getPlatformProxy<Env>({persist:{path:resolve(await fixture(),"v3")}});

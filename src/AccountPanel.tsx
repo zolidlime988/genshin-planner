@@ -2,7 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
   Bell,
+  CheckCircle,
   DownloadSimple,
+  PaperPlaneTilt,
+  PlugsConnected,
   Square,
   SignOut,
   UploadSimple,
@@ -145,7 +148,8 @@ const statuses: Record<string, string> = {
 };
 function Notifications({ data, client }: Props) {
   const [state, setState] = useState<NotificationSettings>();
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"save" | "test-connection" | "send-test" | null>(null);
+  const [result, setResult] = useState("");
   const [error, setError] = useState("");
   const zone = data.settings.displayTimeZone;
   const path = "/api/account/notifications";
@@ -168,17 +172,32 @@ function Notifications({ data, client }: Props) {
     };
   }, [client, zone]);
   async function save(enabled: boolean, time: string) {
-    setBusy(true);
+    setBusy("save");
+    setResult("");
     setError("");
     try {
       setState(await client.send<NotificationSettings>("PUT", path, { enabled, time }));
     } catch (e) {
       setError(explain(e));
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
-  const connected = !!state?.configured && state.friend;
+  async function test(action: "test-connection" | "send-test") {
+    setBusy(action);
+    setError("");
+    setResult("");
+    try {
+      const response = await client.send<{ message: string }>("POST", path, { action });
+      setResult(response.message);
+    } catch (e) {
+      setError(explain(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+  const canTest = data.user.provider === "LINE" && !!state?.configured;
+  const connected = canTest && !!state?.friend;
   const label =
     data.user.provider === "DEV"
       ? "Preview only on local accounts"
@@ -208,7 +227,7 @@ function Notifications({ data, client }: Props) {
                 role="switch"
                 aria-checked={state.enabled}
                 aria-label="Daily Morning Brief"
-                disabled={busy || (!connected && !state.enabled)}
+                disabled={!!busy || (!connected && !state.enabled)}
                 onClick={() => void save(!state.enabled, state.time)}
               >
                 <span />
@@ -228,12 +247,12 @@ function Notifications({ data, client }: Props) {
                 ariaLabel="Send time"
                 value={state.time}
                 options={options}
-                disabled={busy || !connected}
+                disabled={!!busy || !connected}
                 onChange={(v) => void save(state.enabled, v)}
               />
             </div>
             <small aria-live="polite">
-              {busy
+              {busy === "save"
                 ? "Saving…"
                 : state.nextAt
                   ? "Next message · " +
@@ -249,6 +268,30 @@ function Notifications({ data, client }: Props) {
                 {state.last.day} · {statuses[state.last.status]}
               </small>
             )}
+            <div className="brief-tests">
+              <div className="account-actions">
+                <button className="account-btn" type="button" disabled={!!busy || !canTest}
+                  onClick={() => void test("test-connection")}>
+                  {busy === "test-connection" ? <Spinner size={18} /> : <PlugsConnected aria-hidden size={18} />}
+                  Test connection
+                </button>
+                <button className="account-btn" type="button" disabled={!!busy || !connected}
+                  onClick={() => void test("send-test")}>
+                  {busy === "send-test" ? <Spinner size={18} /> : <PaperPlaneTilt aria-hidden size={18} />}
+                  Send test notification
+                </button>
+              </div>
+              <small>
+                {data.user.provider === "DEV"
+                  ? "Sign in with LINE on the HTTPS site to run these tests."
+                  : "Checking the connection sends nothing. A test notification sends one read-only Morning Brief without changing your schedule."}
+              </small>
+              <div role="status">
+                {busy === "test-connection" && <small>Checking your LINE connection…</small>}
+                {busy === "send-test" && <small>Sending test notification…</small>}
+                {result && !error && <p><CheckCircle aria-hidden size={18} />{result}</p>}
+              </div>
+            </div>
           </>
         )}
         {error && <p role="alert">{error}</p>}

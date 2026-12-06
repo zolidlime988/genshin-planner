@@ -25,6 +25,13 @@
 .brief-time > :last-child { width:110px; flex:none; }
 .connect-line { color:#205b50; margin-top:10px; font-weight:600; font-size:14px; width:fit-content; }
 .account-controls > small:first-of-type { margin-top:18px; }
+.brief-tests { margin-top:20px; padding-top:18px; border-top:1px solid #eee2cc; }
+.brief-tests .account-btn { min-height:42px; }
+.brief-tests svg { flex:none; }
+.brief-tests small { margin-top:10px; max-width:55ch; }
+.brief-tests [role=status] p { display:flex; align-items:flex-start; gap:7px; color:#155746; }
+.brief-tests [role=status] svg { margin-top:2px; }
+@media(max-width: 560px) { .brief-tests .account-btn { width:100%; } }
 .brief-preview { padding:20px; background:#f4efe5; border-left:1px solid #e8dcc7; border-radius:0 12px 12px 0; display:grid; justify-items:center; align-content:center; gap:10px; }
 .account-kicker { text-transform:uppercase; letter-spacing:.1em; font-weight:700; color:#78592e; font-size:11px; }
 .account-panel .brief-preview article { width:min(100%,344px); min-width:0; background:#fffdf8; border-radius:14px; box-shadow:0 4px 14px #14294317; overflow:hidden; font-size:14px; color:#1c324c; }

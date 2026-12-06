@@ -148,6 +148,77 @@ export function pushStatus(status: number) {
   if (status === 429) return "limited";
   return status >= 500 ? "retry" : "failed";
 }
+
+function push(env: BriefEnv, body: string, retryKey: string) {
+  return fetch("https://api.line.me/v2/bot/message/push", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + env.LINE_MESSAGING_ACCESS_TOKEN,
+      "Content-Type": "application/json",
+      "X-Line-Retry-Key": retryKey,
+    },
+    body,
+    redirect: "error",
+    signal: AbortSignal.timeout(10000),
+  });
+}
+
+const testSchema = z.strictObject({ action: z.enum(["test-connection", "send-test"]) });
+
+function lineTestError(status: number) {
+  if (status === 401 || status === 403)
+    return errorResponse(502, "LINE rejected the messaging credentials. Ask the administrator to check the channel token.");
+  if (status === 429) return errorResponse(429, "LINE quota or rate limit reached. Try again later.");
+  if (status >= 500) return errorResponse(502, "LINE is temporarily unavailable. Try again later.");
+  return errorResponse(502, `LINE rejected the request (HTTP ${status}).`);
+}
+
+export async function testNotifications(req: Request, env: BriefEnv & Pick<Env, "LINE_TEST_LIMIT">, user: Account) {
+  if (user.provider !== "LINE") return errorResponse(403, "Sign in with LINE to test notifications.");
+  if (!ready(env)) return errorResponse(503, "LINE messaging is unavailable.");
+  const input = testSchema.safeParse(await req.json().catch(() => null));
+  if (!input.success) return errorResponse(422, "Choose a notification test.");
+  const db = env.RESIN_DB;
+  const read = () => db.prepare("SELECT subject, friend FROM line_accounts WHERE user_id=?")
+    .bind(user.id).first<Pick<Recipient, "subject" | "friend">>();
+  const row = await read();
+  if (!row || !subjectPattern.test(row.subject)) return errorResponse(409, "Reconnect your LINE account.");
+
+  if (input.data.action === "test-connection") {
+    try {
+      const response = await fetch("https://api.line.me/v2/bot/profile/" + row.subject, {
+        headers: { Authorization: "Bearer " + env.LINE_MESSAGING_ACCESS_TOKEN },
+        redirect: "error",
+        signal: AbortSignal.timeout(10000),
+      });
+      if (response.status === 404)
+        return errorResponse(409, "LINE could not access your profile. Add or unblock the Official Account and reconnect.");
+      if (!response.ok) return lineTestError(response.status);
+      const profile = await response.json<{ userId?: string }>();
+      if (profile?.userId !== row.subject) return errorResponse(502, "LINE could not verify your profile.");
+      // Profile access alone does not prove friendship or change consent.
+      return Response.json({ message: "LINE verified your profile. No message was sent." });
+    } catch {
+      return errorResponse(502, "Could not verify the LINE connection. Try again later.");
+    }
+  }
+
+  if (!row.friend) return errorResponse(409, "Connect the LINE Official Account first.");
+  const limit = await env.LINE_TEST_LIMIT.limit({ key: "resin-runway:test:" + user.id });
+  if (!limit.success) return errorResponse(429, "Wait a minute before sending another test notification.");
+  const data = (await createD1Store(db).bootstrap(user)) as BootstrapResponse;
+  const card = await buildCard(env, row.subject, data, { test: true });
+  const fresh = await read();
+  if (!fresh?.friend || fresh.subject !== row.subject) return errorResponse(409, "Reconnect your LINE account.");
+  try {
+    const response = await push(env, JSON.stringify({ to: row.subject, messages: [card] }), crypto.randomUUID());
+    if (pushStatus(response.status) !== "accepted") return lineTestError(response.status);
+    return Response.json({ message: "LINE accepted the test notification. Check your chat with the Official Account." });
+  } catch {
+    return errorResponse(502, "Could not confirm the send. Check your LINE chat before trying again.");
+  }
+}
+
 type Delivery = { user_id: string; day: string; retry_key: string; attempts: number; message: string | null };
 async function send(env: BriefEnv, job: Delivery, now: number) {
   const db = env.RESIN_DB;
@@ -185,17 +256,7 @@ async function send(env: BriefEnv, job: Delivery, now: number) {
       }
       const fresh = await read();
       if (fresh && fresh.subject === row.subject && fresh.zone === row.zone && fresh.brief_time === row.brief_time) {
-        const response = await fetch("https://api.line.me/v2/bot/message/push", {
-          method: "POST",
-          headers: {
-            Authorization: "Bearer " + env.LINE_MESSAGING_ACCESS_TOKEN,
-            "Content-Type": "application/json",
-            "X-Line-Retry-Key": job.retry_key,
-          },
-          body,
-          redirect: "error",
-          signal: AbortSignal.timeout(10000),
-        });
+        const response = await push(env, body, job.retry_key);
         status = pushStatus(response.status);
       }
     }
