@@ -931,13 +931,15 @@ describe("Resin Runway UI", () => {
     render(<App initialData={tiered} client={client} />);
     await user.click(within(screen.getByRole("navigation", { name: "Primary navigation" })).getByRole("link", { name: "Inventory" }));
     const shortage = screen.getByLabelText("Teachings of Prosperity still needed by tier");
-    expect(shortage).toHaveTextContent("4T2");
-    expect(shortage).toHaveTextContent("1T3");
+    expect(shortage).toHaveTextContent(/^1T34T2$/);
+    expect(screen.getAllByLabelText(/Teachings of Prosperity tier \d owned/).map(input => input.getAttribute("aria-label")))
+      .toEqual([3, 2, 1].map(tier => `Teachings of Prosperity tier ${tier} owned`));
     await user.click(screen.getByText("3:1 craft"));
     const tooltip = screen.getByRole("tooltip");
     expect(within(tooltip).getByRole("row", { name: "Grade Can craft Still needed" })).toBeInTheDocument();
     expect(within(tooltip).getByRole("row", { name: "Tier 2 0 4" })).toBeInTheDocument();
     expect(within(tooltip).getByRole("row", { name: "Tier 3 +2 1" })).toBeInTheDocument();
+    expect(within(tooltip).getAllByRole("rowheader").map(cell => cell.textContent)).toEqual(["Tier 3", "Tier 2"]);
     expect(tooltip).toHaveTextContent("Still needed in Tier 1 units ≈ 21");
     const tierTwo = screen.getByLabelText("Teachings of Prosperity tier 2 owned");
     await user.clear(tierTwo); await user.type(tierTwo, "7"); await user.tab();
@@ -986,22 +988,26 @@ describe("Resin Runway UI", () => {
     render(<App initialData={state} client={liveClient} />);
     await user.click(within(screen.getByRole("navigation", { name: "Primary navigation" })).getByRole("link", { name: "Inventory" }));
 
-    const tier1 = screen.getByLabelText("Vajrada Amethyst Sliver tier 1 owned");
-    const tier2 = screen.getByLabelText("Vajrada Amethyst Sliver tier 2 owned");
+    const fields = screen.getAllByLabelText(/Vajrada Amethyst Sliver tier \d owned/);
+    expect(fields.map(input => input.getAttribute("aria-label")))
+      .toEqual([4, 3, 2, 1].map(tier => `Vajrada Amethyst Sliver tier ${tier} owned`));
+    const tier4 = fields[0]!;
+    const tier3 = fields[1]!;
 
-    await user.click(tier1);
+    await user.click(tier4);
     await user.keyboard("99{Tab}");
-    expect(tier2).toHaveFocus();
+    expect(tier3).toHaveFocus();
+    expect(sent).toContainEqual({ method: "PUT", path: "/api/inventory/vajrada", body: { amounts: [0, 0, 0, 99] } });
     await user.keyboard("45");
-    expect(tier2).toHaveValue("45");
+    expect(tier3).toHaveValue("45");
 
     resolveSave();
     await waitFor(() => expect(screen.getByText(/Vajrada Amethyst Sliver inventory saved/)).toBeInTheDocument());
 
-    // After server refresh drops Still needed to 0, Tier 2 keeps focus and its typed value.
-    expect(tier2).toHaveFocus();
-    expect(tier2).toHaveValue("45");
-    expect(tier1).toHaveValue("99");
+    // After server refresh drops Still needed to 0, Tier 3 keeps focus and its typed value.
+    expect(tier3).toHaveFocus();
+    expect(tier3).toHaveValue("45");
+    expect(tier4).toHaveValue("99");
   });
 
   it("previews Enka and applies only explicitly selected showcase progress", async () => {

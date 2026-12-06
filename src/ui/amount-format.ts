@@ -48,6 +48,11 @@ export function getMaterialTierMeta(kind: string, index: number): MaterialTierMe
   };
 }
 
+// Display the highest grade first while keeping Tier 1 at index 0 in saved amounts.
+export function descendingTierIndices(count: number): number[] {
+  return Array.from({ length: count }, (_, position) => count - 1 - position);
+}
+
 export function tierOneEquivalent(amounts: readonly number[]): number {
   return amounts.reduce((total, amount, index) => total + amount * 3 ** index, 0);
 }

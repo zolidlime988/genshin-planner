@@ -21,7 +21,7 @@ import { AccountPanel, LoginPage } from "./AccountPanel";
 import { MasterSyncPanel } from "./MasterSyncPanel";
 import { gameDayKey } from "./domain/scheduler";
 import { Dropdown, type DropdownOption } from "./ui/Dropdown";
-import { getMaterialTierMeta, tierOneEquivalent } from "./ui/amount-format";
+import { descendingTierIndices, getMaterialTierMeta, tierOneEquivalent } from "./ui/amount-format";
 import { InventoryAmounts } from "./ui/InventoryInput";
 import { Tooltip } from "./ui/Tooltip";
 import {
@@ -410,9 +410,7 @@ function InventoryPage({ data, client, setNotice, refresh, notice }: { data: Boo
         const remainingNeed = sum(item.needed);
         const tierCount = Math.max(1, item.owned.length, item.needed.length);
         const isMultiTier = tierCount > 1;
-        const missingTiers = isMultiTier
-          ? item.needed.map((amount, index) => ({ amount, index })).filter((entry) => entry.amount > 0)
-          : [];
+        const tiers = isMultiTier ? descendingTierIndices(tierCount) : [];
         const hasCrafting = isMultiTier && item.crafted?.some((amount) => amount > 0);
         return <article
           key={item.materialId}
@@ -431,7 +429,9 @@ function InventoryPage({ data, client, setNotice, refresh, notice }: { data: Boo
             <span>Still needed</span>
             {isMultiTier && remainingNeed > 0 ? (
               <div className="inv-need-tiers" aria-label={`${materialName(item)} still needed by tier`}>
-                {missingTiers.map(({ amount, index }) => {
+                {tiers.map((index) => {
+                  const amount = item.needed[index] ?? 0;
+                  if (amount <= 0) return null;
                   const tier = getMaterialTierMeta(item.kind, index);
                   return (
                     <span className="inv-need-chip" key={index} title={`${formatNumber(amount)} ${tier.title}`}>
@@ -450,7 +450,7 @@ function InventoryPage({ data, client, setNotice, refresh, notice }: { data: Boo
                 label={`3:1 crafting details for ${materialName(item)}`}
                 heading="3:1 Alchemy crafting"
                 content={<CraftingBreakdown
-                  rows={Array.from({ length: tierCount }, (_, index) => ({
+                  rows={tiers.map((index) => ({
                     grade: getMaterialTierMeta(item.kind, index).label,
                     crafted: item.crafted?.[index] ?? 0,
                     needed: item.needed[index] ?? 0,

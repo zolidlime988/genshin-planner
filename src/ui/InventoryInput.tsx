@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 
 import type { ApiInventoryItem } from "../shared/api";
 import { materialName } from "../presentation";
-import { formatAmountInput, formatCompactAmount, formatEditableDigits, getMaterialTierMeta, parseAmountInput } from "./amount-format";
+import { descendingTierIndices, formatAmountInput, formatCompactAmount, formatEditableDigits, getMaterialTierMeta, parseAmountInput } from "./amount-format";
 import { Spinner } from "./Loading";
 import "./inventory-input.css";
 
@@ -155,7 +155,8 @@ export function InventoryAmounts({
           {saveState === "saving" ? <><Spinner size={10} />Saving</> : <><Check size={10} weight="bold" />Saved</>}
         </span>
       )}
-      {texts.map((text, index) => {
+      {descendingTierIndices(texts.length).map((index) => {
+        const text = texts[index]!;
         const numericValue = parseAmountInput(text);
         const compactHint = isLargeUnit ? formatCompactAmount(numericValue) : null;
         const tierInfo = tierCount > 1 ? getMaterialTierMeta(item.kind, index) : undefined;
