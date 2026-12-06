@@ -508,6 +508,18 @@ it("checks LINE tasks only for the owner and current revision, replying without 
       return webhook(new Request(env.APP_ORIGIN+"/api/line/webhook",{method:"POST",body,
         headers:{"x-line-signature":createHmac("sha256",secret).update(body).digest("base64")}}),env);
     };
+    const postWithFeedback = async (data: string) => {
+      const start = fetchMock.mock.calls.length;
+      expect((await post(data)).status).toBe(200);
+      const calls = fetchMock.mock.calls.slice(start);
+      expect(calls.map(([url]) => url)).toEqual([
+        "https://api.line.me/v2/bot/chat/loading/start", "https://api.line.me/v2/bot/message/reply",
+      ]);
+      expect(calls[0]?.[1]).toMatchObject({
+        method: "POST", redirect: "manual", body: JSON.stringify({ chatId: subject, loadingSeconds: 20 }),
+        headers: { Authorization: "Bearer test", "Content-Type": "application/json" },
+      });
+    };
     const button=await action(before);
     expect(button.length).toBeLessThan(300);
     expect(button).not.toContain(user.id);
@@ -518,10 +530,11 @@ it("checks LINE tasks only for the owner and current revision, replying without 
     await post(button.replace("rr1.","rr1.0"));
     expect(fetchMock).not.toHaveBeenCalled();
     const oldDay=await action({...before,today:{...before.today,day:"2000-01-01"}});
-    await post(oldDay);
+    await postWithFeedback(oldDay);
     expect((await read()).revision).toBe(before.revision);
     expect(fetchMock.mock.lastCall?.[1]?.body).toContain("Schedule changed");
-    await post(button);
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 429 }));
+    await postWithFeedback(button);
     const after=await read();
     const checked=after.today.tasks.filter(t=>t.checked);
     expect(checked).toHaveLength(1);
@@ -534,7 +547,8 @@ it("checks LINE tasks only for the owner and current revision, replying without 
     const undo = findAction(reply(), "Undo task");
     await post(button);
     expect((await read()).revision).toBe(after.revision);
-    await post(undo);
+    fetchMock.mockRejectedValueOnce(new Error("Loading API unavailable"));
+    await postWithFeedback(undo);
     const undone = await read();
     expect(undone.today.spent).toBe(before.today.spent);
     expect(reply()).toContain("Unchecked · ");
@@ -547,15 +561,15 @@ it("checks LINE tasks only for the owner and current revision, replying without 
     await post(button.replace("rr1.", "rr1t."));
     expect(fetchMock).not.toHaveBeenCalled();
     const testButton = await action(undone, true);
-    await post(testButton);
+    await postWithFeedback(testButton);
     expect(reply()).toContain("Test notification");
     expect((await read()).today.spent).toBe(after.today.spent);
     await post(findAction(reply(), "Undo task"));
     const empty = findAction(reply(), "Empty Resin");
-    await post(empty);
+    await postWithFeedback(empty);
     expect((await read()).today.resinEmpty).toBe(true);
     const restore = findAction(reply(), "Restore Resin");
-    await post(restore);
+    await postWithFeedback(restore);
     await post(empty);
     const restored = await read();
     expect(restored.today.resinEmpty).toBe(false);

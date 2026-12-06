@@ -45,6 +45,22 @@ const briefEvent = z.object({
   postback: z.object({ data: z.string().regex(/^rr1t?\.\d{4}-\d\d-\d\d\.\d{1,16}\.(?:(?:undo-)?[\w-]{43}|empty|restore)\.[\w-]{43}$/) }),
 });
 
+async function showChatLoading(env: BriefEnv, chatId: string) {
+  try {
+    const response = await fetch("https://api.line.me/v2/bot/chat/loading/start", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + env.LINE_MESSAGING_ACCESS_TOKEN, "Content-Type": "application/json" },
+      body: JSON.stringify({ chatId, loadingSeconds: 20 }),
+      redirect: "manual",
+      signal: AbortSignal.timeout(2000),
+    });
+    if (!response.ok) console.warn("LINE loading animation rejected", response.status);
+  } catch {
+    // The feedback is optional. A timeout must never prevent the action or its reply.
+    console.warn("LINE loading animation unavailable");
+  }
+}
+
 // Called only after authenticating the exact webhook bytes. Never use a client-supplied account ID.
 export async function handleBriefPostback(env: BriefEnv, raw: unknown) {
   const parsed = briefEvent.safeParse(raw);
@@ -73,6 +89,8 @@ export async function handleBriefPostback(env: BriefEnv, raw: unknown) {
   )
     return;
 
+  // Start feedback as soon as the tap is authenticated, in parallel with the planner work.
+  const loading = showChatLoading(env, subject);
   const store = createD1Store(env.RESIN_DB);
   const load = async () => (await store.bootstrap(user)) as BootstrapResponse;
   let state = await load();
@@ -104,6 +122,8 @@ export async function handleBriefPostback(env: BriefEnv, raw: unknown) {
   const card = test && state.today.day !== day
     ? { type: "text", text: "This test expired at the game day reset. Send a new test from Settings." }
     : await buildCard(env, subject, state, { feedback, test, ...(recentTask ? { recentTask } : {}) });
+  // LINE dismisses the animation when our reply appears. Keep these requests in order.
+  await loading;
   const response = await fetch("https://api.line.me/v2/bot/message/reply", {
     method: "POST",
     headers: { Authorization: "Bearer " + env.LINE_MESSAGING_ACCESS_TOKEN, "Content-Type": "application/json" },
