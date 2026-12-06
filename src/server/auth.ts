@@ -1,5 +1,6 @@
 import { base64url } from "jose";
 import type { Account } from "../shared/api";
+import { parseAppOrigin } from "./app-origin";
 
 export type AuthenticatedUser = Account;
 export interface LineConfig {
@@ -34,12 +35,7 @@ export function errorResponse(status: number, message: string, code = "ACCOUNT_E
   return Response.json({ error: { code, message } }, { status, headers: privateHeaders });
 }
 export function appOrigin(env: LineConfig) {
-  try {
-    const url = new URL(env.APP_ORIGIN ?? "");
-    return url.protocol === "https:" && url.origin === env.APP_ORIGIN ? url.origin : null;
-  } catch {
-    return null;
-  }
+  return parseAppOrigin(env.APP_ORIGIN)?.origin ?? null;
 }
 export function isAdmin(env: LineConfig, subject: string) {
   return env.ADMIN_ACCOUNT_IDENTIFIER === "LINE" && subjectPattern.test(subject) && env.ADMIN_ACCOUNT_ID === subject;

@@ -24,6 +24,8 @@ Bun runs the TypeScript seed and provider scripts directly. Vite, Vitest, Wrangl
 
 Copy `.dev.vars.example` to `.dev.vars` to use the development seed on loopback. The local profile is a regular user with a message preview. Use the CLI for local master sync. Keep `APP_ENV=production` and `DEV_USER_EMAIL` empty on deployed Workers.
 
+For a Cloudflare Tunnel, set `APP_ORIGIN` in `.dev.vars` to the public HTTPS origin with no trailing slash. Vite allows that exact hostname. Preserve the public Host header and use [LINE Login](#line-accounts-and-daily-messages) through the tunnel. The local account remains loopback-only. If the tunnel URL changes, update both `APP_ORIGIN` and the registered LINE callback URL.
+
 After creating a D1 database, replace the placeholder `database_id` in `wrangler.jsonc`, then run `bun run db:migrate:local` and `bun run db:seed:local` for an empty local database. The seed includes Shenhe, Zhongli, Fischl, a queue, inventory, an owned Calamity Queller, requirement/source mappings, WL 0–11, and the immutable non-artifact/non-Blessing captured rate fixture.
 
 `bun run sync:providers --dry-run` validates the Lunaris manifest, stable and prerelease lists, progression details, material metadata, weapon aggregates, and released domain calendars without writing to D1.

@@ -1,10 +1,21 @@
 import { cloudflare } from "@cloudflare/vite-plugin";
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vite";
+import { defineConfig, loadEnv } from "vite";
+import { unstable_getVarsForDev } from "wrangler";
 
 import { localSyncClock } from "./scripts/local-sync-clock.ts";
+import { parseAppOrigin } from "./src/server/app-origin.ts";
 
-export default defineConfig({
+function allowedHosts(mode: string) {
+  const { CLOUDFLARE_ENV } = loadEnv(mode, process.cwd(), "CLOUDFLARE_ENV");
+  const vars: Record<string, { value: unknown }> = unstable_getVarsForDev(
+    "wrangler.jsonc", undefined, {}, CLOUDFLARE_ENV, true,
+  );
+  const origin = parseAppOrigin(vars.APP_ORIGIN?.value);
+  return origin ? ["terminal.local", origin.hostname] : ["terminal.local"];
+}
+
+export default defineConfig(({ command, mode }) => ({
   build: {
     outDir: "dist",
   },
@@ -13,10 +24,10 @@ export default defineConfig({
   },
   plugins: [react(), cloudflare(), localSyncClock()],
   server: {
-    allowedHosts: ["terminal.local"],
+    allowedHosts: command === "serve" ? allowedHosts(mode) : ["terminal.local"],
     host: "127.0.0.1",
     warmup: {
       clientFiles: ["./src/main.tsx"],
     },
   },
-});
+}));
