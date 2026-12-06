@@ -1,0 +1,46 @@
+import { describe, expect, it } from "vitest";
+import { flexMessage, morningBrief, nextBrief } from "./brief";
+import { gameDayKey } from "../domain/scheduler";
+import type { ApiDailyTask, ApiQueueItem } from "./api";
+
+describe("daily briefs", () => {
+  const next = (at: string, zone: string, time: string, skip?: string) =>
+    new Date(nextBrief(Date.parse(at), zone, time, skip)).toISOString().slice(0, 16);
+  it("keeps the delivery date separate from the 04:00 server reset", () => {
+    expect(next("2026-03-01T00:00Z", "Asia/Bangkok", "08:00")).toBe("2026-03-01T01:00");
+    expect(next("2026-03-01T00:00Z", "Asia/Kathmandu", "08:00")).toBe("2026-03-01T02:15");
+    expect(gameDayKey(new Date("2026-03-01T01:00Z"), "Europe/Paris", 4)).toBe("2026-02-28");
+    expect(next("2026-03-01T01:30Z", "Asia/Bangkok", "10:00", "2026-03-01")).toBe("2026-03-02T03:00");
+  });
+  it("moves past a DST gap and skips a repeated slot after sending", () => {
+    expect(next("2026-03-08T05:00Z", "America/New_York", "02:30")).toBe("2026-03-08T07:00");
+    expect(next("2026-11-01T05:30Z", "America/New_York", "01:30", "2026-11-01")).toBe("2026-11-02T06:30");
+  });
+  it("distinguishes empty states and limits the card without losing the total", () => {
+    const today = { day: "2026-03-01", spent: 40, budget: 180, tasks: [] };
+    const queue = [{ id: "p", name: "Shenhe" } as ApiQueueItem];
+    const tasks = Array.from(
+      { length: 8 },
+      (_, i) =>
+        ({
+          planId: "p",
+          kind: "mastery",
+          sourceId: "domain",
+          runs: 1,
+          materialName: String(i),
+          checked: i === 0,
+          resin: 20,
+        }) as ApiDailyTask,
+    );
+    expect(morningBrief({ today, queue: [] }).empty).toMatch(/No active/);
+    expect(morningBrief({ today, queue }).empty).toMatch(/No farming/);
+    expect(morningBrief({ today: { ...today, tasks: tasks.slice(0, 1) }, queue }).empty).toMatch(/checked off/);
+    const brief = morningBrief({ today: { ...today, tasks }, queue });
+    expect(brief.rows.map((r) => r.material)).toEqual(["1", "2", "3", "4", "5"]);
+    expect(brief.more).toBe(2);
+    const message = flexMessage(brief, "https://app.test", ["https://app.test/a.png"]);
+    expect(message.altText).toContain("7 tasks · 140 Resin left");
+    expect(JSON.stringify(message)).toContain("Shenhe");
+    expect(JSON.stringify(message)).toContain("a.png");
+  });
+});

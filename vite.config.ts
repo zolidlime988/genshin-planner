@@ -14,7 +14,7 @@ export default defineConfig({
   plugins: [react(), cloudflare(), localSyncClock()],
   server: {
     allowedHosts: ["terminal.local"],
-    host: "0.0.0.0",
+    host: "127.0.0.1",
     warmup: {
       clientFiles: ["./src/main.tsx"],
     },

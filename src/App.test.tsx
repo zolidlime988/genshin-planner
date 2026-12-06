@@ -17,7 +17,7 @@ const shenhe: ApiQueueItem = {
 const zhongli: ApiQueueItem = { ...shenhe, id: "zhongli", characterId: "10000030", name: "Zhongli", imageUrl: "https://api.lunaris.moe/data/assets/avataricon/UI_AvatarIcon_Zhongli.webp", releaseVersion: "1.1", priority: "Next", orderIndex: 1, roleLabel: "Shield", current: { level: 20, ascension: 1, talents: [1, 1, 1] }, target: { level: 90, ascension: 6, talents: [8, 8, 8] }, weapon: null, estimate: { expectedResin: 3020, bestResin: 2500, conservativeResin: 3800, blockers: ["Obtain Cor Lapis outside resin farming"], canStartDate: "2026-10-12", completionDate: "2026-12-14", allocationMissing: { mora: [2_000_000] } } };
 const dashboard: DashboardViewModel = {
   inactivePlans: [], revision: 1, today: { day: "2026-12-03", spent: 0, budget: 180, tasks: [] },
-  user: { id: "demo", email: "demo@resin.runway" },
+  user: { id: "demo", displayName: "Demo", provider: "DEV", role: "admin" },
   settings: { worldLevel: 8, adventureRank: 60, serverRegion: "Asia", serverTimeZone: "Asia/Bangkok", displayTimeZone: "Asia/Bangkok", resinPerDay: 180, resinCap: 200, weeklyDiscountedClaims: 3, remainingDiscountedClaims: 3, enkaUid: null },
   queueMode: "automatic", queue: [shenhe, zhongli], inventory: { mora: [100_000] },
   inventoryItems: [{ materialId: "mora", name: "Mora", kind: "currency", imageUrl: "https://enka.network/ui/UI_ItemIcon_202.png", owned: [100_000], needed: [3_900_000], source }],
@@ -1219,4 +1219,51 @@ describe("plan lifecycle", () => {
     expect(screen.queryByText(/Obtain 202 Chimeric Core outside Resin activities/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Obtain 168 Fairy Wormwood outside Resin activities/)).not.toBeInTheDocument();
   });
+});
+
+it("keeps Master data out of a regular account and saves explicit LINE opt-in", async () => {
+  const user = userEvent.setup();
+  const state = { configured: true, friend: true, enabled: false, time: "08:00", nextAt: null, last: null };
+  const get = vi.fn().mockResolvedValue(state);
+  const send = vi.fn().mockResolvedValue({ ...state, enabled: true, nextAt: Date.now() });
+  render(<App initialData={{ ...dashboard, user: { ...dashboard.user, role: "user", provider: "LINE" } }}
+    client={{ ...client, get, send }} />, "/settings");
+  const toggle = await screen.findByRole("switch", { name: "Daily Morning Brief" });
+  expect(toggle).toHaveAttribute("aria-checked", "false");
+  expect(get).not.toHaveBeenCalledWith("/api/master-sync/runs");
+  expect(screen.queryByText("Master data")).not.toBeInTheDocument();
+  await user.click(toggle);
+  expect(send).toHaveBeenCalledWith("PUT", "/api/account/notifications", { enabled: true, time: "08:00" });
+  expect(await screen.findByText(/Next message/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Restore from file" })).toBeEnabled();
+});
+
+it("reviews a backup for the signed-in account before any replacement", async () => {
+  const current = { plans: 2, weapons: 1, inventory: 6, checks: 0, imports: 0 };
+  const review = { accountId: "dest", revision: 5, digest: "hash", current, incoming: { ...current, plans: 4 } };
+  const send = vi.fn().mockResolvedValueOnce(review).mockRejectedValueOnce(new Error("Review the backup again."));
+  const get = vi.fn().mockResolvedValue({ enabled: false, configured: false, time: "08:00" });
+  const modal = HTMLDialogElement.prototype;
+  const original = Object.getOwnPropertyDescriptor(modal, "showModal");
+  modal.showModal = function () { this.open = true; };
+  try {
+    const { container } = render(<App
+      initialData={{ ...dashboard, user: { id: "dest", displayName: "Destination", provider: "LINE", role: "user" } }}
+      client={{ ...client, get, send }} />, "/settings");
+    const user = userEvent.setup();
+    await user.upload(container.querySelector<HTMLInputElement>("input[type=file]")!,
+      new File(['{"version":1}'], "backup.json", { type: "application/json" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Review backup" }));
+    expect(dialog.getByText("Destination")).toBeVisible();
+    expect(dialog.getByRole("button", { name: "Download backup" })).toBeEnabled();
+    expect(send).toHaveBeenCalledExactlyOnceWith("POST", "/api/account/restore/preview", { file: { version: 1 } });
+    await user.click(dialog.getByRole("button", { name: "Replace game data" }));
+    expect(send).toHaveBeenLastCalledWith("POST", "/api/account/restore", {
+      file: { version: 1 }, confirmation: { replace: true, accountId: "dest", digest: "hash", revision: 5 },
+    });
+    expect(await dialog.findByRole("alert")).toHaveTextContent("Review the backup again.");
+  } finally {
+    if (original) Object.defineProperty(modal, "showModal", original);
+    else Reflect.deleteProperty(modal, "showModal");
+  }
 });

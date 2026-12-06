@@ -38,7 +38,10 @@ const planPatchSchema = planFieldsSchema.partial().superRefine((value, context) 
   if (!monotonic.success) for (const issue of monotonic.error.issues) context.addIssue({ code: "custom", message: issue.message, path: issue.path });
 });
 
-const settingsSchema = z.object({ worldLevel: z.number().int().min(0).max(11).optional(), adventureRank: z.number().int().min(1).max(60).optional(), serverRegion: z.enum(["America", "Europe", "Asia", "TW_HK_MO"]).optional(), serverTimeZone: z.string().min(1).optional(), displayTimeZone: z.string().min(1).optional(), resinPerDay: z.number().int().min(0).max(360).optional(), resinCap: z.number().int().min(160).max(200).optional(), weeklyDiscountedClaims: z.number().int().min(0).max(3).optional(), remainingDiscountedClaims: z.number().int().min(0).max(3).optional(), enkaUid: z.string().regex(/^\d+$/).optional(), preferences: z.record(z.string(), z.unknown()).optional() }).refine((value) => Object.keys(value).length > 0, "At least one setting is required");
+export const zoneSchema = z.string().max(80).refine(zone => {
+  try { new Intl.DateTimeFormat("en", { timeZone: zone }); return true; } catch { return false; }
+}, "Unknown time zone");
+const settingsSchema = z.object({ worldLevel: z.number().int().min(0).max(11).optional(), adventureRank: z.number().int().min(1).max(60).optional(), serverRegion: z.enum(["America", "Europe", "Asia", "TW_HK_MO"]).optional(), serverTimeZone: zoneSchema.optional(), displayTimeZone: zoneSchema.optional(), resinPerDay: z.number().int().min(0).max(360).optional(), resinCap: z.number().int().min(160).max(200).optional(), weeklyDiscountedClaims: z.number().int().min(0).max(3).optional(), remainingDiscountedClaims: z.number().int().min(0).max(3).optional(), enkaUid: z.string().regex(/^\d+$/).optional(), preferences: z.record(z.string(), z.unknown()).optional() }).refine((value) => Object.keys(value).length > 0, "At least one setting is required");
 const enkaPreviewRequestSchema = z.object({ uid: z.string().regex(/^\d+$/) });
 const enkaApplySchema = z.object({ previewId: z.string().min(1), selectedPlanIds: z.array(z.string().min(1)).default([]), selectedCharacterIds: z.array(z.string().regex(/^\d+$/)).default([]) });
 const revision = z.number().int().nonnegative();
@@ -90,7 +93,7 @@ const parseBody = async <T extends z.ZodType>(request: Request, schema: T): Prom
     : Response.json({ error: { code: "VALIDATION_ERROR", message: "Request data did not match the required contract", issues: parsed.error.issues } }, { status: 422 });
 };
 
-export function createApiApp(options: Readonly<{ store: ApiStore; identity: IdentityResolver; assets?: AssetStore; masterSync?: { history(cursor: string | null): Promise<SyncHistory>; start(): Promise<SyncStart> } }>) {
+export function createApiApp(options: Readonly<{ store: ApiStore; identity: IdentityResolver; assets?: AssetStore; account?: (request: Request, user: AuthenticatedUser) => Promise<Response>; masterSync?: { history(cursor: string | null): Promise<SyncHistory>; start(): Promise<SyncStart> } }>) {
   const app = new Hono<AppBindings>();
   app.onError((error) => {
     if (error instanceof HTTPException) return failure(error.status === 409 ? "PLANNER_CONFLICT" : "REQUEST_ERROR", error.message, error.status);
@@ -99,13 +102,27 @@ export function createApiApp(options: Readonly<{ store: ApiStore; identity: Iden
   });
   app.use("/api/*", async (context, next) => {
     try {
-      context.set("user", await options.identity(context.req.raw));
+      const user = await options.identity(context.req.raw);
+      const expected = context.req.header("x-account");
+      if (expected && expected !== encodeURIComponent(user.id)) return failure("ACCOUNT_CHANGED", "Account changed. Reload the page.", 401);
+      if (context.req.method !== "GET" && context.req.method !== "HEAD") {
+        const origin = context.req.header("origin");
+        if ((origin || user.provider === "LINE") && origin !== new URL(context.req.url).origin)
+          return failure("INVALID_ORIGIN", "Use this app to update your account.", 403);
+        if (user.provider === "LINE" && !expected) return failure("ACCOUNT_REQUIRED", "Reload the page before saving.", 403);
+      }
+      if (context.req.path.startsWith("/api/master-sync/") && user.role !== "admin")
+        return failure("FORBIDDEN", "Master data requires administrator access.", 403);
+      context.set("user", user);
+      if (!context.req.path.startsWith("/api/assets/")) context.header("Cache-Control", "no-store");
       await next();
     } catch (error) {
       if (error instanceof Response) return error;
       return failure("AUTHENTICATION_ERROR", "Unable to authenticate this request", 401);
     }
   });
+  app.get("/api/account", context => context.json(context.get("user")));
+  app.all("/api/account/*", context => options.account?.(context.req.raw, context.get("user")) ?? failure("UNAVAILABLE", "Account service unavailable.", 503));
   app.get("/api/assets/:category/:name", (context) =>
     serveAssetResponse(context.req.raw, options.assets, context.req.param("category"), context.req.param("name")));
   app.get("/api/master-sync/runs", async (context) => {

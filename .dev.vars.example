@@ -1,7 +1,12 @@
-# Development uses the non-production DEV_USER_EMAIL identity only. Do not enable it in production.
+# Loopback development only. Never enable this profile on a deployed Worker.
 APP_ENV=development
 DEV_USER_EMAIL=demo@resin.runway
-# Production Access configuration belongs in Wrangler secrets, never this file.
-# ACCESS_TEAM_DOMAIN=https://your-team.cloudflareaccess.com
-# ACCESS_AUD=your-access-application-audience
-# ACCESS_ALLOWED_EMAIL=you@example.com
+
+# Real LINE integration requires a dedicated HTTPS origin. Keep credentials in Worker secrets.
+# APP_ORIGIN=https://planner.example.com
+# LINE_LOGIN_CHANNEL_ID=
+# LINE_LOGIN_CHANNEL_SECRET=
+# LINE_MESSAGING_CHANNEL_SECRET=
+# LINE_MESSAGING_ACCESS_TOKEN=
+# ADMIN_ACCOUNT_IDENTIFIER=LINE
+# ADMIN_ACCOUNT_ID=

@@ -1,3 +1,4 @@
+import { activityName } from "./shared/activity";
 import { CharacterSplash, CraftingBreakdown, MaterialAssetImage, PageHeader } from "./PresentationParts";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
@@ -8,7 +9,7 @@ import {
   Sword, UsersThree, WarningCircle, type Icon,
 } from "@phosphor-icons/react";
 import type { Api } from "./App";
-import type { ApiDailyTask, ApiInventoryItem, ApiQueueItem, BootstrapResponse, PlanAction, PlanStatus } from "./shared/api";
+import type { ApiInventoryItem, ApiQueueItem, BootstrapResponse, PlanAction, PlanStatus } from "./shared/api";
 import { toLocalAssetUrl } from "./shared/assets";
 import { CollectionRegion } from "./CollectionControls";
 import { MaterialGuide } from "./MaterialGuide";
@@ -289,15 +290,6 @@ function ClosePlanButton({ plan, controls }: { plan: ApiQueueItem; controls: Pla
   return <button className="subtle-button close-plan" aria-label={`Mark ${plan.name} as done`} onClick={() => controls.review(plan)}>
     <CheckCircle weight="bold" /> Mark as done
   </button>;
-}
-const sourceNames = {
-  mastery: "Talent domain", forgery: "Weapon domain", eliteBoss: "World boss", weeklyBoss: "Weekly boss",
-  experienceLey: "Ley Line · Blossom of Revelation", moraLey: "Ley Line · Blossom of Wealth",
-};
-function activityName(task: ApiDailyTask) {
-  const boss = task.kind === "weeklyBoss" || task.kind === "eliteBoss";
-  const name = /[A-Z]/.test(task.sourceId) ? task.sourceId : task.sourceId.replace(/[-_]/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
-  return sourceNames[task.kind] + (boss && !/^\d+$/.test(name) ? ` · ${name}` : "");
 }
 function TaskGroups({ data, client, controls }: ScreenProps) {
   const { today } = data;

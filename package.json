@@ -14,6 +14,7 @@
     "test:watch": "vitest",
     "test:sites": "node --test tests/sites-worker.test.mjs",
     "cf:types": "WRANGLER_LOG_PATH=/private/tmp/resin-wrangler-logs wrangler types",
+    "account:link": "WRANGLER_LOG_PATH=/private/tmp/resin-wrangler-logs bun scripts/link-account.ts",
     "db:generate": "drizzle-kit generate",
     "db:seed:rates": "bun scripts/seed-captured-rates.ts",
     "db:migrate:local": "WRANGLER_LOG_PATH=/private/tmp/resin-wrangler-logs wrangler d1 migrations apply RESIN_DB --local",

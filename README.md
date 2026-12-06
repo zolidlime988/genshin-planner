@@ -22,7 +22,7 @@ Bun runs the TypeScript seed and provider scripts directly. Vite, Vitest, Wrangl
 
 ## Local D1 and provider data
 
-Copy `.dev.vars.example` to `.dev.vars` for the explicit development seed identity. `APP_ENV=development` is only for Miniflare/local runs; deployed configuration must remain `APP_ENV=production` and set Cloudflare Access `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, and `ACCESS_ALLOWED_EMAIL` as secrets. All API routes require Access except the intentionally public `/api/health` liveness probe.
+Copy `.dev.vars.example` to `.dev.vars` to use the development seed on loopback. The local profile is a regular user with a message preview. Use the CLI for local master sync. Keep `APP_ENV=production` and `DEV_USER_EMAIL` empty on deployed Workers.
 
 After creating a D1 database, replace the placeholder `database_id` in `wrangler.jsonc`, then run `bun run db:migrate:local` and `bun run db:seed:local` for an empty local database. The seed includes Shenhe, Zhongli, Fischl, a queue, inventory, an owned Calamity Queller, requirement/source mappings, WL 0–11, and the immutable non-artifact/non-Blessing captured rate fixture.
 
@@ -41,7 +41,7 @@ Sync history records the trigger, start time, duration, status, versions, result
 ## Production checklist
 
 1. Create the D1 database, replace the placeholder binding ID in `wrangler.jsonc`, and apply migrations with `bun run db:migrate:local` first. Use the corresponding Wrangler `--remote` migration command only after reviewing its SQL.
-2. Configure Cloudflare Access before deployment. Store `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, and `ACCESS_ALLOWED_EMAIL` as Wrangler secrets; keep `APP_ENV=production`. The Worker verifies the signed `Cf-Access-Jwt-Assertion` against the Access JWKS and additionally compares the email allow-list value. `/api/health` is the sole public liveness route.
+2. Configure LINE and the admin identity as described below. Apply migration 0008 and switch the Worker together during maintenance. The previous Worker expects the old column name. Back up D1 first. Remove the Access gate only after checking that private APIs reject unsigned requests.
 3. Add GitHub repository secrets `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, and `D1_DATABASE_ID`. The sync job promotes a snapshot after staging validation succeeds. On failure it records `last_error` and preserves the active snapshot.
 4. Run `bun run sync:providers --dry-run` before enabling cloud sync. It performs provider reads only. This repository intentionally has no deployment script invocation in the checks.
 
@@ -49,18 +49,33 @@ Captured rates are immutable fixture-owned data, exclude artifacts and Blessing,
 
 ## Cloudflare runbook
 
-Create a Cloudflare Access self-hosted application for the production Worker hostname. Add an **Allow** policy for the exact personal email configured below, set its session policy as appropriate, and copy the application's Audience (AUD) tag plus the team domain. The Worker validates `Cf-Access-Jwt-Assertion` against `https://<team-domain>/cdn-cgi/access/certs`, with issuer and audience verification before the separate allowed-email check; it never trusts raw Access identity headers.
+### LINE accounts and daily messages
+
+Use an HTTPS hostname with no trailing slash for `APP_ORIGIN`. Create and publish a LINE Login web channel, then register `<APP_ORIGIN>/api/auth/callback`. Set `LINE_LOGIN_CHANNEL_ID` and store `LINE_LOGIN_CHANNEL_SECRET` as a Worker secret. Only openid and profile scopes are required. Sessions last 30 days. The Worker stores a session hash and discards the provider tokens. Keep request URL logging disabled on the callback.
+
+To enable Morning Brief, [link the Official Account](https://developers.line.biz/en/docs/line-login/link-a-bot/) to the Login channel under the **same LINE provider**. Store `LINE_MESSAGING_ACCESS_TOKEN` and `LINE_MESSAGING_CHANNEL_SECRET` as secrets, then verify and enable the webhook at `<APP_ORIGIN>/api/line/webhook`. Enable redelivery. Allow public access to the login flow, webhook, and `/api/line/icons/` on the application origin. Keep the R2 bucket private. Published material PNGs are stored under `brief-icons/`. For a WebP original, the Worker tries the existing Enka PNG feed once per cached version. Unavailable icons are omitted.
+
+Set `ADMIN_ACCOUNT_IDENTIFIER=LINE` and store `ADMIN_ACCOUNT_ID` as the exact provider-scoped User ID, not the public username. No other provider or email is supported yet. Both values must match to view history and run Master sync. Admin status never grants access to another account's game data.
 
 ```sh
 bun x --no-install wrangler d1 create resin-runway
-# replace wrangler.jsonc d1_databases[0].database_id with the returned ID
-bun x --no-install wrangler secret put ACCESS_TEAM_DOMAIN
-bun x --no-install wrangler secret put ACCESS_AUD
-bun x --no-install wrangler secret put ACCESS_ALLOWED_EMAIL
+# Set the real database ID in wrangler.jsonc and provision the configured R2 bucket.
+bun x --no-install wrangler secret put LINE_LOGIN_CHANNEL_SECRET
+bun x --no-install wrangler secret put LINE_MESSAGING_CHANNEL_SECRET
+bun x --no-install wrangler secret put LINE_MESSAGING_ACCESS_TOKEN
+bun x --no-install wrangler secret put ADMIN_ACCOUNT_ID
 bun x --no-install wrangler d1 migrations apply RESIN_DB --remote
 ```
 
-For the provider sync workflow, put `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, and `D1_DATABASE_ID` in the repository or GitHub Environment secrets used by the workflow. The API token needs D1 write access for that database. The workflow does not need Access secrets.
+The five-minute cron dispatches up to 20 queued requests per tick. Large batches can arrive later than the selected time. Each local date gets one retry key. Transient errors retry within the day, up to four attempts. A quota or rate-limit response stops that day's attempts. Check remaining LINE quota before enabling broad use. Acceptance does not guarantee delivery. Unblocking requires fresh opt-in. The development clock does not send real messages.
+
+### Legacy accounts and backups
+
+Back up the database. Have the intended owner sign in with LINE once, leaving the destination unused. Verify their provider-scoped User ID independently. Run `bun run account:link --source <legacy-user-id> --line <LINE-user-id> --dry-run`. Review the counts, then replace `--dry-run` with `--apply`. The default database is local. Add `--remote` explicitly to operate on production. The command attaches the verified identity to the existing user's primary key, rejects existing activity, and requires a new sign-in. It never grants an admin role. If the destination is already in use, review a portable backup instead.
+
+Settings exports a versioned JSON file. Treat it as private, especially if it contains an Enka UID. Restore accepts files up to 8 MiB and replaces game data after a revision-checked preview. Historical Enka imports cannot be applied again. Notification preferences and request status history are informational in the file. The destination keeps its own identity and subscription. Its next delivery follows the restored display timezone.
+
+For the provider sync workflow, put `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, and `D1_DATABASE_ID` in the repository or GitHub Environment secrets used by the workflow. The API token needs D1 write access for that database.
 
 For a fresh local database, apply the migrations and seed before syncing the provider catalog.
 

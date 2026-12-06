@@ -5,7 +5,13 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { exportBackup, restoreBackup } from "./backup";
+import { legacyLink } from "./legacy-link";
+import { authRoute, digest, resolveIdentity } from "../auth";
+import { dispatchBriefs, notifications, webhook } from "../notifications";
+import type { BackupReview } from "../../shared/backup";
+import { createHmac } from "node:crypto";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { getPlatformProxy } from "wrangler";
 import { createD1Store } from "./store";
 import { createApiApp } from "../api/app";
@@ -51,7 +57,7 @@ it("checks tasks, completes and restores actual weapon instances without changin
   const proxy = await getPlatformProxy<Env>({ persist: { path: resolve(root, "v3") } });
   try {
     const db = proxy.env.RESIN_DB;
-    const user = { id: "dev:demo@resin.runway", email: "demo@resin.runway" };
+    const user = { id: "dev:demo@resin.runway", displayName: "Demo", provider: "DEV" as const, role: "user" as const };
     const store = createD1Store(db);
     const app = createApiApp({ identity: async () => user, store });
     const load = async () => await store.bootstrap(user) as BootstrapResponse;
@@ -96,7 +102,7 @@ it("checks tasks, completes and restores actual weapon instances without changin
     expect((await load()).today.spent).toBe(0);
 
     // An unrelated user cannot check this user's tasks or complete their plans.
-    const other = { id: "other", email: "other@example.test" };
+    const other = { id: "other", displayName: "Demo", provider: "DEV" as const, role: "user" as const };
     await expect(store.planAction(other, { action: "complete", ids, revision: 0 })).rejects.toMatchObject({ status: 404 });
     await expect(store.taskCheck(other, check)).rejects.toMatchObject({ status: 409 });
 
@@ -154,7 +160,7 @@ it("discovers new prerelease characters without creating plans or replacing veri
         ...(url.includes("7.2.54") ? { "99990001": { name: "Anastasya", version: "7.3" }, "99990002": { name: "Danica" } } : {}) });
     };
     const store = createD1Store(db);
-    const user = { id: "dev:demo@resin.runway", email: "demo@resin.runway" };
+    const user = { id: "dev:demo@resin.runway", displayName: "Demo", provider: "DEV" as const, role: "user" as const };
     const before = await store.bootstrap(user) as BootstrapResponse;
     expect(await discoverCharacters(db, provider)).toEqual({ changed: true });
     expect(await discoverCharacters(db, provider)).toEqual({ changed: false });
@@ -214,7 +220,7 @@ it("publishes a full master and its change report together under actual D1 restr
     expect(afterPlans.results).toEqual(beforePlans.results);
     expect(await getCharacterMaterialGuide(workerDb, "99999999")).toBeNull();
     const store = createD1Store(workerDb);
-    const user = { id:"preview-test", email:"preview@example.test" };
+    const user = { id:"preview-test", displayName: "Demo", provider: "DEV" as const, role: "user" as const };
     const current = { level:1, ascension:0, talents:[1,1,1] as [number,number,number] };
     const target = { level:90, ascension:6, talents:[10,10,10] as [number,number,number] };
     const { planId, state } = await store.createPlan(user,{ characterId:"10000999", source:"manual", intentTier:"build", priority:"Next", orderIndex:0, current, target }) as { planId:string; state:BootstrapResponse };
@@ -244,3 +250,114 @@ it("publishes a full master and its change report together under actual D1 restr
     expect((await syncHistory(db)).runs[0]).toMatchObject({result:"unchanged",trigger:"scheduled",summary:[]});
   } finally { await proxy.dispose(); }
 },25_000);
+
+it("verifies LINE OAuth, reserves one brief per day, handles signed blocks and links only fresh accounts", async()=>{
+  const proxy = await getPlatformProxy<Env>({persist:{path:resolve(await fixture(),"v3")}});
+  const db = proxy.env.RESIN_DB;
+  const subject = "U"+"a".repeat(32);
+  const origin = "https://example.test";
+  const env = {...proxy.env,APP_ENV:"production",APP_ORIGIN:origin,LINE_LOGIN_CHANNEL_ID:"111",LINE_LOGIN_CHANNEL_SECRET:"test",
+    LINE_MESSAGING_ACCESS_TOKEN:"test",LINE_MESSAGING_CHANNEL_SECRET:"test",ADMIN_ACCOUNT_IDENTIFIER:"LINE",ADMIN_ACCOUNT_ID:subject};
+  const fetchMock = vi.spyOn(globalThis,"fetch");
+  try {
+    const start = await authRoute(new Request(origin+"/api/auth/login?returnTo=/inventory"),env);
+    const params = new URL(start.headers.get("Location")!).searchParams;
+    const url = origin+"/api/auth/callback?code=fake&state="+params.get("state")!;
+    const callback = new Request(url,{headers:{cookie:start.headers.get("Set-Cookie")!.split(";")[0]!}});
+    expect((await authRoute(new Request(url),env)).headers.get("Location")).toContain("failed");
+    fetchMock.mockResolvedValueOnce(Response.json({access_token:"test",id_token:"test"}))
+      .mockResolvedValueOnce(Response.json({sub:subject,nonce:params.get("nonce"),name:"Guest",iss:"https://access.line.me",aud:"111",exp:Date.now()/1000+600}))
+      .mockResolvedValueOnce(Response.json({friendFlag:true}));
+    const reply = await authRoute(callback,env);
+    expect(reply.headers.get("Location")).toBe("/inventory");
+    const form = fetchMock.mock.calls[0]![1]!.body as URLSearchParams;
+    expect(await digest(form.get("code_verifier")!)).toBe(params.get("code_challenge"));
+    expect((await authRoute(callback,env)).headers.get("Location")).toContain("failed");
+    const session = reply.headers.getSetCookie().find(value=>value.startsWith("__Host-rr="))!;
+    expect(session).toContain("Secure; HttpOnly; SameSite=Lax");
+    const req = new Request(origin+"/api/account",{headers:{cookie:session.split(";")[0]!}});
+    const account = await resolveIdentity(req,env);
+    expect(account.role).toBe("admin");
+    expect((await resolveIdentity(req,{...env,ADMIN_ACCOUNT_ID:""})).role).toBe("user");
+    const store = createD1Store(db);
+    await store.bootstrap(account);
+    const legacy = "dev:demo@resin.runway";
+    expect(await db.prepare(legacyLink(legacy,subject,false)).first()).toBeTruthy();
+    const change = await notifications(new Request(origin,{method:"PUT",body:JSON.stringify({enabled:true,time:"08:00"})}),env,account);
+    const {nextAt} = await change.json<{nextAt:number}>();
+    expect(nextAt).toBeGreaterThan(Date.now());
+    fetchMock.mockReset().mockResolvedValueOnce(new Response(null,{status:503})).mockResolvedValueOnce(new Response(null,{status:409}));
+    await dispatchBriefs(env,nextAt);
+    await dispatchBriefs(env,nextAt);
+    await dispatchBriefs(env,nextAt+300000);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const keys = fetchMock.mock.calls.map(call=>new Headers(call[1]?.headers).get("X-Line-Retry-Key"));
+    expect(keys[0]).toBeTruthy(); expect(keys[1]).toBe(keys[0]);
+    expect(fetchMock.mock.calls[0]?.[1]?.body).toContain("No active plans");
+    expect(await db.prepare("SELECT status,message FROM brief_deliveries").first()).toMatchObject({status:"accepted",message:null});
+    fetchMock.mockResolvedValueOnce(new Response(null,{status:429}));
+    await dispatchBriefs(env,nextAt+86400000);
+    expect(await db.prepare("SELECT status FROM brief_deliveries ORDER BY day DESC LIMIT 1").first()).toMatchObject({status:"limited"});
+    const body = JSON.stringify({events:[{type:"unfollow",source:{type:"user",userId:subject},timestamp:Date.now()}]});
+    const signed = (secret:string)=>new Request(origin,{method:"POST",body,headers:{"x-line-signature":createHmac("sha256",secret).update(body).digest("base64")}});
+    expect((await webhook(signed("wrong"),env)).status).toBe(403);
+    expect((await webhook(signed("test"),env)).status).toBe(200);
+    expect(await db.prepare("SELECT enabled, next_at FROM line_accounts").first()).toMatchObject({enabled:0,next_at:null});
+    expect(await db.prepare(legacyLink(legacy,subject,true)).first()).toBeNull();
+    const fresh = "U"+"b".repeat(32);
+    await db.prepare("INSERT INTO users VALUES ('line:new','line:new','now','now')").run();
+    await db.prepare("INSERT INTO line_accounts(subject,user_id,display_name) VALUES (?,'line:new','New')").bind(fresh).run();
+    expect(await db.prepare(legacyLink(legacy,fresh,true)).first()).toEqual({linked:1});
+    expect(await db.prepare(legacyLink(legacy,fresh,true)).first()).toBeNull();
+    await authRoute(new Request(origin+"/api/auth/logout",{method:"POST",headers:{origin,"x-account":encodeURIComponent(account.id),cookie:req.headers.get("cookie")!}}),env);
+    await expect(resolveIdentity(req,env)).rejects.toMatchObject({status:401});
+  } finally { fetchMock.mockRestore(); await proxy.dispose(); }
+},30000);
+
+it("restores cross-account including Undo and daily checks, rejects stale reviews and isolates both owners",async()=>{
+  const proxy = await getPlatformProxy<Env>({persist:{path:resolve(await fixture(),"v3")}});
+  try {
+    const db=proxy.env.RESIN_DB, store=createD1Store(db);
+    const a={id:"dev:demo@resin.runway",displayName:"A",provider:"DEV" as const,role:"admin" as const};
+    const b={...a,id:"line:other",provider:"LINE" as const,role:"user" as const,displayName:"B"};
+    const read = async (u:typeof a|typeof b) => await store.bootstrap(u) as BootstrapResponse;
+    const original = await read(a);
+    const check = original.today.tasks[0]!;
+    await store.taskCheck(a,{id:check.id,day:check.day,checked:true,revision:original.revision});
+    await store.planAction(a,{revision:(await read(a)).revision,action:"complete",ids:["demo-shenhe"]});
+    await read(b);
+    await db.prepare("INSERT INTO line_accounts(subject,user_id,display_name,friend,enabled,brief_time) VALUES ('B',?,'B',1,1,'09:30')").bind(b.id).run();
+    const file = await exportBackup(db,a);
+    const app=createApiApp({identity:async()=>b,store});
+    const headers = {origin:"https://example.test","x-account":encodeURIComponent(b.id)};
+    const path = "https://example.test/api/";
+    expect((await app.request(path+"master-sync/runs")).status).toBe(403);
+    expect((await app.request(path+"master-sync/runs",{method:"POST",headers})).status).toBe(403);
+    expect((await app.request(path+"character-plans/demo-shenhe",{method:"DELETE",headers})).status).toBe(404);
+    expect((await app.request(path+"character-plans/demo-shenhe",{method:"DELETE",headers:{...headers,"x-account":a.id}})).status).toBe(401);
+    expect((await app.request(path+"character-plans/demo-shenhe",{method:"DELETE",headers:{...headers,origin:"https://other.test"}})).status).toBe(403);
+    expect((await app.request(path+"queue",{method:"PUT",headers,body:JSON.stringify({mode:"manual",ids:["demo-shenhe"]})})).status).toBe(422);
+    const review = async()=>{
+      const response = await restoreBackup(db,b,{file},false);
+      expect(response.status,await response.clone().text()).toBe(200);
+      return response.json<BackupReview>();
+    };
+    const stale = await review();
+    await store.updateSettings(b,{worldLevel:5});
+    expect((await restoreBackup(db,b,{file,confirmation:{...stale,replace:true}},true)).status).toBe(409);
+    await expect(restoreBackup(db,b,{file:{...file,weapons:[]}},false)).rejects.toMatchObject({status:422});
+    const valid = await review();
+    expect((await restoreBackup(db,b,{file,confirmation:{...valid,replace:true}},true)).status).toBe(200);
+    const result = await read(b);
+    const done = result.inactivePlans.find(p=>p.status==="done")!;
+    expect(done.id).not.toBe("demo-shenhe");
+    expect(result.today.spent).toBe(check.resin);
+    expect(result.today.tasks.find(t=>t.checked)?.id).not.toBe(check.id);
+    expect((await exportBackup(db,b)).inventory).toEqual(file.inventory);
+    expect((await exportBackup(db,b)).notifications.preferences).toMatchObject({enabled:1,brief_time:"09:30"});
+    await store.planAction(b,{revision:result.revision,action:"undo",ids:[done.id]});
+    expect((await read(b)).queue.find(p=>p.id===done.id)?.weapon?.currentLevel)
+      .toBe(original.queue.find(p=>p.id==="demo-shenhe")?.weapon?.currentLevel);
+    expect((await exportBackup(db,a)).plans).toEqual(file.plans);
+  } finally { await proxy.dispose(); }
+},30000);

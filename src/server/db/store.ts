@@ -55,7 +55,7 @@ export function createD1Store(database: D1Database): ApiStore {
   const ensureUser = async (user: AuthenticatedUser): Promise<void> => {
     const timestamp = now();
     await database.batch([
-      database.prepare("INSERT INTO users (id, email, created_at, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET email = excluded.email, updated_at = excluded.updated_at").bind(user.id, user.email, timestamp, timestamp),
+      database.prepare("INSERT INTO users (id, account_key, created_at, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO NOTHING").bind(user.id, user.id, timestamp, timestamp),
       database.prepare("INSERT INTO user_settings (user_id, created_at, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO NOTHING").bind(user.id, timestamp, timestamp),
       database.prepare("INSERT INTO queues (user_id, updated_at) VALUES (?, ?) ON CONFLICT(user_id) DO NOTHING").bind(user.id, timestamp),
     ]);
@@ -178,7 +178,7 @@ export function createD1Store(database: D1Database): ApiStore {
       return { ...task, materialName: material?.name ?? task.materialId, imageUrl: materialLocalAssetUrl(material?.imageUrl, task.materialId) };
     }) };
     const state: BootstrapResponse = {
-      revision, today, user: { id: user.id, email: user.email }, settings: normalizedSettings,
+      revision, today, user, settings: normalizedSettings,
       queueMode: queue?.mode ?? "automatic", queue: items.filter((p) => active(p.status)), inactivePlans: items.filter((p) => !active(p.status)),
       inventory: Object.fromEntries(inventoryItems.map((item) => [item.materialId, item.owned])), inventoryItems, estimates: { expectedResin: estimate.totals.resin.expected, blockers: items.flatMap((p) => p.estimate.blockers.map((b) => `${p.id}: ${b}`)), schedule: estimate.plans.map((plan) => ({ id: plan.id, completionDate: plan.completionDate, resin: plan.resin.expected })) }, dataStatus: { providers }, capturedRates: capturedRates.map((rate) => ({ version: rate.version, source: rate.source, capturedAt: rate.capturedAt, immutable: rate.immutable === 1, rows: rateRows.filter((row) => row.setId === rate.id).map(({ family, key, payload }) => ({ family, key, payload })) })) };
     return { state, estimate };
@@ -243,7 +243,7 @@ export function createD1Store(database: D1Database): ApiStore {
       const weaponInstanceId = plan.weapon?.instanceId ?? (plan.weapon === undefined ? plan.targetWeaponInstanceId ?? null : id());
       await validatePlanWeapon(user, plan, null);
       const statements: D1PreparedStatement[] = [];
-      if (plan.weapon !== undefined && weaponInstanceId !== null) statements.push(database.prepare("INSERT INTO owned_weapon_instances (id,user_id,weapon_id,current,target,level,ascension,refinement,equipped_character_id,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET weapon_id=excluded.weapon_id,current=excluded.current,target=excluded.target,level=excluded.level,ascension=excluded.ascension,refinement=excluded.refinement,equipped_character_id=excluded.equipped_character_id,updated_at=excluded.updated_at").bind(weaponInstanceId, user.id, plan.weapon.weaponId, json({ level: plan.weapon.currentLevel, ascension: plan.weapon.currentAscension }), json({ level: plan.weapon.targetLevel, ascension: plan.weapon.targetAscension }), plan.weapon.currentLevel, plan.weapon.currentAscension, plan.weapon.refinement, plan.characterId, timestamp, timestamp));
+      if (plan.weapon !== undefined && weaponInstanceId !== null) statements.push(database.prepare("INSERT INTO owned_weapon_instances (id,user_id,weapon_id,current,target,level,ascension,refinement,equipped_character_id,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET weapon_id=excluded.weapon_id,current=excluded.current,target=excluded.target,level=excluded.level,ascension=excluded.ascension,refinement=excluded.refinement,equipped_character_id=excluded.equipped_character_id,updated_at=excluded.updated_at WHERE owned_weapon_instances.user_id=excluded.user_id").bind(weaponInstanceId, user.id, plan.weapon.weaponId, json({ level: plan.weapon.currentLevel, ascension: plan.weapon.currentAscension }), json({ level: plan.weapon.targetLevel, ascension: plan.weapon.targetAscension }), plan.weapon.currentLevel, plan.weapon.currentAscension, plan.weapon.refinement, plan.characterId, timestamp, timestamp));
       statements.push(database.prepare("INSERT INTO character_plans (id, user_id, character_id, source, priority, role_label, intent_tier, target_weapon_instance_id, order_index, current, target, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(planId, user.id, plan.characterId, plan.source, plan.priority, plan.roleLabel ?? null, plan.intentTier, weaponInstanceId, plan.orderIndex, json(plan.current), json(plan.target), timestamp, timestamp));
       await writeChanges(database, user, statements, revision);
       return { planId, state: await withBootstrap(user) };
@@ -257,7 +257,7 @@ export function createD1Store(database: D1Database): ApiStore {
       const weaponInstanceId = plan.weapon?.instanceId ?? (plan.weapon === undefined ? (plan.targetWeaponInstanceId === undefined ? existing.target_weapon_instance_id : plan.targetWeaponInstanceId) : id());
       await validatePlanWeapon(user, plan, existing.target_weapon_instance_id);
       const statements: D1PreparedStatement[] = [];
-      if (plan.weapon !== undefined && weaponInstanceId !== null) statements.push(database.prepare("INSERT INTO owned_weapon_instances (id,user_id,weapon_id,current,target,level,ascension,refinement,equipped_character_id,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET weapon_id=excluded.weapon_id,current=excluded.current,target=excluded.target,level=excluded.level,ascension=excluded.ascension,refinement=excluded.refinement,equipped_character_id=excluded.equipped_character_id,updated_at=excluded.updated_at").bind(weaponInstanceId, user.id, plan.weapon.weaponId, json({ level: plan.weapon.currentLevel, ascension: plan.weapon.currentAscension }), json({ level: plan.weapon.targetLevel, ascension: plan.weapon.targetAscension }), plan.weapon.currentLevel, plan.weapon.currentAscension, plan.weapon.refinement, plan.characterId ?? existing.character_id, timestamp, timestamp));
+      if (plan.weapon !== undefined && weaponInstanceId !== null) statements.push(database.prepare("INSERT INTO owned_weapon_instances (id,user_id,weapon_id,current,target,level,ascension,refinement,equipped_character_id,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET weapon_id=excluded.weapon_id,current=excluded.current,target=excluded.target,level=excluded.level,ascension=excluded.ascension,refinement=excluded.refinement,equipped_character_id=excluded.equipped_character_id,updated_at=excluded.updated_at WHERE owned_weapon_instances.user_id=excluded.user_id").bind(weaponInstanceId, user.id, plan.weapon.weaponId, json({ level: plan.weapon.currentLevel, ascension: plan.weapon.currentAscension }), json({ level: plan.weapon.targetLevel, ascension: plan.weapon.targetAscension }), plan.weapon.currentLevel, plan.weapon.currentAscension, plan.weapon.refinement, plan.characterId ?? existing.character_id, timestamp, timestamp));
       if (plan.weapon === undefined && plan.characterId !== undefined && plan.characterId !== existing.character_id && weaponInstanceId !== null) statements.push(database.prepare("UPDATE owned_weapon_instances SET equipped_character_id = ?, updated_at = ? WHERE id = ? AND user_id = ?").bind(plan.characterId, timestamp, weaponInstanceId, user.id));
       statements.push(database.prepare("UPDATE character_plans SET character_id = ?, source = ?, priority = ?, role_label = ?, intent_tier = ?, target_weapon_instance_id = ?, order_index = ?, current = ?, target = ?, updated_at = ? WHERE id = ? AND user_id = ?").bind(plan.characterId ?? existing.character_id, plan.source ?? existing.source, plan.priority ?? existing.priority, plan.roleLabel ?? (existing.role_label === "Wishlist" && (plan.target || plan.weapon) ? null : existing.role_label), plan.intentTier ?? ((plan.target || plan.weapon) && existing.intent_tier === "wishlist" ? "build" : existing.intent_tier), weaponInstanceId, plan.orderIndex ?? existing.order_index, json(plan.current ?? parse(existing.current)), json(plan.target ?? parse(existing.target)), timestamp, planId, user.id));
       await writeChanges(database, user, statements, revision);
@@ -272,7 +272,19 @@ export function createD1Store(database: D1Database): ApiStore {
       await writeChanges(database, user, [database.prepare("INSERT INTO inventory (user_id, material_id, amounts, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(user_id, material_id) DO UPDATE SET amounts = excluded.amounts, updated_at = excluded.updated_at").bind(user.id, materialId, json(amounts), timestamp)]);
       return withBootstrap(user);
     },
-    putQueue: async (user, queue) => { await ensureUser(user); await database.prepare("UPDATE queues SET revision = revision + 1, mode = ?, item_ids = ?, updated_at = ? WHERE user_id = ?").bind(queue.mode, json(queue.mode === "manual" ? queue.ids : []), now(), user.id).run(); return withBootstrap(user); },
+    putQueue: async (user, queue) => {
+      await ensureUser(user);
+      const revision = await getRevision(user);
+      const ids = queue.mode === "manual" ? queue.ids : [];
+      const valid = await one<{count: number}>(database.prepare(
+        "SELECT count(*) AS count FROM character_plans WHERE user_id=? AND id IN (SELECT value FROM json_each(?))"
+      ).bind(user.id, json(ids)));
+      if (valid?.count !== ids.length) throw errorResponse("INVALID_QUEUE", "Review your active queue and try again.", 422);
+      await writeChanges(database, user, [database.prepare(
+        "UPDATE queues SET mode=?, item_ids=?, updated_at=? WHERE user_id=?"
+      ).bind(queue.mode, json(ids), now(), user.id)], revision);
+      return withBootstrap(user);
+    },
     resetQueue: async (user) => { await ensureUser(user); await database.prepare("UPDATE queues SET revision = revision + 1, mode = 'automatic', item_ids = '[]', updated_at = ? WHERE user_id = ?").bind(now(), user.id).run(); return withBootstrap(user); },
     saveEnkaPreview: async (user, preview) => {
       await ensureUser(user);
@@ -286,7 +298,7 @@ export function createD1Store(database: D1Database): ApiStore {
         return [values[0]!, values[1]!, values[2]!];
       });
       const previewId = id();
-      await database.prepare("INSERT INTO enka_previews (id, user_id, uid, payload, ttl_seconds, fetched_at) VALUES (?, ?, ?, ?, ?, ?)").bind(previewId, user.id, preview.uid, json(fetched), fetched.ttlSeconds, fetched.fetchedAt).run();
+      await writeChanges(database, user, [database.prepare("INSERT INTO enka_previews (id, user_id, uid, payload, ttl_seconds, fetched_at) VALUES (?, ?, ?, ?, ?, ?)").bind(previewId, user.id, preview.uid, json(fetched), fetched.ttlSeconds, fetched.fetchedAt)]);
       const existing = await all<{ id: string; characterId: string; name: string }>(database.prepare("SELECT plans.id, plans.character_id AS characterId, characters.name FROM character_plans AS plans JOIN characters ON characters.id = plans.character_id WHERE plans.user_id = ?").bind(user.id));
       const plansByCharacter = new Map(existing.map((plan) => [plan.characterId, plan]));
       return { previewId, ttlSeconds: fetched.ttlSeconds, showcaseOpen: fetched.showcaseOpen, characters: fetched.preview.characters.map((character) => ({ ...character, ...(plansByCharacter.get(character.characterId) === undefined ? {} : { planId: plansByCharacter.get(character.characterId)!.id, name: plansByCharacter.get(character.characterId)!.name }) })), weapons: fetched.weapons, reviewBlockedCharacterIds: fetched.reviewBlockedCharacterIds };
@@ -294,6 +306,7 @@ export function createD1Store(database: D1Database): ApiStore {
     applyEnkaPreview: async (user, input) => {
       await ensureUser(user);
       const revision = await getRevision(user);
+      if (input.previewId.startsWith("archive:")) throw errorResponse("ARCHIVED_IMPORT", "Request a fresh Enka preview.", 409);
       const stored = await one<{ payload: string; appliedAt: string | null }>(database.prepare("SELECT payload, applied_at AS appliedAt FROM enka_previews WHERE id = ? AND user_id = ?").bind(input.previewId, user.id));
       if (stored === undefined) throw new Response(JSON.stringify({ error: { code: "NOT_FOUND", message: "Enka preview was not found for this user" } }), { status: 404, headers: { "content-type": "application/json" } });
       if (stored.appliedAt !== null) throw errorResponse("ENKA_PREVIEW_ALREADY_APPLIED", "This Enka preview has already been applied", 409);

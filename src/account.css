@@ -1,0 +1,60 @@
+.login-surface { height:100%; overflow:auto; display:grid; place-items:center; padding:24px; color:#fcf8ef; }
+.login-panel { width:min(100%,390px); text-align:center; padding:42px 32px; background:#0b2642ee; border:1px solid #9e844f; border-radius:20px; box-shadow:0 22px 80px #03122265; }
+.login-panel h1 { font-size:34px; letter-spacing:-.8px; margin:8px 0; }
+.login-panel p { color:#d5deeb; line-height:1.6; }
+.login-panel small { display:block; margin-top:20px; color:#b9c7d7; }
+.login-action { display:flex; align-items:center; justify-content:center; gap:10px; background:#f0ce85; border-radius:9px; color:#152940; padding:14px; margin-top:26px; font-weight:700; text-decoration:none; }
+.account-panel, .restore-dialog { background:#fffcf6; border:1px solid #dbccb4; border-radius:13px; color:#1a2b3c; box-shadow:0 5px 16px #43270b0c; padding:20px 22px; min-width:0; overflow-wrap:anywhere; }
+.account-panel h2, .restore-dialog h2 { font-size:21px; margin:0; letter-spacing:-.3px; }
+.account-panel p, .restore-dialog p { color:#516075; font-size:14px; line-height:1.55; margin:6px 0 0; }
+.account-panel small { display:block; font-size:13px; color:#596679; margin-top:4px; line-height:1.45; }
+.account-identity, .account-actions, .account-title, .account-btn, .backup-panel, .connect-line { display:flex; align-items:center; gap:10px; }
+.account-identity { padding-block:14px; }
+.account-identity > svg, .account-title svg { flex:none; color:#86611f; }
+.account-identity > button { margin-left:auto; flex:none; }
+.account-btn { justify-content:center; padding:10px 14px; border-radius:8px; background:#fffdf8; border:1px solid #cabb9e; color:#233b53; font-size:14px; font-weight:600; transition:background .2s; }
+.account-btn:hover:not(:disabled) { background:#f7eddb; }
+.brief-settings { display:grid; grid-template-columns:minmax(0,1fr) minmax(290px,36%); padding:0; }
+.account-controls { padding:24px; }
+.account-controls p { max-width:54ch; }
+.brief-switch, .brief-time { display:flex; justify-content:space-between; align-items:center; gap:12px; font-size:15px; border-top:1px solid #eee2cc; margin-top:20px; padding-top:18px; }
+.brief-switch button { background:#707b86; border:0; border-radius:32px; width:44px; padding:3px; flex:none; transition:background .2s; }
+.brief-switch button span { display:block; background:white; width:20px; height:20px; border-radius:50%; transition:transform .2s; }
+.brief-switch button[aria-checked=true] { background:#155746; }
+.brief-switch button[aria-checked=true] span { transform:translateX(18px); }
+.brief-time > :last-child { width:110px; flex:none; }
+.connect-line { color:#205b50; margin-top:10px; font-weight:600; font-size:14px; width:fit-content; }
+.account-controls > small:first-of-type { margin-top:18px; }
+.brief-preview { padding:20px; background:#f4efe5; border-left:1px solid #e8dcc7; border-radius:0 12px 12px 0; display:grid; justify-items:center; align-content:center; gap:10px; }
+.account-kicker { text-transform:uppercase; letter-spacing:.1em; font-weight:700; color:#78592e; font-size:11px; }
+.brief-preview article { width:min(100%,310px); background:white; border-radius:14px; box-shadow:0 4px 14px #14294317; overflow:hidden; font-size:14px; }
+.brief-preview header { padding:16px 20px; background:#182842; color:white; }
+.brief-preview header small { font-size:11px; font-weight:700; color:#eac889; margin:0; }
+.brief-preview h3 { color:white; font-size:21px; margin:4px 0; }
+.brief-content { padding:18px; display:grid; gap:14px; }
+.brief-content p { margin:0; }
+.brief-content a { border-radius:7px; padding:11px; background:#182842; color:white; text-decoration:none; text-align:center; }
+.brief-row { display:flex; align-items:center; gap:12px; }
+.brief-row img { width:42px; height:42px; object-fit:contain; }
+.brief-row span, .brief-row b { display:block; color:#51627a; font-size:12px; margin-top:3px; }
+.backup-panel, .account-actions { flex-wrap:wrap; }
+.backup-panel { justify-content:space-between; gap:18px; }
+.account-panel [role=alert] { color:#9d322b; flex-basis:100%; }
+.restore-dialog { width:min(490px,94vw); max-height:90dvh; overflow:auto; margin:auto; }
+.restore-dialog::backdrop { background:#06182999; }
+.restore-dialog p { margin:14px 0; }
+.restore-dialog svg { vertical-align:middle; }
+.restore-dialog table { width:100%; font-size:14px; border-collapse:collapse; text-align:right; }
+.restore-dialog th, .restore-dialog td { padding:8px; border-bottom:1px solid #e8dcc7; }
+.restore-dialog th:first-child { text-align:left; text-transform:capitalize; }
+.restore-dialog .account-actions { margin-top:20px; justify-content:flex-end; }
+.restore-dialog .replace-btn, .restore-dialog .replace-btn:hover { background:#96382d; color:white; border-color:#96382d; }
+.close-review { float:right; padding:8px; }
+@media(max-width: 740px) {
+  .brief-settings { grid-template-columns:minmax(0,1fr); }
+  .brief-preview { border-left:0; border-top:1px solid #e8dcc7; border-radius:0 0 12px 12px; }
+  .account-controls,.backup-panel,.account-identity { padding:16px; }
+  .backup-panel .account-actions { width:100%; }
+  .backup-panel .account-btn { flex:1 0 148px; }
+}
+@media(prefers-reduced-motion:reduce) { .account-panel * { transition:none; } }

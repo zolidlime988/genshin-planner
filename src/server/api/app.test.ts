@@ -24,7 +24,7 @@ const store: ApiStore = {
   updateSettings: async () => ({ worldLevel: 8 }),
 };
 
-const app = createApiApp({ store, identity: async () => ({ id: "user-a", email: "demo@resin.runway" }) });
+const app = createApiApp({ store, identity: async () => ({ id: "user-a", displayName: "Demo", provider: "DEV", role: "user" }) });
 
 describe("Task 3 API contracts", () => {
   it("returns a user-scoped bootstrap envelope", async () => {
@@ -96,7 +96,7 @@ describe("Settings master sync endpoints", () => {
     const url="https://resin-runway.test/api/master-sync/runs";
     expect((await denied.request(url,{method:"POST"})).status).toBe(401);
     expect((await denied.request(url)).status).toBe(401);
-    const signed=createApiApp({store,masterSync,identity:()=>Promise.resolve({id:"me",email:"me@example.test"})});
+    const signed=createApiApp({store,masterSync,identity:()=>Promise.resolve({id:"me",displayName:"Admin",provider:"DEV",role:"admin"})});
     expect((await signed.request(url,{method:"POST",headers:{origin:"https://other.example"}})).status).toBe(403);
     expect(dispatch).not.toHaveBeenCalled();
     const manual=await signed.request(url,{method:"POST",headers:{origin:"https://resin-runway.test"},body:'{"trigger":"scheduled"}'});

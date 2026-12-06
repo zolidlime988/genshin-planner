@@ -1,5 +1,5 @@
 PRAGMA foreign_keys = ON;
-INSERT OR IGNORE INTO users (id, email, created_at, updated_at) VALUES ('dev:demo@resin.runway', 'demo@resin.runway', '2026-08-13T00:00:00.000Z', '2026-08-13T00:00:00.000Z');
+INSERT OR IGNORE INTO users (id, account_key, created_at, updated_at) VALUES ('dev:demo@resin.runway', 'demo@resin.runway', '2026-08-13T00:00:00.000Z', '2026-08-13T00:00:00.000Z');
 INSERT OR IGNORE INTO user_settings (user_id, created_at, updated_at) VALUES ('dev:demo@resin.runway', '2026-08-13T00:00:00.000Z', '2026-08-13T00:00:00.000Z');
 INSERT OR IGNORE INTO materials (id, name, kind, source_stamp, source_url, created_at, updated_at) VALUES
 ('mora', 'Mora', 'currency', 'local-demo', 'https://genshin-db.org/', '2026-08-13T00:00:00.000Z', '2026-08-13T00:00:00.000Z'),

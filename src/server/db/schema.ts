@@ -8,9 +8,45 @@ const timestamps = {
 
 export const users = sqliteTable("users", {
   id: text("id").primaryKey(),
-  email: text("email").notNull().unique(),
+  accountKey: text("account_key").notNull().unique(),
   ...timestamps,
 });
+
+// Keep the stable user PK when attaching a verified LINE identity to legacy data.
+export const lineAccounts = sqliteTable("line_accounts", {
+  subject: text("subject").primaryKey(),
+  userId: text("user_id").notNull().unique().references(() => users.id),
+  displayName: text("display_name").notNull(),
+  friend: integer("friend").notNull().default(0),
+  friendAt: integer("friend_at").notNull().default(0),
+  enabled: integer("enabled").notNull().default(0),
+  briefTime: text("brief_time").notNull().default("08:00"),
+  nextAt: integer("next_at"),
+}, t => [index("brief_due").on(t.nextAt)]);
+
+export const loginFlows = sqliteTable("login_flows", {
+  state: text("state").primaryKey(),
+  nonce: text("nonce").notNull(),
+  verifier: text("verifier").notNull(),
+  destination: text("destination").notNull(),
+  expires: integer("expires").notNull(),
+});
+export const sessions = sqliteTable("sessions", {
+  hash: text("hash").primaryKey(),
+  userId: text("user_id").notNull().references(() => users.id),
+  expires: integer("expires").notNull(),
+}, t => [index("session_expiry").on(t.expires)]);
+
+export const briefDeliveries = sqliteTable("brief_deliveries", {
+  userId: text("user_id").notNull().references(() => users.id),
+  day: text("day").notNull(),
+  retryKey: text("retry_key").notNull(),
+  status: text("status").notNull(),
+  attempts: integer("attempts").notNull().default(0),
+  updatedAt: integer("updated_at").notNull(),
+  retryAt: integer("retry_at"),
+  message: text("message"),
+}, t => [primaryKey({ columns: [t.userId, t.day] }), index("brief_retry").on(t.retryAt)]);
 
 export const userSettings = sqliteTable("user_settings", {
   userId: text("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),

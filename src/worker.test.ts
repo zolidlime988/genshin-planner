@@ -3,10 +3,10 @@ import { describe, expect, it } from "vitest";
 import worker from "./worker";
 
 function incomingRequest(path: string): Parameters<typeof worker.fetch>[0] {
-  return new Request(`https://resin-runway.test${path}`) as Parameters<typeof worker.fetch>[0];
+  return new Request(`http://localhost${path}`) as Parameters<typeof worker.fetch>[0];
 }
 
-const developmentEnv = { APP_ENV: "development", DEV_USER_EMAIL: "demo@resin.runway", ACCESS_TEAM_DOMAIN: "", ACCESS_AUD: "", ACCESS_ALLOWED_EMAIL: "" } as unknown as Env;
+const developmentEnv = { APP_ENV: "development", DEV_USER_EMAIL: "demo@resin.runway", RESIN_DB: { prepare: () => ({ bind: () => ({ first: async () => null }) }) } } as unknown as Env;
 
 describe("Worker API foundation", () => {
   it("returns the health payload for GET /api/health", async () => {

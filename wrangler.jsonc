@@ -5,7 +5,7 @@
   "workflows": [
     { "binding": "LUNARIS_SYNC", "name": "resin-runway-lunaris-sync", "class_name": "MasterSyncWorkflow" }
   ],
-  "triggers": { "crons": ["17 */6 * * *"] },
+  "triggers": { "crons": ["17 */6 * * *", "*/5 * * * *"] },
   "compatibility_date": "2026-08-13",
   "compatibility_flags": ["nodejs_compat"],
   "vars": {
@@ -34,6 +34,7 @@
   ],
   "observability": {
     "enabled": true,
-    "head_sampling_rate": 1
+    "head_sampling_rate": 1,
+    "logs": { "invocation_logs": false }
   }
 }

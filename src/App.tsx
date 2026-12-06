@@ -17,6 +17,7 @@ import { useCollection, type CollectionFilterOption, type CollectionSortOption }
 import { catalogCharacters, catalogFilters, catalogSort, compareText, formatNumber, materialKindLabel, materialName, planWeaponChoices, releaseLabel, sourceLabel, sum, type CatalogCharacter } from "./presentation";
 import { CharactersPage, Dashboard, Planner, CompletionReview, type CatalogPosition, type PlanControls } from "./PlanViews";
 import { isPlainClick, pagePaths, plannerPath, statuses, type PlanView, type Tab } from "./navigation";
+import { AccountPanel, LoginPage } from "./AccountPanel";
 import { MasterSyncPanel } from "./MasterSyncPanel";
 import { gameDayKey } from "./domain/scheduler";
 import { Dropdown, type DropdownOption } from "./ui/Dropdown";
@@ -44,8 +45,16 @@ export type Api = {
   send<T = unknown>(method: "POST" | "PATCH" | "PUT" | "DELETE", path: string, body?: unknown): Promise<T>;
 };
 
+let accountId: string | undefined;
+class LoginRequired extends Error {}
 const request = async <T,>(path: string, init?: RequestInit): Promise<T> => {
-  const response = await fetch(path, init);
+  const headers = new Headers(init?.headers);
+  if (accountId) headers.set("X-Account", encodeURIComponent(accountId));
+  const response = await fetch(path, { ...init, headers, cache:"no-store" });
+  if (response.status === 401) {
+    if (accountId) window.dispatchEvent(new Event("rr-signed-out"));
+    throw new LoginRequired();
+  }
   if (!response.ok) {
     const body: unknown = await response.json().catch(() => null);
     const message = typeof body === "object" && body !== null && "error" in body && typeof body.error === "object" && body.error !== null && "message" in body.error && typeof body.error.message === "string" ? body.error.message : null;
@@ -54,7 +63,16 @@ const request = async <T,>(path: string, init?: RequestInit): Promise<T> => {
   return response.json();
 };
 const api: Api = {
-  getBootstrap: () => request<BootstrapResponse>("/api/bootstrap"),
+  getBootstrap: async () => {
+    const data = await request<BootstrapResponse>("/api/bootstrap");
+    if (!accountId && typeof BroadcastChannel !== "undefined") {
+      const channel = new BroadcastChannel("rr-account");
+      channel.postMessage("check");
+      channel.close();
+    }
+    accountId = data.user.id;
+    return data;
+  },
   get: (path) => request(path),
   send: (method, path, body) => request(path, { method, ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) }),
 };
@@ -119,6 +137,24 @@ function WorldLevelPicker({ value, saving, onChange }: { value: number; saving: 
 
 export function App({ initialData, client = api }: { initialData?: BootstrapResponse; client?: Api }) {
   const [data, setData] = useState<BootstrapResponse | null>(initialData ?? null);
+  const [signedOut, setSignedOut] = useState(false);
+  useEffect(() => {
+    if (client !== api) return;
+    const clear = () => { setSignedOut(true); setData(null); window.location.reload(); };
+    const check = () => { if(accountId) void request("/api/account").catch(()=>{}); };
+    const page = (event: PageTransitionEvent) => { if(event.persisted) clear(); };
+    const channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("rr-account");
+    if(channel) channel.onmessage = event => { if (event.data === "logout") clear(); else check(); };
+    window.addEventListener("rr-signed-out",clear);
+    window.addEventListener("focus",check);
+    window.addEventListener("pageshow",page);
+    return () => {
+      channel?.close();
+      window.removeEventListener("rr-signed-out",clear);
+      window.removeEventListener("focus",check);
+      window.removeEventListener("pageshow",page);
+    };
+  },[client]);
   const [loadError, setLoadError] = useState("");
   const location = useLocation();
   const navigate = useNavigate();
@@ -175,7 +211,8 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
     window.addEventListener("focus", update);
     return () => { window.clearInterval(timer); window.removeEventListener("focus", update); };
   }, [client, serverZone, today]);
-  useEffect(() => { if (initialData) return; client.getBootstrap().then(setData).catch((error: unknown) => setLoadError(error instanceof Error ? error.message : "Unable to load your planner")); }, [client, initialData]);
+  useEffect(() => { if (initialData) return; client.getBootstrap().then(setData).catch((error: unknown) => error instanceof LoginRequired ? setSignedOut(true) : setLoadError(error instanceof Error ? error.message : "Unable to load your planner")); }, [client, initialData]);
+  if (signedOut) return <LoginPage client={client}/>;
   if (loadError) return <main className="state-card" aria-label="Resin Runway"><WarningCircle size={38} /><h1>Planner unavailable</h1><p>{loadError}</p><button onClick={() => window.location.reload()}>Try again</button></main>;
   if (!data) return <AppShellSkeleton />;
   const planStatuses = new Map([...data.queue, ...data.inactivePlans].map((plan) => [plan.characterId, plan.status]));
@@ -497,7 +534,8 @@ function SettingsPage({ data, client, setNotice, refresh, notice }: { data: Boot
   };
   return <div className="data-page">
     <PageHeader eyebrow="Account" title="Settings" />
-    <MasterSyncPanel client={client} zone={settings.displayTimeZone} onUpdated={refresh} />
+    <AccountPanel data={data} client={client}/>
+    {data.user.role === "admin" && <MasterSyncPanel client={client} zone={settings.displayTimeZone} onUpdated={refresh} />}
     <h2 className="settings-subtitle">Forecast configuration</h2>
     <form className="settings-form" onSubmit={(event) => { void save(event); }}>
       <label>Adventure Rank<input name="adventureRank" type="number" min="1" max="60" defaultValue={settings.adventureRank} /></label>
