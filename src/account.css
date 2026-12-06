@@ -24,6 +24,9 @@
 .brief-switch button[aria-checked=true] span { transform:translateX(18px); }
 .brief-time > :last-child { width:110px; flex:none; }
 .connect-line { color:#205b50; margin-top:10px; font-weight:600; font-size:14px; width:fit-content; }
+.brief-connect small { max-width:54ch; margin-top:8px; }
+.brief-connect .account-btn { margin-top:10px; min-height:42px; }
+.brief-connect svg { flex:none; }
 .account-controls > small:first-of-type { margin-top:18px; }
 .brief-tests { margin-top:20px; padding-top:18px; border-top:1px solid #eee2cc; }
 .brief-tests .account-btn { min-height:42px; }

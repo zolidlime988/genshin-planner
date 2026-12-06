@@ -1266,6 +1266,34 @@ it("keeps Master data out of a regular account and saves explicit LINE opt-in", 
   expect(screen.getByRole("button", { name: "Restore from file" })).toBeEnabled();
 });
 
+it("connects directly to the messaging bot and unlocks opt-in only after a follow", async () => {
+  const user = userEvent.setup();
+  const state = { configured: true, friend: false, enabled: false, time: "08:00" };
+  const get = vi.fn().mockResolvedValue(state);
+  const bot = { displayName: "P.A.I.M.O.N.", basicId: "@testbot" };
+  const send = vi.fn().mockResolvedValueOnce({ ...bot, webhook: "off" })
+    .mockResolvedValueOnce({ ...bot, webhook: "active" });
+  render(<App initialData={{ ...dashboard, user: { ...dashboard.user, role: "user", provider: "LINE" } }}
+    client={{ ...client, get, send }} />, "/settings");
+  const connect = await screen.findByRole("button", { name: "Connect Official Account" });
+  const toggle = screen.getByRole("switch", { name: "Daily Morning Brief" });
+  expect(send).not.toHaveBeenCalled();
+  await user.click(connect);
+  expect(send).toHaveBeenCalledWith("POST", "/api/account/notifications", { action: "connect" });
+  expect(await screen.findByText(/turn on Use webhook/)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Check again" }));
+  expect(await screen.findByRole("link", { name: "Add P.A.I.M.O.N. (@testbot)" }))
+    .toHaveAttribute("href", "https://line.me/R/ti/p/%40testbot");
+  expect(toggle).toBeDisabled();
+  get.mockResolvedValue({ ...state, friend: true });
+  await user.click(screen.getByRole("button", { name: "Check again" }));
+  expect(await screen.findByText("Official Account connected")).toBeVisible();
+  expect(toggle).toBeEnabled();
+  expect(toggle).toHaveAttribute("aria-checked", "false");
+  expect(screen.getByRole("button", { name: "Send test notification" })).toBeEnabled();
+  expect(send).toHaveBeenCalledTimes(2);
+});
+
 it("tests LINE without opting in, shows feedback, and prevents duplicate clicks", async () => {
   const user = userEvent.setup();
   const get = vi.fn().mockResolvedValue({ configured: true, friend: true, enabled: false, time: "08:00" });

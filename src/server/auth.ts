@@ -141,8 +141,6 @@ export async function authRoute(req: Request, env: AccountEnv): Promise<Response
       code_challenge: await digest(verifier),
       code_challenge_method: "S256",
     });
-    if (env.LINE_MESSAGING_ACCESS_TOKEN)
-      params.set("bot_prompt", searchParams.has("connect") ? "aggressive" : "normal");
     return redirect("https://access.line.me/oauth2/v2.1/authorize?" + params.toString(), cookie(flowName, state, 600));
   }
   if (pathname !== "/api/auth/callback") return errorResponse(404, "Unknown login route.");
@@ -180,20 +178,6 @@ export async function authRoute(req: Request, env: AccountEnv): Promise<Response
       return failed();
     const name = typeof claims.name === "string" && claims.name.trim() ? claims.name.slice(0, 100) : "Traveler";
     const when = Date.now();
-    let friend: number | null = null;
-    if (env.LINE_MESSAGING_ACCESS_TOKEN && typeof result.access_token === "string") {
-      try {
-        const response = await fetch("https://api.line.me/friendship/v1/status", {
-          headers: { Authorization: "Bearer " + result.access_token },
-          redirect: "manual",
-          signal: AbortSignal.timeout(5000),
-        });
-        const flag = response.ok ? (await response.json<{ friendFlag?: boolean }>()).friendFlag : null;
-        if (typeof flag === "boolean") friend = Number(flag);
-      } catch {
-        /* Messaging availability must not prevent sign-in. */
-      }
-    }
     const id = "line:" + (await digest(subject));
     const key = token(),
       timestamp = new Date(when).toISOString();
@@ -214,7 +198,6 @@ export async function authRoute(req: Request, env: AccountEnv): Promise<Response
       db
         .prepare("INSERT OR IGNORE INTO queues(user_id,updated_at) SELECT user_id,? FROM line_accounts WHERE subject=?")
         .bind(timestamp, subject),
-      ...(friend === null ? [] : [friendship(db, subject, friend, when)]),
       db.prepare("DELETE FROM sessions WHERE hash=? OR expires<=?").bind(previousHash, when),
       db
         .prepare("INSERT INTO sessions SELECT ?,user_id,? FROM line_accounts WHERE subject=?")
@@ -224,14 +207,4 @@ export async function authRoute(req: Request, env: AccountEnv): Promise<Response
   } catch {
     return failed();
   }
-}
-
-export function friendship(db: D1Database, subject: string, friend: number, at: number) {
-  return db
-    .prepare(
-      `UPDATE line_accounts SET friend=?1, friend_at=?2,
-    enabled=CASE WHEN ?1 THEN enabled ELSE 0 END, next_at=CASE WHEN ?1 THEN next_at ELSE NULL END
-    WHERE subject=?3 AND friend_at<?2`,
-    )
-    .bind(friend, at, subject);
 }

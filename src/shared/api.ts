@@ -3,6 +3,7 @@ import type { Priority } from "./planning";
 import type { CharacterProgress, WeaponDisplay } from "./progression";
 
 export type Account = Readonly<{ id: string; displayName: string; provider: "LINE" | "DEV"; role: "admin" | "user" }>;
+export type OfficialAccount = Readonly<{ displayName: string; basicId: string; webhook: "active" | "off" | "wrong-url" }>;
 export type NotificationSettings = Readonly<{
   configured: boolean; friend: boolean; enabled: boolean; time: string; nextAt: number | null;
   last: { day: string; status: string } | null;

@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { appOrigin, errorResponse, friendship, subjectPattern, type AccountEnv } from "./auth";
-import type { Account, BootstrapResponse, NotificationSettings } from "../shared/api";
+import { appOrigin, errorResponse, subjectPattern, type AccountEnv } from "./auth";
+import type { Account, BootstrapResponse, NotificationSettings, OfficialAccount } from "../shared/api";
 import { briefTimes, localDay, nextBrief } from "../shared/brief";
 import { buildCard, handleTaskPostback, type BriefEnv } from "./brief-card";
 import { createD1Store } from "./db/store";
@@ -107,7 +107,11 @@ export async function webhook(req: Request, env: BriefEnv) {
     const event = eventSchema.safeParse(raw);
     if (!event.success) return [];
     const { source, timestamp, type } = event.data;
-    return [friendship(env.RESIN_DB, source.userId, Number(type === "follow"), timestamp)];
+    // A Login subject and a Messaging API user ID match within the same provider.
+    // Only signed events for this bot may update friendship. Following never opts in.
+    return [env.RESIN_DB.prepare(`UPDATE line_accounts SET friend=?1, friend_at=?2,
+      enabled=CASE WHEN ?1 THEN enabled ELSE 0 END, next_at=CASE WHEN ?1 THEN next_at ELSE NULL END
+      WHERE subject=?3 AND friend_at<?2`).bind(Number(type === "follow"), timestamp, source.userId)];
   });
   if (updates.length) await env.RESIN_DB.batch(updates);
   if (ready(env)) await Promise.all(input.data.events.map((event) => handleTaskPostback(env, event)));
@@ -163,7 +167,32 @@ function push(env: BriefEnv, body: string, retryKey: string) {
   });
 }
 
-const testSchema = z.strictObject({ action: z.enum(["test-connection", "send-test"]) });
+const actionSchema = z.strictObject({ action: z.enum(["connect", "test-connection", "send-test"]) });
+
+function botGet(env: AccountEnv, path: string) {
+  return fetch("https://api.line.me/v2/bot/" + path, {
+    headers: { Authorization: "Bearer " + env.LINE_MESSAGING_ACCESS_TOKEN },
+    redirect: "manual",
+    signal: AbortSignal.timeout(10000),
+  });
+}
+
+async function officialAccount(env: AccountEnv) {
+  try {
+    const [bot, hook] = await Promise.all([botGet(env, "info"), botGet(env, "channel/webhook/endpoint")]);
+    if (!bot.ok) return lineTestError(bot.status);
+    if (!hook.ok && hook.status !== 404) return lineTestError(hook.status);
+    const { displayName, basicId } = z.object({
+      displayName: z.string().min(1), basicId: z.string().regex(/^@[a-zA-Z0-9._-]+$/),
+    }).parse(await bot.json());
+    const config = hook.ok ? z.object({ active: z.boolean(), endpoint: z.string() }).parse(await hook.json()) : null;
+    const webhook = config?.endpoint !== appOrigin(env) + "/api/line/webhook" ? "wrong-url"
+      : config.active ? "active" : "off";
+    return Response.json({ displayName, basicId, webhook } satisfies OfficialAccount);
+  } catch {
+    return errorResponse(502, "Could not check the LINE Official Account. Try again later.");
+  }
+}
 
 function lineTestError(status: number) {
   if (status === 401 || status === 403)
@@ -173,24 +202,21 @@ function lineTestError(status: number) {
   return errorResponse(502, `LINE rejected the request (HTTP ${status}).`);
 }
 
-export async function testNotifications(req: Request, env: BriefEnv & Pick<Env, "LINE_TEST_LIMIT">, user: Account) {
-  if (user.provider !== "LINE") return errorResponse(403, "Sign in with LINE to test notifications.");
+export async function notificationAction(req: Request, env: BriefEnv & Pick<Env, "LINE_TEST_LIMIT">, user: Account) {
+  if (user.provider !== "LINE") return errorResponse(403, "Sign in with LINE to manage notifications.");
   if (!ready(env)) return errorResponse(503, "LINE messaging is unavailable.");
-  const input = testSchema.safeParse(await req.json().catch(() => null));
-  if (!input.success) return errorResponse(422, "Choose a notification test.");
+  const input = actionSchema.safeParse(await req.json().catch(() => null));
+  if (!input.success) return errorResponse(422, "Choose a notification action.");
   const db = env.RESIN_DB;
   const read = () => db.prepare("SELECT subject, friend FROM line_accounts WHERE user_id=?")
     .bind(user.id).first<Pick<Recipient, "subject" | "friend">>();
   const row = await read();
   if (!row || !subjectPattern.test(row.subject)) return errorResponse(409, "Reconnect your LINE account.");
 
+  if (input.data.action === "connect") return officialAccount(env);
   if (input.data.action === "test-connection") {
     try {
-      const response = await fetch("https://api.line.me/v2/bot/profile/" + row.subject, {
-        headers: { Authorization: "Bearer " + env.LINE_MESSAGING_ACCESS_TOKEN },
-        redirect: "manual",
-        signal: AbortSignal.timeout(10000),
-      });
+      const response = await botGet(env, "profile/" + row.subject);
       if (response.status === 404)
         return errorResponse(409, "LINE could not access your profile. Add or unblock the Official Account and reconnect.");
       if (!response.ok) return lineTestError(response.status);

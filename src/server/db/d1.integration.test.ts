@@ -296,17 +296,17 @@ it("verifies LINE OAuth, reserves one brief per day, handles signed blocks and l
     LINE_MESSAGING_ACCESS_TOKEN:"test",LINE_MESSAGING_CHANNEL_SECRET:"test",ADMIN_ACCOUNT_IDENTIFIER:"LINE",ADMIN_ACCOUNT_ID:subject};
   const fetchMock = vi.spyOn(globalThis,"fetch");
   try {
-    const start = await authRoute(new Request(origin+"/api/auth/login?returnTo=/inventory"),env);
+    const start = await authRoute(new Request(origin+"/api/auth/login?returnTo=/inventory&connect=1"),env);
     const params = new URL(start.headers.get("Location")!).searchParams;
+    expect(params.has("bot_prompt")).toBe(false);
     const url = origin+"/api/auth/callback?code=fake&state="+params.get("state")!;
     const callback = new Request(url,{headers:{cookie:start.headers.get("Set-Cookie")!.split(";")[0]!}});
     expect((await authRoute(new Request(url),env)).headers.get("Location")).toContain("failed");
     fetchMock.mockResolvedValueOnce(Response.json({access_token:"test",id_token:"test"}))
-      .mockResolvedValueOnce(Response.json({sub:subject,nonce:params.get("nonce"),name:"Guest",iss:"https://access.line.me",aud:"111",exp:Date.now()/1000+600}))
-      .mockResolvedValueOnce(Response.json({friendFlag:true}));
+      .mockResolvedValueOnce(Response.json({sub:subject,nonce:params.get("nonce"),name:"Guest",iss:"https://access.line.me",aud:"111",exp:Date.now()/1000+600}));
     const reply = await authRoute(callback,env);
     expect(reply.headers.get("Location")).toBe("/inventory");
-    expect(fetchMock.mock.calls.map(([, init]) => init?.redirect)).toEqual(["manual", "manual", "manual"]);
+    expect(fetchMock.mock.calls.map(([, init]) => init?.redirect)).toEqual(["manual", "manual"]);
     const form = fetchMock.mock.calls[0]![1]!.body as URLSearchParams;
     expect(await digest(form.get("code_verifier")!)).toBe(params.get("code_challenge"));
     expect((await authRoute(callback,env)).headers.get("Location")).toContain("failed");
@@ -320,6 +320,16 @@ it("verifies LINE OAuth, reserves one brief per day, handles signed blocks and l
     await store.bootstrap(account);
     const legacy = "dev:demo@resin.runway";
     expect(await db.prepare(legacyLink(legacy,subject,false)).first()).toBeTruthy();
+    const signed = (type: "follow" | "unfollow", timestamp: number, secret = "test", userId = subject) => {
+      const body = JSON.stringify({events:[{type,source:{type:"user",userId},timestamp}]});
+      return new Request(origin,{method:"POST",body,headers:{"x-line-signature":createHmac("sha256",secret).update(body).digest("base64")}});
+    };
+    const followedAt = Date.now();
+    expect((await webhook(signed("follow", followedAt, "wrong"), env)).status).toBe(403);
+    await webhook(signed("follow", followedAt, "test", "U" + "b".repeat(32)), env);
+    expect(await db.prepare("SELECT friend,enabled FROM line_accounts").first()).toEqual({friend:0,enabled:0});
+    expect((await webhook(signed("follow", followedAt), env)).status).toBe(200);
+    expect(await db.prepare("SELECT friend,enabled FROM line_accounts").first()).toEqual({friend:1,enabled:0});
     const change = await notifications(new Request(origin,{method:"PUT",body:JSON.stringify({enabled:true,time:"08:00"})}),env,account);
     const {nextAt} = await change.json<{nextAt:number}>();
     expect(nextAt).toBeGreaterThan(Date.now());
@@ -335,11 +345,10 @@ it("verifies LINE OAuth, reserves one brief per day, handles signed blocks and l
     fetchMock.mockResolvedValueOnce(new Response(null,{status:429}));
     await dispatchBriefs(env,nextAt+86400000);
     expect(await db.prepare("SELECT status FROM brief_deliveries ORDER BY day DESC LIMIT 1").first()).toMatchObject({status:"limited"});
-    const body = JSON.stringify({events:[{type:"unfollow",source:{type:"user",userId:subject},timestamp:Date.now()}]});
-    const signed = (secret:string)=>new Request(origin,{method:"POST",body,headers:{"x-line-signature":createHmac("sha256",secret).update(body).digest("base64")}});
-    expect((await webhook(signed("wrong"),env)).status).toBe(403);
-    expect((await webhook(signed("test"),env)).status).toBe(200);
-    expect(await db.prepare("SELECT enabled, next_at FROM line_accounts").first()).toMatchObject({enabled:0,next_at:null});
+    expect((await webhook(signed("unfollow", followedAt + 1, "wrong"),env)).status).toBe(403);
+    expect((await webhook(signed("unfollow", followedAt + 1),env)).status).toBe(200);
+    await webhook(signed("follow", followedAt), env);
+    expect(await db.prepare("SELECT friend,enabled,next_at FROM line_accounts").first()).toEqual({friend:0,enabled:0,next_at:null});
     expect(await db.prepare(legacyLink(legacy,subject,true)).first()).toBeNull();
     const fresh = "U"+"b".repeat(32);
     await db.prepare("INSERT INTO users VALUES ('line:new','line:new','now','now')").run();
@@ -383,6 +392,17 @@ it("checks the signed-in LINE profile and pushes only a read-only test without s
     expect((await invoke("send-test")).status).toBe(409);
     expect(line).not.toHaveBeenCalled();
 
+    const bot = { displayName: "P.A.I.M.O.N.", basicId: "@testbot" };
+    for (const [active, endpoint, webhook] of [
+      [true, origin + "/api/line/webhook", "active"],
+      [false, origin + "/api/line/webhook", "off"],
+      [true, "https://another.test", "wrong-url"],
+    ] as const) {
+      line.mockResolvedValueOnce(Response.json({ ...bot, userId: "private" }))
+        .mockResolvedValueOnce(Response.json({ active, endpoint }));
+      expect(await (await invoke("connect")).json()).toEqual({ ...bot, webhook });
+    }
+    expect(line.mock.calls.every(([, init]) => init?.redirect === "manual")).toBe(true);
     line.mockResolvedValueOnce(Response.json({ userId: subject, displayName: "Private" }));
     const check = await invoke("test-connection");
     expect(check.status).toBe(200);

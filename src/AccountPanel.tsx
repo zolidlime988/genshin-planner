@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
+  ArrowClockwise,
   Bell,
   CheckCircle,
   DownloadSimple,
@@ -14,7 +15,7 @@ import {
   X,
 } from "@phosphor-icons/react";
 import type { Api } from "./App";
-import type { BootstrapResponse, NotificationSettings } from "./shared/api";
+import type { BootstrapResponse, NotificationSettings, OfficialAccount } from "./shared/api";
 import { toLocalAssetUrl } from "./shared/assets";
 import { briefTimes, morningBrief, taskHint } from "./shared/brief";
 import { backupLimit, type BackupReview } from "./shared/backup";
@@ -148,7 +149,8 @@ const statuses: Record<string, string> = {
 };
 function Notifications({ data, client }: Props) {
   const [state, setState] = useState<NotificationSettings>();
-  const [busy, setBusy] = useState<"save" | "test-connection" | "send-test" | null>(null);
+  const [bot, setBot] = useState<OfficialAccount>();
+  const [busy, setBusy] = useState<"save" | "connect" | "test-connection" | "send-test" | null>(null);
   const [result, setResult] = useState("");
   const [error, setError] = useState("");
   const zone = data.settings.displayTimeZone;
@@ -159,7 +161,10 @@ function Notifications({ data, client }: Props) {
       void client
         .get<NotificationSettings>(path)
         .then((next) => {
-          if (live) setState(next);
+          if (live) {
+            setState(next);
+            if (next.friend) setBot(undefined);
+          }
         })
         .catch((e) => {
           if (live) setError(explain(e));
@@ -183,14 +188,25 @@ function Notifications({ data, client }: Props) {
       setBusy(null);
     }
   }
-  async function test(action: "test-connection" | "send-test") {
+  async function run(action: "connect" | "test-connection" | "send-test") {
     setBusy(action);
     setError("");
     setResult("");
     try {
+      if (action === "connect") {
+        const next = await client.get<NotificationSettings>(path);
+        setState(next);
+        if (next.friend || !next.configured) {
+          setBot(undefined);
+          return;
+        }
+        setBot(await client.send<OfficialAccount>("POST", path, { action }));
+        return;
+      }
       const response = await client.send<{ message: string }>("POST", path, { action });
       setResult(response.message);
     } catch (e) {
+      if (action === "connect") setBot(undefined);
       setError(explain(e));
     } finally {
       setBusy(null);
@@ -220,7 +236,7 @@ function Notifications({ data, client }: Props) {
             <div className="brief-switch">
               <div>
                 <strong>Daily Morning Brief</strong>
-                <small>{label}</small>
+                <small aria-live="polite">{label}</small>
               </div>
               <button
                 type="button"
@@ -233,10 +249,24 @@ function Notifications({ data, client }: Props) {
                 <span />
               </button>
             </div>
-            {state.configured && !state.friend && (
-              <a className="connect-line" href="/api/auth/login?returnTo=%2Fsettings&connect=1">
-                Connect Official Account <ArrowRight />
-              </a>
+            {canTest && !state.friend && (
+              <div className="brief-connect" aria-live="polite">
+                {bot && (bot.webhook === "active" ? <>
+                  <a className="connect-line" href={"https://line.me/R/ti/p/" + encodeURIComponent(bot.basicId)}
+                    target="_blank" rel="noopener noreferrer">
+                    Add {bot.displayName} ({bot.basicId}) <ArrowRight aria-hidden />
+                  </a>
+                  <small>Use the same LINE account you signed in with. If you already added this account, block and unblock it once so LINE confirms the connection.</small>
+                </> : <small>
+                  {bot.webhook === "off"
+                    ? `The webhook for ${bot.displayName} is off. Ask the administrator to turn on Use webhook in LINE Developers.`
+                    : `The webhook for ${bot.displayName} does not point to this site. Ask the administrator to verify its URL in LINE Developers.`}
+                </small>)}
+                <button type="button" className="account-btn" disabled={!!busy} onClick={() => void run("connect")}>
+                  {busy === "connect" ? <Spinner size={18} /> : bot ? <ArrowClockwise aria-hidden size={18} /> : <PlugsConnected aria-hidden size={18} />}
+                  {busy === "connect" ? "Checking…" : bot ? "Check again" : "Connect Official Account"}
+                </button>
+              </div>
             )}
             <div className="brief-time">
               <div>
@@ -271,12 +301,12 @@ function Notifications({ data, client }: Props) {
             <div className="brief-tests">
               <div className="account-actions">
                 <button className="account-btn" type="button" disabled={!!busy || !canTest}
-                  onClick={() => void test("test-connection")}>
+                  onClick={() => void run("test-connection")}>
                   {busy === "test-connection" ? <Spinner size={18} /> : <PlugsConnected aria-hidden size={18} />}
                   Test connection
                 </button>
                 <button className="account-btn" type="button" disabled={!!busy || !connected}
-                  onClick={() => void test("send-test")}>
+                  onClick={() => void run("send-test")}>
                   {busy === "send-test" ? <Spinner size={18} /> : <PaperPlaneTilt aria-hidden size={18} />}
                   Send test notification
                 </button>
