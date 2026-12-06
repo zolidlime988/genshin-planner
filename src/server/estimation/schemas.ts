@@ -61,6 +61,7 @@ export const estimateBootstrapInputSchema = z.object({
   characterRequirements: z.array(characterRequirementRecordSchema), weaponRequirements: z.array(weaponRequirementRecordSchema),
   sources: z.array(materialSourceSchema),
   checks: z.array(dailyTaskSchema).default([]),
+  resinEmptyToday: z.boolean().default(false),
 });
 
 const scenarioResinSchema = z.object({ expected: z.number().int().nonnegative(), best: z.number().int().nonnegative(), conservative: z.number().int().nonnegative() });
@@ -74,7 +75,7 @@ export const planEstimateViewSchema = z.object({
   resin: scenarioResinSchema, blockers: z.array(z.string()), canStartDate: z.string(), completionDate: z.string(),
 });
 export const estimatesViewSchema = z.object({
-  today: z.object({ day: z.string(), budget: z.number(), spent: z.number(), tasks: z.array(dailyTaskSchema) }),
+  today: z.object({ day: z.string(), budget: z.number(), spent: z.number(), resinEmpty: z.boolean(), tasks: z.array(dailyTaskSchema) }),
   queue: z.object({ mode: z.enum(["automatic", "manual"]), ids: z.array(z.string()) }), plans: z.array(planEstimateViewSchema),
   totals: z.object({ resin: scenarioResinSchema, blockers: z.array(z.string()), completionDate: z.string() }),
 });

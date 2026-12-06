@@ -18,7 +18,7 @@ describe("daily briefs", () => {
   });
   it("distinguishes empty states and limits the card without losing the total", () => {
     const settings = { serverTimeZone: "Asia/Bangkok" };
-    const today = { day: "2026-03-01", spent: 40, budget: 180, tasks: [] };
+    const today = { day: "2026-03-01", spent: 40, budget: 180, resinEmpty: false, tasks: [] };
     const queue = [{ id: "p", name: "Shenhe", status: "in-progress" } as ApiQueueItem];
     const tasks = Array.from(
       { length: 8 },
@@ -35,6 +35,9 @@ describe("daily briefs", () => {
     );
     expect(morningBrief({ settings, today, queue: [] }).empty).toMatch(/No active/);
     expect(morningBrief({ settings, today, queue }).empty).toMatch(/No farming/);
+    const paused = morningBrief({ settings, today: { ...today, resinEmpty: true }, queue });
+    expect(paused.metrics[1]).toMatchObject({ value: 0, total: 180 });
+    expect(paused.empty).toContain("Resin marked empty");
     expect(morningBrief({ settings, today: { ...today, tasks: tasks.slice(0, 1) }, queue }).empty).toMatch(
       /checked off/,
     );

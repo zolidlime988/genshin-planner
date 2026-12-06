@@ -19,6 +19,17 @@ describe("calendar scheduler", () => {
     expect(paused.today.size).toBe(0);
   });
 
+  test("emptying today preserves checked costs and defers runs without carrying unused Resin", () => {
+    const checked: DailyTask = { id: "done", day: "2026-08-10", planId: "p", sourceId: "a", materialId: "book",
+      kind: "mastery", checked: true, runs: 7, resin: 140, discounts: 0 };
+    const result = farmCalendar([
+      { id: "ley", runs: 10, resinPerRun: 20, availability: { kind: "always" } },
+    ], { startAt: "2026-08-10T12:00:00+07:00", serverTimeZone: "Asia/Bangkok", resinEmptyToday: true }, [checked]);
+    expect(result).toMatchObject({ budget: 180, spent: 140, doneToday: [checked] });
+    expect(result.today.size).toBe(0);
+    expect(result.schedule[0]).toMatchObject({ canStartDate: "2026-08-11", completionDate: "2026-08-12", resin: 200 });
+  });
+
   test("retains weekly claims after the daily reset and restores the discount on Monday", () => {
     const checked: DailyTask = { id: "old", planId: "closed", kind: "weeklyBoss", day: "2026-08-10",
       sourceId: "A", materialId: "drop", checked: true, runs: 1, resin: 30, discounts: 1 };

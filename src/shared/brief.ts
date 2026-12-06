@@ -1,4 +1,5 @@
 import type { BootstrapResponse } from "./api";
+import { resinLeftToday } from "./scheduler";
 import { activityName, calendarDate, planStatusLabels } from "./activity";
 
 export const briefTimes = Array.from(
@@ -26,7 +27,7 @@ export function morningBrief({
 }) {
   const pending = today.tasks.filter((t) => !t.checked);
   const tasks = metric("Tasks checked", today.tasks.length - pending.length, today.tasks.length);
-  const resin = metric("Resin left today", Math.max(0, today.budget - today.spent), today.budget);
+  const resin = metric("Resin left today", resinLeftToday(today), today.budget);
   // As on Dashboard, order by plan first and keep the scheduler's order within each plan.
   const order = new Map(queue.map((p, i) => [p.id, i]));
   const rows = pending
@@ -53,7 +54,7 @@ export function morningBrief({
       rows: rows.filter((r) => r.planId === id),
     };
   });
-  const empty = !queue.length
+  const empty = today.resinEmpty ? "Resin marked empty until the 04:00 reset." : !queue.length
     ? "No active plans. Add a character to start farming."
     : today.tasks.length
       ? "All of today’s tasks are checked off."

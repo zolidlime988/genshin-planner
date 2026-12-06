@@ -46,7 +46,7 @@ export async function writeChanges(db: D1Database, user: AuthenticatedUser, chan
   }
 }
 
-export function planActions(db: D1Database, bootstrap: (user: AuthenticatedUser) => Promise<BootstrapResponse>): Pick<ApiStore, "planAction" | "taskCheck"> {
+export function planActions(db: D1Database, bootstrap: (user: AuthenticatedUser) => Promise<BootstrapResponse>): Pick<ApiStore, "planAction" | "taskCheck" | "setDailyResin"> {
   return {
     async planAction(user, { ids, action, revision }) {
       const state = await bootstrap(user);
@@ -89,6 +89,18 @@ export function planActions(db: D1Database, bootstrap: (user: AuthenticatedUser)
         add(`UPDATE character_plans SET ${restore}, completion_snapshot = NULL, completed_at = NULL, updated_at = ?3 WHERE ${plans}`);
       }
       await writeChanges(db, user, statements, revision);
+      return bootstrap(user);
+    },
+    async setDailyResin(user, { day, empty, revision }) {
+      const state = await bootstrap(user);
+      if (day !== state.today.day) throw conflict("The game day changed. Review today's Resin.");
+      if (revision !== state.revision) throw conflict();
+      if (empty === state.today.resinEmpty) return state;
+      const change = db.prepare(`UPDATE user_settings SET preferences =
+        CASE WHEN ?1 THEN json_set(preferences, '$.emptyResinDay', ?2)
+        ELSE json_remove(preferences, '$.emptyResinDay') END, updated_at = ?3 WHERE user_id = ?4`)
+        .bind(Number(empty), day, new Date().toISOString(), user.id);
+      await writeChanges(db, user, [change], revision);
       return bootstrap(user);
     },
     async taskCheck(user, { day, id, checked, revision }) {

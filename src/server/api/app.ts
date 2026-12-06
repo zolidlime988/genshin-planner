@@ -52,6 +52,7 @@ const planActionSchema = z.object({
 }).refine(({ ids, action }) => new Set(ids).size === ids.length
   && (ids.length === 1 || action === "complete-ready" || action === "undo"));
 const taskCheckSchema = z.object({ revision, day: z.iso.date(), id: z.string().min(1), checked: z.boolean() });
+const dailyResinSchema = z.strictObject({ revision, day: z.iso.date(), empty: z.boolean() });
 
 export type ApiStore = Readonly<{
   bootstrap(user: AuthenticatedUser): Promise<unknown>;
@@ -60,6 +61,7 @@ export type ApiStore = Readonly<{
   discoverCharacters(): Promise<unknown>;
   planAction(user: AuthenticatedUser, command: z.infer<typeof planActionSchema>): Promise<unknown>;
   taskCheck(user: AuthenticatedUser, check: z.infer<typeof taskCheckSchema>): Promise<unknown>;
+  setDailyResin(user: AuthenticatedUser, input: z.infer<typeof dailyResinSchema>): Promise<unknown>;
   createPlan(user: AuthenticatedUser, plan: z.infer<typeof planSchema>): Promise<unknown>;
   updatePlan(user: AuthenticatedUser, id: string, plan: z.infer<typeof planPatchSchema>): Promise<object | null>;
   deletePlan(user: AuthenticatedUser, id: string): Promise<object | null>;
@@ -153,6 +155,10 @@ export function createApiApp(options: Readonly<{ store: ApiStore; identity: Iden
   app.put("/api/daily-tasks", async (context) => {
     const check = await parseBody(context.req.raw, taskCheckSchema);
     return check instanceof Response ? check : context.json(await options.store.taskCheck(context.get("user"), check));
+  });
+  app.put("/api/daily-resin", async (context) => {
+    const input = await parseBody(context.req.raw, dailyResinSchema);
+    return input instanceof Response ? input : context.json(await options.store.setDailyResin(context.get("user"), input));
   });
   app.get("/api/catalog/weapons", async (context) => context.json((await options.store.catalogs() as { weapons: unknown }).weapons));
   app.post("/api/character-plans", async (context) => {

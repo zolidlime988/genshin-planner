@@ -1,4 +1,4 @@
-import type { Availability, DailyTask, ScheduledTaskInput } from "../shared/scheduler";
+import { resinLeftToday, type Availability, type DailyTask, type ScheduledTaskInput } from "../shared/scheduler";
 
 export type SchedulerConfig = Readonly<{
   startAt: string;
@@ -6,6 +6,7 @@ export type SchedulerConfig = Readonly<{
   resetHour?: number;
   dailyResin?: number;
   initialResin?: number;
+  resinEmptyToday?: boolean;
   resinCap?: number;
   weeklyResetWeekday?: number;
   weeklyDiscountedClaims?: number;
@@ -82,7 +83,7 @@ export function farmCalendar(queue: readonly ScheduledTaskInput[], config: Sched
 
   // Inventory is the only source of actual yields. Checked runs reserve today's
   // budget and weekly claims, but never remove estimated material deficits.
-  let resin = Math.max(0, budget - spent);
+  let resin = resinLeftToday({ budget, spent, resinEmpty: config.resinEmptyToday ?? false });
   let date = day;
   const entries = queue.map((task) => ({
     task, remaining: task.runs,

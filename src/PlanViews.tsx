@@ -5,12 +5,13 @@ import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   Archive, ArrowDown, ArrowRight, ArrowUp, ArrowUpRight, ArrowCounterClockwise, Backpack, BookmarkSimple,
   CalendarBlank, CaretRight, Check, CheckCircle, Checks, CircleHalf, Clock,
-  Diamond, Drop, Info, ListChecks, MagnifyingGlass, PencilSimple, Play, Plus, ShieldChevron, Sparkle,
+  Diamond, Drop, DropSlash, Info, ListChecks, MagnifyingGlass, PencilSimple, Play, Plus, ShieldChevron, Sparkle,
   Sword, UsersThree, WarningCircle, type Icon,
 } from "@phosphor-icons/react";
 import type { Api } from "./App";
 import type { ApiInventoryItem, ApiQueueItem, BootstrapResponse, PlanAction, PlanStatus } from "./shared/api";
 import { toLocalAssetUrl } from "./shared/assets";
+import { resinLeftToday } from "./shared/scheduler";
 import { CollectionRegion } from "./CollectionControls";
 import { MaterialGuide } from "./MaterialGuide";
 import { guidePath, isPlainClick, pagePaths, statuses, type PlanView } from "./navigation";
@@ -325,6 +326,8 @@ export function Dashboard(props: ScreenProps) {
   const ready = data.queue.filter((p) => p.ready);
   const blocked = data.queue.filter((p) => p.estimate.blockers.length);
   const checked = today.tasks.filter((t) => t.checked).length;
+  const remaining = resinLeftToday(today);
+  const savingResin = controls.pendingKey === "daily-resin";
   const plans = allPlans(data);
   const upcoming = data.queue.map((p) => p.estimate.canStartDate).filter((d) => d > today.day).sort()[0];
   const lastDate = data.queue.map((p) => p.estimate.completionDate).sort().at(-1);
@@ -342,18 +345,28 @@ export function Dashboard(props: ScreenProps) {
           <div className="daily-summary">
             <div><span><ListChecks /> Tasks checked</span><strong>{checked} <small>/ {today.tasks.length}</small></strong>
               <progress value={checked} max={today.tasks.length || 1} aria-label="Tasks checked" /></div>
-            <div><span><Drop /> Resin left today</span><strong>{Math.max(0, today.budget - today.spent)} <small>/ {today.budget}</small></strong>
-              <progress value={Math.max(0, today.budget - today.spent)} max={today.budget || 1} aria-label="Resin left today" /></div>
+            <div><span><Drop /> Resin left today</span><strong>{remaining} <small>/ {today.budget}</small></strong>
+              <progress value={remaining} max={today.budget || 1} aria-label="Resin left today" /></div>
+            <button type="button" className="daily-resin-action" aria-busy={savingResin}
+              disabled={controls.busy || (!today.resinEmpty && !remaining)}
+              aria-label={today.resinEmpty ? "Undo Empty Resin" : "Empty Resin"}
+              title={today.resinEmpty ? "Restore today's remaining Resin" : "Set remaining Resin to zero until the 04:00 reset"}
+              onClick={() => void controls.mutate(() => props.client.send("PUT", "/api/daily-resin", {
+                day: today.day, revision: data.revision, empty: !today.resinEmpty,
+              }), today.resinEmpty ? "Today's remaining Resin restored." : "Resin marked empty for today.", "daily-resin")}>
+              {savingResin ? <Spinner size={16} /> : today.resinEmpty ? <ArrowCounterClockwise /> : <DropSlash />}
+              {today.resinEmpty ? "Undo" : "Empty Resin"}
+            </button>
           </div>
           <div className="day-line"><span><CalendarBlank /> Game day · {calendarDate(today.day, true)}</span><span>Resets at 04:00 · {data.settings.serverTimeZone}</span></div>
           {today.tasks.length > 0 ? <>
             <TaskGroups {...props} />
-            <div className="panel-note">{checked === today.tasks.length && <strong>All tasks checked today. </strong>}
-              Check off runs here. Record drops in <button className="text-button" onClick={controls.inventory}>Inventory</button> to update your forecast.
+            <div className="panel-note">{today.resinEmpty ? <strong>Resin marked empty until reset. </strong> : checked === today.tasks.length && <strong>All tasks checked today. </strong>}
+              {!today.resinEmpty && "Check off runs here. "}Record drops in <button className="text-button" onClick={controls.inventory}>Inventory</button> to update your forecast.
             </div>
           </> : <div className="quiet-day">
             <ListChecks size={37} weight="duotone" />
-            <div><h2>{data.queue.length ? "No Resin runs today" : "Your farming queue is empty"}</h2>
+            <div><h2>{today.resinEmpty ? "Resin marked empty until reset" : data.queue.length ? "No Resin runs today" : "Your farming queue is empty"}</h2>
               <p>{upcoming ? `Next available run · ${calendarDate(upcoming, true)}` : blocked.length ? "Review the outstanding items below."
                 : ready.length ? "Review the ready plans below or set another goal in Planner." : "Set a character or weapon goal in Planner to see daily tasks."}</p>
               {!ready.length && !blocked.length && <button className="text-button" onClick={() => controls.navigate("queue")}>Open Planner <ArrowRight /></button>}

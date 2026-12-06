@@ -108,6 +108,7 @@ export function createD1Store(database: D1Database): ApiStore {
     });
     const input: EstimateBootstrapInput = {
       checks: checks.map((row) => parse<DailyTask>(row.task)),
+      resinEmptyToday: parse<{ emptyResinDay?: string }>(settings?.preferences ?? "{}").emptyResinDay === day,
       asOf, settings: { worldLevel: settings?.worldLevel ?? 8, adventureRank: settings?.adventureRank ?? 60, serverRegion: settings?.serverRegion ?? "Asia", serverTimeZone: settings?.serverTimeZone ?? "Asia/Bangkok", resinPerDay: settings?.resinPerDay ?? 180, resinCap: settings?.resinCap ?? 200, weeklyDiscountedClaims: settings?.weeklyDiscountedClaims ?? 3, remainingDiscountedClaims: settings?.remainingDiscountedClaims ?? 3, resetHour: 4 },
       queue: order, inventory,
       plans: resolvedPlans.filter((p) => active(p.status)).map((p) => ({

@@ -54,6 +54,40 @@ describe("local D1 migration integration", () => {
     expect(rows[0]?.results).toEqual([{ active_snapshot_id: "good", last_error: "validation failed" }]);
   }, 20_000);
 });
+it("persists Empty Resin for one account until Undo or the 04:00 server reset", async () => {
+  const proxy = await getPlatformProxy<Env>({ persist: { path: resolve(await fixture(), "v3") } });
+  try {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-07T03:59:00+07:00") });
+    const user = { id: "dev:demo@resin.runway", displayName: "Demo", provider: "DEV" as const, role: "user" as const };
+    const store = createD1Store(proxy.env.RESIN_DB);
+    const app = createApiApp({ identity: async () => user, store });
+    const load = async (account = user) => await store.bootstrap(account) as BootstrapResponse;
+    const set = (state: BootstrapResponse, empty: boolean) => app.request("/api/daily-resin", {
+      method: "PUT", body: JSON.stringify({ day: state.today.day, revision: state.revision, empty }),
+      headers: { "content-type": "application/json" },
+    });
+    const before = await load();
+    expect(before.today.tasks.length).toBeGreaterThan(0);
+    expect((await set(before, true)).status).toBe(200);
+    const empty = await load();
+    expect(empty.today).toEqual({ ...before.today, resinEmpty: true, tasks: [] });
+    expect(empty.settings).toEqual(before.settings);
+    expect(empty.inventory).toEqual(before.inventory);
+    expect(empty.queue.map(p => p.status)).toEqual(before.queue.map(p => p.status));
+    expect((await load({ ...user, id: "other" })).today.resinEmpty).toBe(false);
+    expect((await set(before, false)).status).toBe(409);
+    expect((await set(empty, false)).status).toBe(200);
+    const restored = await load();
+    expect(restored.today).toEqual(before.today);
+    expect(restored.estimates).toEqual(before.estimates);
+    expect((await set(restored, true)).status).toBe(200);
+    const last = await load();
+    vi.setSystemTime(new Date("2026-12-07T04:00:00+07:00"));
+    expect((await load()).today).toMatchObject({ day: "2026-12-07", resinEmpty: false, budget: before.today.budget });
+    expect((await set(last, true)).status).toBe(409);
+  } finally { vi.useRealTimers(); await proxy.dispose(); }
+}, 30000);
+
 it("checks tasks, completes and restores actual weapon instances without changing inventory in local D1", async () => {
   const root = await fixture();
   const proxy = await getPlatformProxy<Env>({ persist: { path: resolve(root, "v3") } });

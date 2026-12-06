@@ -271,13 +271,14 @@ export function buildEstimatesView(unparsed: EstimateBootstrapInput): EstimatesV
     scenarioSchedules.set(scenario, farmCalendar(tasks, {
       startAt: input.asOf, serverTimeZone: input.settings.serverTimeZone, resetHour: input.settings.resetHour,
       dailyResin: input.settings.resinPerDay, resinCap: input.settings.resinCap,
+      resinEmptyToday: input.resinEmptyToday,
       weeklyDiscountedClaims: input.settings.weeklyDiscountedClaims,
       remainingDiscountedClaims: input.settings.remainingDiscountedClaims,
     }, input.checks));
   }
   const expected = scenarioSchedules.get("expected")!;
   const today = {
-    day: startDate, budget: expected.budget, spent: expected.spent,
+    day: startDate, budget: expected.budget, spent: expected.spent, resinEmpty: input.resinEmptyToday,
     tasks: [...expected.doneToday, ...activities.flatMap(({ id, planId, task }) => {
       const amount = expected.today.get(id);
       return amount ? [{ id, planId, day: startDate, kind: task.kind, materialId: task.materialId,

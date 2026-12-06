@@ -16,7 +16,7 @@ const shenhe: ApiQueueItem = {
 };
 const zhongli: ApiQueueItem = { ...shenhe, id: "zhongli", characterId: "10000030", name: "Zhongli", imageUrl: "https://api.lunaris.moe/data/assets/avataricon/UI_AvatarIcon_Zhongli.webp", releaseVersion: "1.1", priority: "Next", orderIndex: 1, roleLabel: "Shield", current: { level: 20, ascension: 1, talents: [1, 1, 1] }, target: { level: 90, ascension: 6, talents: [8, 8, 8] }, weapon: null, estimate: { expectedResin: 3020, bestResin: 2500, conservativeResin: 3800, blockers: ["Obtain Cor Lapis outside resin farming"], canStartDate: "2026-10-12", completionDate: "2026-12-14", allocationMissing: { mora: [2_000_000] } } };
 const dashboard: DashboardViewModel = {
-  inactivePlans: [], revision: 1, today: { day: "2026-12-03", spent: 0, budget: 180, tasks: [] },
+  inactivePlans: [], revision: 1, today: { day: "2026-12-03", spent: 0, budget: 180, resinEmpty: false, tasks: [] },
   user: { id: "demo", displayName: "Demo", provider: "DEV", role: "admin" },
   settings: { worldLevel: 8, adventureRank: 60, serverRegion: "Asia", serverTimeZone: "Asia/Bangkok", displayTimeZone: "Asia/Bangkok", resinPerDay: 180, resinCap: 200, weeklyDiscountedClaims: 3, remainingDiscountedClaims: 3, enkaUid: null },
   queueMode: "automatic", queue: [shenhe, zhongli], inventory: { mora: [100_000] },
@@ -1108,6 +1108,28 @@ describe("plan lifecycle", () => {
     expect(screen.getAllByText(/Prerelease · v7/)).toHaveLength(2);
     expect(passiveCalls).toEqual([]);
     expect(screen.queryByRole("button", { name: /Edit plan|Add character|Import|Archive/ })).not.toBeInTheDocument();
+  });
+
+  it("empties the remaining daily Resin with one click and can undo without losing checked runs", async () => {
+    const user = userEvent.setup();
+    const today = { ...dashboard.today, spent: 140, tasks: [{
+      planId: shenhe.id, id: "books", sourceId: "prosperity", materialId: "prosperity", materialName: "Teachings of Prosperity",
+      kind: "mastery" as const, imageUrl: null, day: dashboard.today.day, checked: true, resin: 140, discounts: 0, runs: 7,
+    }] };
+    const initial = { ...dashboard, today };
+    const send = vi.fn().mockResolvedValueOnce({ ...initial, today: { ...today, resinEmpty: true }, revision: 2 })
+      .mockResolvedValueOnce({ ...initial, revision: 3 });
+    render(<App client={{ ...client, send }} initialData={initial} />);
+    const resin = screen.getByRole("progressbar", { name: "Resin left today" });
+    expect(resin).toHaveAttribute("value", "40");
+    await user.click(screen.getByRole("button", { name: "Empty Resin" }));
+    expect(send).toHaveBeenLastCalledWith("PUT", "/api/daily-resin", { day: today.day, revision: 1, empty: true });
+    expect(resin).toHaveAttribute("value", "0");
+    expect(resin).toHaveAttribute("max", "180");
+    expect(screen.getByRole("checkbox", { name: /Done today/ })).toBeChecked();
+    await user.click(screen.getByRole("button", { name: "Undo Empty Resin" }));
+    expect(send).toHaveBeenLastCalledWith("PUT", "/api/daily-resin", { day: today.day, revision: 2, empty: false });
+    expect(resin).toHaveAttribute("value", "40");
   });
 
   it("keeps checking runs separate from manual completion and previews estimated deficits", async () => {

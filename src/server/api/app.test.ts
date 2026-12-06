@@ -9,6 +9,7 @@ const store: ApiStore = {
   discoverCharacters: async () => ({}),
   planAction: async (_, command) => command,
   taskCheck: async (_, check) => check,
+  setDailyResin: async (_, input) => input,
   bootstrap: async (user) => ({ user, settings: { worldLevel: 8 }, plans: [], inventory: {}, queue: { mode: "automatic", ids: [] }, estimates: { expectedResin: 0 } }),
   catalogs: async () => ({ characters: [], weapons: [], materials: [] }),
   createPlan: async (user, plan) => ({ id: "plan-1", userId: user.id, ...plan }),
