@@ -2,7 +2,7 @@ import { z } from "zod";
 import { appOrigin, errorResponse, subjectPattern, type AccountEnv } from "./auth";
 import type { Account, BootstrapResponse, NotificationSettings, OfficialAccount } from "../shared/api";
 import { briefTimes, localDay, nextBrief } from "../shared/brief";
-import { buildCard, handleTaskPostback, type BriefEnv } from "./brief-card";
+import { buildCard, handleBriefPostback, type BriefEnv } from "./brief-card";
 import { createD1Store } from "./db/store";
 
 export const briefCron = "*/5 * * * *";
@@ -114,7 +114,7 @@ export async function webhook(req: Request, env: BriefEnv) {
       WHERE subject=?3 AND friend_at<?2`).bind(Number(type === "follow"), timestamp, source.userId)];
   });
   if (updates.length) await env.RESIN_DB.batch(updates);
-  if (ready(env)) await Promise.all(input.data.events.map((event) => handleTaskPostback(env, event)));
+  if (ready(env)) await Promise.all(input.data.events.map((event) => handleBriefPostback(env, event)));
   return Response.json({ ok: true });
 }
 

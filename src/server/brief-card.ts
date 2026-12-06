@@ -1,7 +1,7 @@
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import type { Account, BootstrapResponse } from "../shared/api";
-import { flexMessage, morningBrief, type Brief } from "../shared/brief";
+import { flexMessage, morningBrief, taskRow, type Brief } from "../shared/brief";
 import { appOrigin, digest, subjectPattern, type AccountEnv } from "./auth";
 import { publishIcon, publishPortrait } from "./brief-icons";
 import { signBrief, verifyBrief } from "./brief-signature";
@@ -10,53 +10,60 @@ import { createD1Store } from "./db/store";
 export type BriefEnv = AccountEnv & Pick<Env, "RESIN_ASSETS" | "IMAGES">;
 const bind = (userId: string, subject: string, payload: string) =>
   JSON.stringify(["task-check", userId, subject, payload]);
-const fingerprint = (row: Brief["rows"][number]) =>
-  digest(JSON.stringify([row.id, row.runs, row.resin, row.discounted]));
+// Keep existing rr1 checks valid. Undo and Resin actions always sign an explicit direction.
+const taskAction = async (row: Brief["rows"][number]) =>
+  (row.checked ? "undo-" : "") + await digest(JSON.stringify([row.id, row.runs, row.resin, row.discounted]));
 
 export async function buildCard(
-  env: BriefEnv, subject: string, state: BootstrapResponse, options: { feedback?: string; test?: boolean } = {},
+  env: BriefEnv, subject: string, state: BootstrapResponse,
+  options: { feedback?: string; test?: boolean; recentTask?: string } = {},
 ) {
-  const brief = morningBrief(state),
+  const brief = morningBrief(state, options.recentTask),
     secret = env.LINE_MESSAGING_CHANNEL_SECRET!,
     origin = appOrigin(env)!;
-  const [actions, icons, portraits] = await Promise.all([
-    options.test ? null : Promise.all(
-      brief.rows.map(async (row) => {
-        const payload = ["rr1", brief.date, state.revision, await fingerprint(row)].join(".");
-        return payload + "." + (await signBrief(secret, bind(state.user.id, subject, payload)));
-      }),
-    ),
+  const sign = async (action: string) => {
+    const payload = [options.test ? "rr1t" : "rr1", brief.date, state.revision, action].join(".");
+    return payload + "." + (await signBrief(secret, bind(state.user.id, subject, payload)));
+  };
+  const [actions, resinAction, icons, portraits] = await Promise.all([
+    Promise.all(brief.rows.map(async (row) => sign(await taskAction(row)))),
+    brief.resinButton ? sign(state.today.resinEmpty ? "restore" : "empty") : null,
     Promise.all(brief.rows.map((row) => publishIcon(env.RESIN_ASSETS, row.icon, origin))),
     Promise.all(brief.groups.map((g) => publishPortrait(env.RESIN_ASSETS, env.IMAGES, g.portrait, origin, secret))),
   ]);
-  return flexMessage(brief, origin, { actions, icons, portraits }, options.test ? "Test notification · Read-only" : options.feedback);
+  const feedback = options.test
+    ? ["Test notification · Buttons update your Dashboard.", options.feedback].filter(Boolean).join("\n")
+    : options.feedback;
+  return flexMessage(brief, origin, { actions, resinAction, icons, portraits }, feedback);
 }
 
-const checkEvent = z.object({
+const briefEvent = z.object({
   type: z.literal("postback"),
   timestamp: z.number().int(),
   replyToken: z.string().min(1).max(512),
   source: z.object({ type: z.literal("user"), userId: z.string().regex(subjectPattern) }),
-  postback: z.object({ data: z.string().regex(/^rr1\.\d{4}-\d\d-\d\d\.\d{1,16}\.[\w-]{43}\.[\w-]{43}$/) }),
+  postback: z.object({ data: z.string().regex(/^rr1t?\.\d{4}-\d\d-\d\d\.\d{1,16}\.(?:(?:undo-)?[\w-]{43}|empty|restore)\.[\w-]{43}$/) }),
 });
 
 // Called only after authenticating the exact webhook bytes. Never use a client-supplied account ID.
-export async function handleTaskPostback(env: BriefEnv, raw: unknown) {
-  const parsed = checkEvent.safeParse(raw);
+export async function handleBriefPostback(env: BriefEnv, raw: unknown) {
+  const parsed = briefEvent.safeParse(raw);
   if (!parsed.success) return;
   const event = parsed.data,
     age = Date.now() - event.timestamp;
   if (age >= 20 * 60_000 || age < -60_000) return;
   const subject = event.source.userId;
   const account = await env.RESIN_DB.prepare(
-    "SELECT user_id AS id, display_name AS displayName FROM line_accounts WHERE subject=? AND enabled=1 AND friend=1",
+    "SELECT user_id AS id, display_name AS displayName, enabled FROM line_accounts WHERE subject=? AND friend=1",
   )
     .bind(subject)
-    .first<{ id: string; displayName: string }>();
+    .first<{ id: string; displayName: string; enabled: number }>();
   if (!account) return;
-  const user: Account = { ...account, provider: "LINE", role: "user" };
+  const user: Account = { id: account.id, displayName: account.displayName, provider: "LINE", role: "user" };
   const data = event.postback.data;
-  const [, day, revision, hash, signature] = data.split(".");
+  const [mode, day, revision, action, signature] = data.split(".");
+  const test = mode === "rr1t";
+  if (!test && !account.enabled) return;
   if (
     !(await verifyBrief(
       env.LINE_MESSAGING_CHANNEL_SECRET!,
@@ -70,27 +77,33 @@ export async function handleTaskPostback(env: BriefEnv, raw: unknown) {
   const load = async () => (await store.bootstrap(user)) as BootstrapResponse;
   let state = await load();
   let feedback = "Schedule changed. Check the latest tasks below.";
+  let recentTask: string | undefined;
   if (state.today.day === day && state.revision === Number(revision)) {
-    for (const row of morningBrief(state).rows) {
-      if ((await fingerprint(row)) !== hash) continue;
-      try {
-        // The same atomic revision guard and task rules as the Dashboard. Never toggle on replay.
-        state = (await store.taskCheck(user, {
-          day,
-          id: row.id,
-          checked: true,
-          revision: state.revision,
-        })) as BootstrapResponse;
-        const name = state.queue.find((plan) => plan.id === row.planId)?.name ?? "Traveler";
-        feedback = `Checked · ${name} · ${row.material} · ${row.runs}`;
-      } catch (error) {
-        if (!(error instanceof HTTPException && error.status === 409)) throw error;
-        state = await load();
+    try {
+      const guard = { day, revision: state.revision };
+      if (action === "empty" || action === "restore") {
+        const empty = action === "empty";
+        state = (await store.setDailyResin(user, { ...guard, empty })) as BootstrapResponse;
+        feedback = empty ? "Resin marked empty for today." : "Today’s remaining Resin restored.";
+      } else {
+        for (const row of state.today.tasks.map(taskRow)) {
+          if (await taskAction(row) !== action) continue;
+          const checked = !row.checked;
+          state = (await store.taskCheck(user, { ...guard, id: row.id, checked })) as BootstrapResponse;
+          recentTask = row.id;
+          const name = state.queue.find((plan) => plan.id === row.planId)?.name ?? "Traveler";
+          feedback = `${checked ? "Checked" : "Unchecked"} · ${name} · ${row.material} · ${row.runs}`;
+          break;
+        }
       }
-      break;
+    } catch (error) {
+      if (!(error instanceof HTTPException && error.status === 409)) throw error;
+      state = await load();
     }
   }
-  const card = await buildCard(env, subject, state, { feedback });
+  const card = test && state.today.day !== day
+    ? { type: "text", text: "This test expired at the game day reset. Send a new test from Settings." }
+    : await buildCard(env, subject, state, { feedback, test, ...(recentTask ? { recentTask } : {}) });
   const response = await fetch("https://api.line.me/v2/bot/message/reply", {
     method: "POST",
     headers: { Authorization: "Bearer " + env.LINE_MESSAGING_ACCESS_TOKEN, "Content-Type": "application/json" },

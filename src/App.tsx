@@ -9,6 +9,7 @@ import {
 } from "@phosphor-icons/react";
 
 import type { ApiInventoryItem, ApiQueueItem, BootstrapResponse, CatalogResponse, PlanAction, PlanStatus } from "./shared/api";
+import { planReviewPath } from "./shared/brief";
 import { toLocalAssetUrl } from "./shared/assets";
 import { isGenericTravelerId, parseTravelerProfileId } from "./shared/traveler";
 import { CollectionRegion } from "./CollectionControls";
@@ -180,10 +181,20 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
   const [previous, setPrevious] = useState({ key: location.key, tab });
   const currentEntry = useRef(location.key);
   useLayoutEffect(() => { currentEntry.current = location.key; }, [location.key]);
+  // Consume the LINE shortcut once. Back and reload should never reopen the review.
+  useEffect(() => {
+    if (data && location.pathname + location.search === planReviewPath) {
+      void navigate("/", { replace: true, state: "review-plan" });
+    }
+  }, [data, location.pathname, location.search, navigate]);
   if (previous.key !== location.key) {
     setPrevious({ key: location.key, tab });
     setDrawer(false);
-    setDialog({ kind: "none" });
+    const review = navigationType === NavigationType.Replace && location.state === "review-plan" && tab === "Dashboard";
+    setDialog(review && data?.queue.length
+      ? { kind: "review", mode: "single", plans: data.queue, revision: data.revision }
+      : { kind: "none" });
+    if (review && !data?.queue.length) setNotice("No active plans to mark as done.");
     setLastDialog(null);
     if (previous.tab !== tab) {
       setNotice("");
@@ -199,18 +210,24 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
   const refresh = async (): Promise<void> => { setData(await client.getBootstrap()); };
   const serverZone = data?.settings.serverTimeZone;
   const today = data?.today.day;
+  const checkLineUpdates = data?.user.provider === "LINE" && (tab === "Dashboard" || tab === "Settings");
   useEffect(() => {
-    const update = () => {
+    const update = (event?: FocusEvent) => {
       const instant = new Date();
       setClock(instant);
       if (serverZone && today && gameDayKey(instant, serverZone, 4) !== today) {
         client.getBootstrap().then(setData).catch(() => setNotice("Could not refresh the game day."));
+      } else if (event && checkLineUpdates) {
+        // Picking up a LINE reply must not overwrite a newer browser mutation.
+        client.getBootstrap().then((next) => setData((current) =>
+          current?.user.id === next.user.id && next.revision > current.revision ? next : current,
+        )).catch(() => setNotice("Could not refresh your farming tasks."));
       }
     };
     const timer = window.setInterval(update, 30_000);
     window.addEventListener("focus", update);
     return () => { window.clearInterval(timer); window.removeEventListener("focus", update); };
-  }, [client, serverZone, today]);
+  }, [client, serverZone, today, checkLineUpdates]);
   useEffect(() => { if (initialData) return; client.getBootstrap().then(setData).catch((error: unknown) => error instanceof LoginRequired ? setSignedOut(true) : setLoadError(error instanceof Error ? error.message : "Unable to load your planner")); }, [client, initialData]);
   if (signedOut) return <LoginPage client={client}/>;
   if (loadError) return <main className="state-card" aria-label="Resin Runway"><WarningCircle size={38} /><h1>Planner unavailable</h1><p>{loadError}</p><button onClick={() => window.location.reload()}>Try again</button></main>;

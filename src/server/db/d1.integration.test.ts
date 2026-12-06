@@ -369,7 +369,7 @@ it("verifies LINE OAuth, reserves one brief per day, handles signed blocks and l
   } finally { fetchMock.mockRestore(); await proxy.dispose(); }
 },30000);
 
-it("checks the signed-in LINE profile and pushes only a read-only test without scheduling a brief", async () => {
+it("checks the signed-in LINE profile and pushes an interactive test without scheduling a brief", async () => {
   const proxy = await getPlatformProxy<Env>({ persist: { path: resolve(await fixture(), "v3") } });
   const line = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected network call"));
   try {
@@ -425,7 +425,8 @@ it("checks the signed-in LINE profile and pushes only a read-only test without s
     expect(JSON.parse(init!.body as string)).toMatchObject({ to: subject, messages: [{ type: "flex" }] });
     expect(init?.body).toContain("Test notification");
     expect(init?.body).toContain("Today’s farming");
-    expect(init?.body).not.toMatch(/postback|Tap a task/);
+    expect(init?.body).toContain("Buttons update your Dashboard");
+    expect(init?.body).toContain("rr1t.");
     expect(await db.prepare("SELECT * FROM line_accounts").first()).toEqual(before);
     expect(await db.prepare("SELECT 1 FROM brief_deliveries").first()).toBeNull();
     env.LINE_TEST_LIMIT = { limit: async () => ({ success: false }) };
@@ -496,10 +497,11 @@ it("checks LINE tasks only for the owner and current revision, replying without 
     for(const [owner,id] of [[subject,user.id],[other,"other"]])
       await db.prepare("INSERT INTO line_accounts(subject,user_id,display_name,friend,enabled) VALUES(?,?,'Guest',1,1)")
         .bind(owner,id).run();
-    const action=async(state:BootstrapResponse)=>{
-      const card=JSON.stringify(await buildCard(env,subject,state));
-      return /"data":"(rr1\.[^"]+)"/.exec(card)![1]!;
-    };
+    const findAction = (card: string, label: string) =>
+      new RegExp('"label":"' + label + '","data":"([^"]+)"').exec(card)![1]!;
+    const action = async (state: BootstrapResponse, test = false) =>
+      findAction(JSON.stringify(await buildCard(env, subject, state, { test })), "Mark task done");
+    const reply = () => fetchMock.mock.lastCall?.[1]?.body as string;
     const post=async(data:string,userId=subject,kind="user",secret="secret")=>{
       const body=JSON.stringify({events:[{type:"postback",timestamp:Date.now(),source:{type:kind,userId},
         replyToken:"mock-reply",postback:{data}}]});
@@ -529,11 +531,42 @@ it("checks LINE tasks only for the owner and current revision, replying without 
     expect(fetchMock.mock.lastCall?.[0]).toBe("https://api.line.me/v2/bot/message/reply");
     expect(fetchMock.mock.lastCall?.[1]?.redirect).toBe("manual");
     expect(fetchMock.mock.lastCall?.[1]?.body).toContain("Checked · ");
+    const undo = findAction(reply(), "Undo task");
     await post(button);
     expect((await read()).revision).toBe(after.revision);
+    await post(undo);
+    const undone = await read();
+    expect(undone.today.spent).toBe(before.today.spent);
+    expect(reply()).toContain("Unchecked · ");
+    await post(undo);
+    expect((await read()).revision).toBe(undone.revision);
+
     await db.prepare("UPDATE line_accounts SET enabled=0 WHERE subject=?").bind(subject).run();
     fetchMock.mockClear();
     await post(button);
+    await post(button.replace("rr1.", "rr1t."));
+    expect(fetchMock).not.toHaveBeenCalled();
+    const testButton = await action(undone, true);
+    await post(testButton);
+    expect(reply()).toContain("Test notification");
+    expect((await read()).today.spent).toBe(after.today.spent);
+    await post(findAction(reply(), "Undo task"));
+    const empty = findAction(reply(), "Empty Resin");
+    await post(empty);
+    expect((await read()).today.resinEmpty).toBe(true);
+    const restore = findAction(reply(), "Restore Resin");
+    await post(restore);
+    await post(empty);
+    const restored = await read();
+    expect(restored.today.resinEmpty).toBe(false);
+    expect(restored.inventory).toEqual(before.inventory);
+    expect(await db.prepare("SELECT enabled FROM line_accounts WHERE subject=?").bind(subject).first()).toEqual({enabled:0});
+    await post(await action({...restored,today:{...restored.today,day:"2000-01-01"}}, true));
+    expect(reply()).toContain("expired");
+    expect(reply()).not.toContain("postback");
+    await db.prepare("UPDATE line_accounts SET friend=0 WHERE subject=?").bind(subject).run();
+    fetchMock.mockClear();
+    await post(testButton);
     expect(fetchMock).not.toHaveBeenCalled();
   }finally{fetchMock.mockRestore();await proxy.dispose();}
 },30000);

@@ -24,6 +24,7 @@ describe("daily briefs", () => {
       { length: 8 },
       (_, i) =>
         ({
+          id: String(i),
           planId: "p",
           kind: "mastery",
           sourceId: "domain",
@@ -43,11 +44,15 @@ describe("daily briefs", () => {
     );
     const brief = morningBrief({ settings, today: { ...today, tasks }, queue });
     expect(brief.rows.map((r) => r.material)).toEqual(["1", "2", "3", "4", "5"]);
-    expect(brief.more).toBe(2);
+    expect(brief.more).toBe(3);
+    const reply = morningBrief({ settings, today: { ...today, tasks }, queue }, "0");
+    expect(reply.rows[0]).toMatchObject({ material: "0", button: "Undo task" });
+    expect(reply.rows).toHaveLength(5);
     const message = flexMessage(brief, "https://app.test", {
       icons: ["https://app.test/a.png"],
       portraits: ["https://app.test/b.png"],
       actions: brief.rows.map(() => "test"),
+      resinAction: "empty",
     });
     expect(brief.groups).toHaveLength(1);
     expect(brief.metrics).toMatchObject([
@@ -59,6 +64,9 @@ describe("daily briefs", () => {
     expect(JSON.stringify(message)).toContain("Resets at 04:00 · Asia/Bangkok");
     expect(message.altText).toContain("7 tasks · 140 Resin left");
     expect(JSON.stringify(message)).toContain("Shenhe");
+    expect(JSON.stringify(message)).toContain("Mark task done");
+    expect(JSON.stringify(message)).toContain("Empty Resin");
+    expect(JSON.stringify(message)).toContain("https://app.test/?review=plan");
     expect(JSON.stringify(message)).toContain("a.png");
   });
 });

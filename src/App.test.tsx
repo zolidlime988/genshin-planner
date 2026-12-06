@@ -62,6 +62,17 @@ async function chooseDropdown(
 }
 
 describe("page history", () => {
+  it("opens the Dashboard review once from LINE and never completes on navigation", async () => {
+    const { router } = render(<App client={client} />, "/?review=plan");
+    const dialog = await screen.findByRole("dialog", { name: "Mark plan as done" });
+    expect(within(dialog).getByRole("button", { name: "Confirm done" })).toBeDisabled();
+    expect(router.state.location.search).toBe("");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close dialog" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await act(async () => { await router.navigate("/planner"); await router.navigate(-1); });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(sent).toHaveLength(0);
+  });
   it("follows Dashboard shortcuts and Planner statuses without duplicate entries or dialog steps", async () => {
     const { router } = render(<App initialData={dashboard} client={client} />);
     fireEvent.click(screen.getByRole("button", { name: /^Done/ }));

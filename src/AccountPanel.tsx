@@ -7,7 +7,6 @@ import {
   DownloadSimple,
   PaperPlaneTilt,
   PlugsConnected,
-  Square,
   SignOut,
   UploadSimple,
   UserCircle,
@@ -17,7 +16,7 @@ import {
 import type { Api } from "./App";
 import type { BootstrapResponse, NotificationSettings, OfficialAccount } from "./shared/api";
 import { toLocalAssetUrl } from "./shared/assets";
-import { briefTimes, morningBrief, taskHint } from "./shared/brief";
+import { briefTimes, morningBrief, planReviewPath } from "./shared/brief";
 import { backupLimit, type BackupReview } from "./shared/backup";
 import { Dropdown } from "./ui/Dropdown";
 import { Skeleton, Spinner } from "./ui/Loading";
@@ -37,7 +36,8 @@ export function LoginPage({ client }: { client: Api }) {
       .then(setServices)
       .catch((e) => setError(explain(e)));
   }, [client]);
-  const target = "?returnTo=" + encodeURIComponent(window.location.pathname);
+  const { pathname, search } = window.location;
+  const target = "?returnTo=" + encodeURIComponent(pathname + search === planReviewPath ? planReviewPath : pathname);
   return (
     <main className="login-surface">
       <section className="login-panel">
@@ -81,7 +81,7 @@ function BriefPreview({ data }: Pick<Props, "data">) {
   const brief = morningBrief(data);
   return (
     <aside className="brief-preview" aria-label="LINE message preview">
-      <span className="account-kicker">Message preview</span>
+      <span className="account-kicker">Message preview · Use buttons in LINE</span>
       <article>
         <header>
           <small>RESIN RUNWAY &nbsp;/&nbsp; MORNING BRIEF</small>
@@ -112,13 +112,13 @@ function BriefPreview({ data }: Pick<Props, "data">) {
               )}
             </div>
             {group.rows.map((row) => (
-              <div className="brief-task" key={row.id}>
-                <Square aria-hidden size={20} />
+              <div className="brief-task" data-checked={row.checked} key={row.id}>
                 <BriefImage src={row.icon} />
                 <div>
                   <strong>{row.material}</strong>
                   <span>{row.activity}</span>
                   {row.discounted && <span>Discounted</span>}
+                  <b className="brief-task-button">{row.button}</b>
                 </div>
                 <div>
                   <b>{row.runs}</b>
@@ -128,10 +128,11 @@ function BriefPreview({ data }: Pick<Props, "data">) {
             ))}
           </section>
         ))}
-        {!brief.rows.length && <p>{brief.empty}</p>}
+        {brief.showEmpty && <p>{brief.empty}</p>}
         {brief.more > 0 && <p>+{brief.more} more on Dashboard</p>}
         <footer>
-          {brief.rows.length > 0 && <span>{taskHint}</span>}
+          {brief.resinButton && <b className="brief-resin-button">{brief.resinButton}</b>}
+          {brief.hasPlans && <a className="brief-review" href={planReviewPath}>Mark plan as done</a>}
           <a href="/inventory">Record drops in Inventory</a>
           <a href="/">Open Dashboard</a>
         </footer>
@@ -314,7 +315,7 @@ function Notifications({ data, client }: Props) {
               <small>
                 {data.user.provider === "DEV"
                   ? "Sign in with LINE on the HTTPS site to run these tests."
-                  : "Checking the connection sends nothing. A test notification sends one read-only Morning Brief without changing your schedule."}
+                  : "Test connection sends nothing. Sending a test leaves daily delivery unchanged. Tapping task or Resin buttons in LINE updates your real Dashboard."}
               </small>
               <div role="status">
                 {busy === "test-connection" && <small>Checking your LINE connection…</small>}

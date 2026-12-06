@@ -1,4 +1,4 @@
-import type { BootstrapResponse } from "./api";
+import type { ApiDailyTask, BootstrapResponse } from "./api";
 import { resinLeftToday } from "./scheduler";
 import { activityName, calendarDate, planStatusLabels } from "./activity";
 
@@ -18,37 +18,41 @@ const badges = {
   wishlist: { color: "#6A5277", background: "#F2EBF6" },
 };
 
+export const planReviewPath = "/?review=plan";
+
+export function taskRow(t: ApiDailyTask, index: number) {
+  return {
+    id: t.id, planId: t.planId, index, checked: t.checked,
+    button: t.checked ? "Undo task" : "Mark task done",
+    material: t.materialName, icon: t.imageUrl, activity: activityName(t),
+    runs: `${t.runs} ${t.runs === 1 ? "run" : "runs"}`,
+    resin: `${t.resin} Resin`, discounted: !!t.discounts,
+  };
+}
+
 export function morningBrief({
   today,
   queue,
   settings,
 }: Pick<BootstrapResponse, "today" | "queue"> & {
   settings: Pick<BootstrapResponse["settings"], "serverTimeZone">;
-}) {
+}, recentTask?: string) {
   const pending = today.tasks.filter((t) => !t.checked);
   const tasks = metric("Tasks checked", today.tasks.length - pending.length, today.tasks.length);
   const resin = metric("Resin left today", resinLeftToday(today), today.budget);
   // As on Dashboard, order by plan first and keep the scheduler's order within each plan.
   const order = new Map(queue.map((p, i) => [p.id, i]));
-  const rows = pending
-    .sort((a, b) => (order.get(a.planId) ?? queue.length) - (order.get(b.planId) ?? queue.length))
-    .slice(0, 5)
-    .map((t, index) => ({
-      id: t.id,
-      planId: t.planId,
-      index,
-      material: t.materialName,
-      icon: t.imageUrl,
-      activity: activityName(t),
-      runs: `${t.runs} ${t.runs === 1 ? "run" : "runs"}`,
-      resin: `${t.resin} Resin`,
-      discounted: !!t.discounts,
-    }));
+  const ordered = [...today.tasks].sort((a, b) =>
+    (order.get(a.planId) ?? queue.length) - (order.get(b.planId) ?? queue.length));
+  // Prefer pending tasks, but always leave room to undo the last tap.
+  const priority = (t: ApiDailyTask) => t.id === recentTask ? -1 : Number(t.checked);
+  const visible = new Set([...ordered].sort((a, b) => priority(a) - priority(b)).slice(0, 5));
+  const rows = ordered.filter((t) => visible.has(t)).map(taskRow);
   const groups = [...new Set(rows.map((r) => r.planId))].map((id) => {
     const plan = queue.find((p) => p.id === id);
     return {
       id,
-      character: plan?.name ?? pending.find((t) => t.planId === id)?.characterName ?? "Traveler",
+      character: plan?.name ?? today.tasks.find((t) => t.planId === id)?.characterName ?? "Traveler",
       portrait: plan?.imageUrl ?? null,
       badge: plan?.status ? { label: planStatusLabels[plan.status], ...badges[plan.status] } : null,
       rows: rows.filter((r) => r.planId === id),
@@ -67,7 +71,10 @@ export function morningBrief({
     rows,
     groups,
     empty,
-    more: pending.length - rows.length,
+    showEmpty: !pending.length,
+    hasPlans: !!queue.length,
+    resinButton: today.resinEmpty ? "Restore Resin" : resin.value ? "Empty Resin" : null,
+    more: today.tasks.length - rows.length,
     summary: `${pending.length} ${pending.length === 1 ? "task" : "tasks"} · ${resin.value} Resin left`,
   };
 }
@@ -76,9 +83,9 @@ export type Brief = ReturnType<typeof morningBrief>;
 export type BriefAssets = {
   icons: (string | null)[];
   portraits: (string | null)[];
-  actions: string[] | null;
+  actions: string[];
+  resinAction: string | null;
 };
-export const taskHint = "Tap a task in LINE to check it off.";
 export function flexMessage(brief: Brief, origin: string, assets: BriefAssets, feedback?: string) {
   const navy = "#123251",
     ink = "#1C324C",
@@ -103,6 +110,7 @@ export function flexMessage(brief: Brief, origin: string, assets: BriefAssets, f
     alignItems: "center",
   });
   const image = (url: string, size: string) => ({ type: "image", url, size, flex: 0, aspectMode: "fit" });
+  const postback = (label: string, data: string) => ({ type: "postback", label, data });
   const gauges = brief.metrics.map((m) => ({
     ...stack(
       [
@@ -158,26 +166,24 @@ export function flexMessage(brief: Brief, origin: string, assets: BriefAssets, f
     ]);
     const items = group.rows.map((row) => {
       const icon = assets.icons[row.index];
-      const data = assets.actions?.[row.index];
-      if (assets.actions && !data) throw new Error("Missing check action");
+      const data = assets.actions[row.index];
+      if (!data) throw new Error("Missing task action");
       return {
         ...line([
-          ...(data ? [{
-            ...stack([]),
-            width: "17px",
-            height: "17px",
-            flex: 0,
-            cornerRadius: "4px",
-            borderWidth: "1px",
-            borderColor: "#708399",
-          }] : []),
           ...(icon ? [image(icon, "30px")] : []),
           {
             ...stack(
               [
-                text(row.material, "sm", ink, true),
+                row.checked
+                  ? { ...text(row.material, "sm", "#195D48", true), decoration: "line-through" }
+                  : text(row.material, "sm", ink, true),
                 text(row.activity, "xs", gray),
                 ...(row.discounted ? [text("Discounted", "xs", "#804F0A")] : []),
+                {
+                  ...stack([{ ...text(row.button, "sm", row.checked ? "#195D48" : paper, true), align: "center" }]),
+                  backgroundColor: row.checked ? "#E1F2E7" : "#195D48",
+                  paddingAll: "8px", cornerRadius: "7px", margin: "sm",
+                },
               ],
               "xs",
             ),
@@ -198,7 +204,7 @@ export function flexMessage(brief: Brief, origin: string, assets: BriefAssets, f
         paddingStart: "9px",
         paddingTop: "10px",
         paddingBottom: "8px",
-        ...(data ? { action: { type: "postback", label: "Check task", data } } : {}),
+        action: postback(row.button, data),
       };
     });
     return { ...stack([identity, ...items]), paddingAll: "14px", paddingBottom: "8px" };
@@ -241,7 +247,7 @@ export function flexMessage(brief: Brief, origin: string, assets: BriefAssets, f
           },
           ...(feedback ? [{ ...stack([text(feedback, "sm", ink, true)]), paddingAll: "12px" }] : []),
           ...blocks.flatMap((block) => [separator, block]),
-          ...(!blocks.length ? [{ ...stack([text(brief.empty, "sm", gray)]), paddingAll: "16px" }] : []),
+          ...(brief.showEmpty ? [{ ...stack([text(brief.empty, "sm", gray)]), paddingAll: "16px" }] : []),
           ...(brief.more
             ? [{ ...stack([text(`+${brief.more} more on Dashboard`, "xs", gray)]), paddingAll: "12px" }]
             : []),
@@ -253,10 +259,18 @@ export function flexMessage(brief: Brief, origin: string, assets: BriefAssets, f
       footer: {
         ...stack(
           [
-            ...(blocks.length && assets.actions ? [text(taskHint, "xs", gray)] : []),
+            ...(brief.resinButton && assets.resinAction ? [{
+              type: "button", style: "secondary", height: "sm", color: "#E8EEF5",
+              action: postback(brief.resinButton, assets.resinAction),
+            }] : []),
+            ...(brief.hasPlans ? [{
+              type: "button", style: "primary", height: "sm", color: "#8D601F",
+              action: uri("Mark plan as done", planReviewPath),
+            }] : []),
             {
               ...text("Record drops in Inventory", "sm", "#79531B", true),
               decoration: "underline",
+              margin: "lg",
               action: uri("Inventory", "/inventory"),
             },
             {

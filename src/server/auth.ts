@@ -1,5 +1,6 @@
 import { base64url } from "jose";
 import type { Account } from "../shared/api";
+import { planReviewPath } from "../shared/brief";
 import { parseAppOrigin } from "./app-origin";
 
 export type AuthenticatedUser = Account;
@@ -78,6 +79,7 @@ function redirect(to: string, ...cookies: string[]) {
   return new Response(null, { status: 303, headers });
 }
 export function destination(path: string | null) {
+  if (path === planReviewPath) return path;
   return path && /^\/(?:settings|inventory|domains|bosses|characters(?:\/[\w-]+)?|planner(?:\/[\w-]+)?)?$/.test(path)
     ? path
     : "/";

@@ -34,6 +34,8 @@ describe("identity boundaries", () => {
   });
   it("restricts post-login navigation to app paths", () => {
     expect(destination("/planner/in-progress")).toBe("/planner/in-progress");
+    expect(destination("/?review=plan")).toBe("/?review=plan");
+    expect(destination("/?review=plan&other=1")).toBe("/");
     for (const path of ["//other.test", "/\\other.test", "/api/auth/login", "/characters/%0d%0a", "https://other.test"])
       expect(destination(path)).toBe("/");
   });
