@@ -3,6 +3,7 @@ import {
   ArrowRight,
   Bell,
   DownloadSimple,
+  Square,
   SignOut,
   UploadSimple,
   UserCircle,
@@ -11,7 +12,8 @@ import {
 } from "@phosphor-icons/react";
 import type { Api } from "./App";
 import type { BootstrapResponse, NotificationSettings } from "./shared/api";
-import { briefTimes, morningBrief } from "./shared/brief";
+import { toLocalAssetUrl } from "./shared/assets";
+import { briefTimes, morningBrief, taskHint } from "./shared/brief";
 import { backupLimit, type BackupReview } from "./shared/backup";
 import { Dropdown } from "./ui/Dropdown";
 import { Skeleton, Spinner } from "./ui/Loading";
@@ -57,6 +59,20 @@ export function LoginPage({ client }: { client: Api }) {
   );
 }
 
+function BriefImage({ src }: { src: string | null }) {
+  const path = toLocalAssetUrl(src);
+  return path ? (
+    <img
+      key={path}
+      alt=""
+      src={path}
+      onError={(event) => {
+        event.currentTarget.hidden = true;
+      }}
+    />
+  ) : null;
+}
+
 function BriefPreview({ data }: Pick<Props, "data">) {
   const brief = morningBrief(data);
   return (
@@ -64,35 +80,57 @@ function BriefPreview({ data }: Pick<Props, "data">) {
       <span className="account-kicker">Message preview</span>
       <article>
         <header>
-          <small>RESIN RUNWAY &nbsp;/&nbsp; {brief.day}</small>
-          <h3>Morning Brief</h3>
-          {brief.summary}
-        </header>
-        <div className="brief-content">
-          {brief.rows.map((item, i) => (
-            <div className="brief-row" key={i}>
-              {item.icon && (
-                <img
-                  alt=""
-                  src={item.icon}
-                  onError={(e) => {
-                    e.currentTarget.hidden = true;
-                  }}
-                />
-              )}
-              <div>
-                <strong>{item.material}</strong>
-                <span>
-                  {item.character} · {item.activity}
-                </span>
-                <b>{item.cost}</b>
+          <small>RESIN RUNWAY &nbsp;/&nbsp; MORNING BRIEF</small>
+          <h3>Today’s farming</h3>
+          <div className="brief-metrics">
+            {brief.metrics.map((m) => (
+              <div key={m.label}>
+                <b>{m.label}</b>
+                <strong>
+                  {m.value} <span>/ {m.total}</span>
+                </strong>
+                <progress value={m.value} max={m.total || 1} aria-label={m.label} />
               </div>
-            </div>
-          ))}
-          {!brief.rows.length && <p>{brief.empty}</p>}
-          {brief.more > 0 && <small>+{brief.more} more on Dashboard</small>}
-          <a href="/">Open Dashboard</a>
+            ))}
+          </div>
+        </header>
+        <div className="brief-day">
+          <b>Game day · {brief.day}</b>
+          <span>{brief.reset}</span>
         </div>
+        {brief.groups.map((group) => (
+          <section className="brief-group" key={group.id}>
+            <div className="brief-identity">
+              <BriefImage src={group.portrait} />
+              <strong>{group.character}</strong>
+              {group.badge && (
+                <b style={{ color: group.badge.color, background: group.badge.background }}>{group.badge.label}</b>
+              )}
+            </div>
+            {group.rows.map((row) => (
+              <div className="brief-task" key={row.id}>
+                <Square aria-hidden size={20} />
+                <BriefImage src={row.icon} />
+                <div>
+                  <strong>{row.material}</strong>
+                  <span>{row.activity}</span>
+                  {row.discounted && <span>Discounted</span>}
+                </div>
+                <div>
+                  <b>{row.runs}</b>
+                  <span>{row.resin}</span>
+                </div>
+              </div>
+            ))}
+          </section>
+        ))}
+        {!brief.rows.length && <p>{brief.empty}</p>}
+        {brief.more > 0 && <p>+{brief.more} more on Dashboard</p>}
+        <footer>
+          {brief.rows.length > 0 && <span>{taskHint}</span>}
+          <a href="/inventory">Record drops in Inventory</a>
+          <a href="/">Open Dashboard</a>
+        </footer>
       </article>
     </aside>
   );

@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { exportBackup, restoreBackup } from "./backup";
+import { buildCard } from "../brief-card";
 import { legacyLink } from "./legacy-link";
 import { authRoute, digest, resolveIdentity } from "../auth";
 import { dispatchBriefs, notifications, webhook } from "../notifications";
@@ -360,4 +361,59 @@ it("restores cross-account including Undo and daily checks, rejects stale review
       .toBe(original.queue.find(p=>p.id==="demo-shenhe")?.weapon?.currentLevel);
     expect((await exportBackup(db,a)).plans).toEqual(file.plans);
   } finally { await proxy.dispose(); }
+},30000);
+
+it("checks LINE tasks only for the owner and current revision, replying without a second push",async()=>{
+  const proxy=await getPlatformProxy<Env>({persist:{path:resolve(await fixture(),"v3")}});
+  const fetchMock=vi.spyOn(globalThis,"fetch");
+  try{
+    const env={...proxy.env,APP_ORIGIN:"https://app.test",LINE_MESSAGING_CHANNEL_SECRET:"secret",LINE_MESSAGING_ACCESS_TOKEN:"test"};
+    const db=env.RESIN_DB,store=createD1Store(db);
+    const user={id:"dev:demo@resin.runway",provider:"LINE" as const,displayName:"Guest",role:"user" as const};
+    const subject="U"+"a".repeat(32), other="U"+"b".repeat(32);
+    const read=async()=>await store.bootstrap(user) as BootstrapResponse;
+    const before=await read();
+    await store.bootstrap({...user,id:"other"});
+    for(const [owner,id] of [[subject,user.id],[other,"other"]])
+      await db.prepare("INSERT INTO line_accounts(subject,user_id,display_name,friend,enabled) VALUES(?,?,'Guest',1,1)")
+        .bind(owner,id).run();
+    const action=async(state:BootstrapResponse)=>{
+      const card=JSON.stringify(await buildCard(env,subject,state));
+      return /"data":"(rr1\.[^"]+)"/.exec(card)![1]!;
+    };
+    const post=async(data:string,userId=subject,kind="user",secret="secret")=>{
+      const body=JSON.stringify({events:[{type:"postback",timestamp:Date.now(),source:{type:kind,userId},
+        replyToken:"mock-reply",postback:{data}}]});
+      return webhook(new Request(env.APP_ORIGIN+"/api/line/webhook",{method:"POST",body,
+        headers:{"x-line-signature":createHmac("sha256",secret).update(body).digest("base64")}}),env);
+    };
+    const button=await action(before);
+    expect(button.length).toBeLessThan(300);
+    expect(button).not.toContain(user.id);
+    fetchMock.mockResolvedValue(Response.json({}));
+    expect((await post(button,subject,"user","wrong")).status).toBe(403);
+    await post(button,other);
+    await post(button,subject,"group");
+    await post(button.replace("rr1.","rr1.0"));
+    expect(fetchMock).not.toHaveBeenCalled();
+    const oldDay=await action({...before,today:{...before.today,day:"2000-01-01"}});
+    await post(oldDay);
+    expect((await read()).revision).toBe(before.revision);
+    expect(fetchMock.mock.lastCall?.[1]?.body).toContain("Schedule changed");
+    await post(button);
+    const after=await read();
+    const checked=after.today.tasks.filter(t=>t.checked);
+    expect(checked).toHaveLength(1);
+    expect(after.today.spent).toEqual(checked[0]!.resin);
+    expect(after.queue.find(p=>p.id===checked[0]!.planId)?.status).toBe("in-progress");
+    expect(after.inventory).toEqual(before.inventory);
+    expect(fetchMock.mock.lastCall?.[0]).toBe("https://api.line.me/v2/bot/message/reply");
+    expect(fetchMock.mock.lastCall?.[1]?.body).toContain("Checked · ");
+    await post(button);
+    expect((await read()).revision).toBe(after.revision);
+    await db.prepare("UPDATE line_accounts SET enabled=0 WHERE subject=?").bind(subject).run();
+    fetchMock.mockClear();
+    await post(button);
+    expect(fetchMock).not.toHaveBeenCalled();
+  }finally{fetchMock.mockRestore();await proxy.dispose();}
 },30000);

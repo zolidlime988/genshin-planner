@@ -1,4 +1,4 @@
-import { activityName } from "./shared/activity";
+import { activityName, calendarDate, planStatusLabels } from "./shared/activity";
 import { CharacterSplash, CraftingBreakdown, MaterialAssetImage, PageHeader } from "./PresentationParts";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
@@ -41,8 +41,8 @@ type MaterialNeed = {
 };
 
 const materialStatusMeta: Record<MaterialProgressState, { label: string; icon: Icon }> = {
-  done: { label: "Done", icon: CheckCircle },
-  "in-progress": { label: "In Progress", icon: CircleHalf },
+  done: { label: planStatusLabels["done"], icon: CheckCircle },
+  "in-progress": { label: planStatusLabels["in-progress"], icon: CircleHalf },
   "not-started": { label: "Not Started", icon: Clock },
 };
 
@@ -235,10 +235,10 @@ function MaterialNeeds({ groups }: { groups: Array<[string, MaterialNeed[]]> }) 
 }
 
 const states: Record<PlanStatus, { label: string; icon: Icon }> = {
-  queued: { label: "Queued", icon: Clock },
-  "in-progress": { label: "In Progress", icon: CircleHalf },
-  done: { label: "Done", icon: CheckCircle },
-  wishlist: { label: "Wishlist", icon: BookmarkSimple },
+  queued: { label: planStatusLabels["queued"], icon: Clock },
+  "in-progress": { label: planStatusLabels["in-progress"], icon: CircleHalf },
+  done: { label: planStatusLabels["done"], icon: CheckCircle },
+  wishlist: { label: planStatusLabels["wishlist"], icon: BookmarkSimple },
 };
 const planViewOrder: readonly PlanView[] = ["queue", ...statuses];
 const allPlans = (data: BootstrapResponse) => [...data.queue, ...data.inactivePlans];
@@ -256,11 +256,6 @@ export type PlanControls = {
 };
 type ScreenProps = { data: BootstrapResponse; controls: PlanControls; client: Api };
 
-// Forecast dates are server calendar days, not instants to be converted to another zone.
-function calendarDate(day: string, weekday = false) {
-  return day ? new Intl.DateTimeFormat("en", { timeZone: "UTC", month: "short", day: "numeric",
-    ...(weekday ? { weekday: "short" } : { year: "numeric" }) }).format(new Date(day)) : "Unavailable";
-}
 function budgetDays(resin: number, perDay: number) {
   return perDay > 0 ? `≈ ${Math.ceil(resin / perDay)} Resin-budget days at ${formatNumber(perDay)}/day`
     : "Set a daily Resin budget to estimate days";

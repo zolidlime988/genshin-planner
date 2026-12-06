@@ -17,8 +17,9 @@ describe("daily briefs", () => {
     expect(next("2026-11-01T05:30Z", "America/New_York", "01:30", "2026-11-01")).toBe("2026-11-02T06:30");
   });
   it("distinguishes empty states and limits the card without losing the total", () => {
+    const settings = { serverTimeZone: "Asia/Bangkok" };
     const today = { day: "2026-03-01", spent: 40, budget: 180, tasks: [] };
-    const queue = [{ id: "p", name: "Shenhe" } as ApiQueueItem];
+    const queue = [{ id: "p", name: "Shenhe", status: "in-progress" } as ApiQueueItem];
     const tasks = Array.from(
       { length: 8 },
       (_, i) =>
@@ -32,13 +33,27 @@ describe("daily briefs", () => {
           resin: 20,
         }) as ApiDailyTask,
     );
-    expect(morningBrief({ today, queue: [] }).empty).toMatch(/No active/);
-    expect(morningBrief({ today, queue }).empty).toMatch(/No farming/);
-    expect(morningBrief({ today: { ...today, tasks: tasks.slice(0, 1) }, queue }).empty).toMatch(/checked off/);
-    const brief = morningBrief({ today: { ...today, tasks }, queue });
+    expect(morningBrief({ settings, today, queue: [] }).empty).toMatch(/No active/);
+    expect(morningBrief({ settings, today, queue }).empty).toMatch(/No farming/);
+    expect(morningBrief({ settings, today: { ...today, tasks: tasks.slice(0, 1) }, queue }).empty).toMatch(
+      /checked off/,
+    );
+    const brief = morningBrief({ settings, today: { ...today, tasks }, queue });
     expect(brief.rows.map((r) => r.material)).toEqual(["1", "2", "3", "4", "5"]);
     expect(brief.more).toBe(2);
-    const message = flexMessage(brief, "https://app.test", ["https://app.test/a.png"]);
+    const message = flexMessage(brief, "https://app.test", {
+      icons: ["https://app.test/a.png"],
+      portraits: ["https://app.test/b.png"],
+      actions: brief.rows.map(() => "test"),
+    });
+    expect(brief.groups).toHaveLength(1);
+    expect(brief.metrics).toMatchObject([
+      { value: 1, total: 8 },
+      { value: 140, total: 180 },
+    ]);
+    expect(JSON.stringify(message)).toContain("In Progress");
+    expect(JSON.stringify(message)).toContain("b.png");
+    expect(JSON.stringify(message)).toContain("Resets at 04:00 · Asia/Bangkok");
     expect(message.altText).toContain("7 tasks · 140 Resin left");
     expect(JSON.stringify(message)).toContain("Shenhe");
     expect(JSON.stringify(message)).toContain("a.png");

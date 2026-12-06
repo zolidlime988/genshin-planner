@@ -15,3 +15,22 @@ export function activityName(task: ApiDailyTask) {
     : task.sourceId.replace(/[-_]/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
   return sourceNames[task.kind] + (boss && !/^\d+$/.test(name) ? ` · ${name}` : "");
 }
+
+// Forecast dates are server calendar days, not instants to be converted to another zone.
+export function calendarDate(day: string, weekday = false) {
+  return day
+    ? new Intl.DateTimeFormat("en", {
+        timeZone: "UTC",
+        month: "short",
+        day: "numeric",
+        ...(weekday ? { weekday: "short" } : { year: "numeric" }),
+      }).format(new Date(day))
+    : "Unavailable";
+}
+
+export const planStatusLabels = {
+  queued: "Queued",
+  "in-progress": "In Progress",
+  done: "Done",
+  wishlist: "Wishlist",
+} as const;

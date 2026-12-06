@@ -1,4 +1,5 @@
 import { assetKeyFromUrl } from "../shared/assets";
+import { signBrief, verifyBrief } from "./brief-signature";
 import { digest } from "./auth";
 
 // Only published copies are reachable anonymously. Never expose arbitrary bucket keys.
@@ -54,4 +55,63 @@ export async function serveBriefIcon(bucket: R2Bucket, name: string) {
         },
       })
     : new Response(null, { status: 404 });
+}
+
+const portraitPrefix = "brief-portraits/";
+const portraitTTL = 48 * 60 * 60 * 1000;
+const portraitPayload = (file: string, expires: number) => "portrait:" + file + ":" + expires;
+
+export async function publishPortrait(
+  bucket: R2Bucket,
+  images: ImagesBinding | undefined,
+  path: string | null,
+  origin: string,
+  secret: string,
+) {
+  const key = assetKeyFromUrl(path);
+  if (!secret || !key?.startsWith("avatar/")) return null;
+  try {
+    const source = await bucket.head(key);
+    if (!source) return null;
+    const file = (await digest(key + ":" + source.etag)) + ".png";
+    if (!(await bucket.head(portraitPrefix + file))) {
+      const original = await bucket.get(key);
+      if (!original) return null;
+      let data: ArrayBuffer;
+      if (original.httpMetadata?.contentType === "image/png") data = await original.arrayBuffer();
+      else if (images) {
+        const result = await images
+          .input(original.body as ReadableStream<Uint8Array>)
+          .transform({ width: 96, height: 96, fit: "contain" })
+          .output({ format: "image/png" });
+        data = await result.response().arrayBuffer();
+      } else return null;
+      if (!png(data)) return null;
+      await bucket.put(portraitPrefix + file, data, { httpMetadata: { contentType: "image/png" } });
+    }
+    const expires = Date.now() + portraitTTL;
+    const signature = await signBrief(secret, portraitPayload(file, expires));
+    return origin + "/api/line/portraits/" + file + "?expires=" + expires + "&sig=" + signature;
+  } catch {
+    return null;
+  }
+}
+
+export async function servePortrait(req: Request, bucket: R2Bucket, name: string, secret: string) {
+  const params = new URL(req.url).searchParams;
+  const expires = Number(params.get("expires"));
+  const valid =
+    /^[\w-]{43}\.png$/.test(name) &&
+    Number.isSafeInteger(expires) &&
+    expires > Date.now() &&
+    (await verifyBrief(secret, portraitPayload(name, expires), params.get("sig") ?? ""));
+  const copy = valid ? await bucket.get(portraitPrefix + name) : null;
+  return new Response(copy?.body ?? null, {
+    status: copy ? 200 : 404,
+    headers: {
+      "Content-Type": "image/png",
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
 }

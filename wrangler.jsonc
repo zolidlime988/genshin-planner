@@ -12,6 +12,7 @@
     "APP_ENV": "production",
     "DEV_USER_EMAIL": ""
   },
+  "images": { "binding": "IMAGES" },
   "assets": {
     "directory": "./dist/client",
     "binding": "ASSETS",

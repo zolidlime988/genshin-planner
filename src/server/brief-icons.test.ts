@@ -1,19 +1,20 @@
 // @vitest-environment node
 import { expect, it, vi } from "vitest";
-import { publishIcon, serveBriefIcon } from "./brief-icons";
+import { publishIcon, serveBriefIcon, publishPortrait, servePortrait } from "./brief-icons";
 
 it("publishes only cached PNG copies and rejects private asset paths", async () => {
   const data = Uint8Array.from(
-    atob(
-      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLttAAAAABJRU5ErkJggg==",
-    ), c=>c.charCodeAt(0),
+    atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLttAAAAABJRU5ErkJggg=="),
+    (c) => c.charCodeAt(0),
   ).buffer;
   const objects = new Set(["item/test"]);
   const put = vi.fn((key: string) => {
     objects.add(key);
   });
   const get = vi.fn((key: string) =>
-    objects.has(key) ? { body: data, arrayBuffer: () => Promise.resolve(data) } : null,
+    objects.has(key)
+      ? { httpMetadata: { contentType: "image/png" }, body: data, arrayBuffer: () => Promise.resolve(data) }
+      : null,
   );
   const bucket = {
     head: (key: string) => (objects.has(key) ? { etag: "v1", httpMetadata: { contentType: "image/png" } } : null),
@@ -33,4 +34,18 @@ it("publishes only cached PNG copies and rejects private asset paths", async () 
   get.mockClear();
   expect((await serveBriefIcon(bucket, "../item/test")).status).toBe(404);
   expect(get).not.toHaveBeenCalled();
+  objects.add("avatar/test");
+  const portrait = await publishPortrait(bucket, undefined, "/api/assets/avatar/test", "https://app.test", "test");
+  const request = new Request(portrait!);
+  const path = new URL(portrait!).pathname.split("/").at(-1)!;
+  expect((await servePortrait(request, bucket, path, "test")).status).toBe(200);
+  expect((await serveBriefIcon(bucket, path)).status).toBe(404);
+  expect((await servePortrait(request, bucket, path, "wrong")).status).toBe(404);
+  expect((await servePortrait(new Request("https://app.test"), bucket, path, "test")).status).toBe(404);
+  const time = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 48 * 3600000);
+  try {
+    expect((await servePortrait(request, bucket, path, "test")).status).toBe(404);
+  } finally {
+    time.mockRestore();
+  }
 });

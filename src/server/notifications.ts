@@ -1,12 +1,11 @@
 import { z } from "zod";
 import { appOrigin, errorResponse, friendship, subjectPattern, type AccountEnv } from "./auth";
 import type { Account, BootstrapResponse, NotificationSettings } from "../shared/api";
-import { briefTimes, flexMessage, localDay, morningBrief, nextBrief } from "../shared/brief";
-import { publishIcon } from "./brief-icons";
+import { briefTimes, localDay, nextBrief } from "../shared/brief";
+import { buildCard, handleTaskPostback, type BriefEnv } from "./brief-card";
 import { createD1Store } from "./db/store";
 
 export const briefCron = "*/5 * * * *";
-type BriefEnv = AccountEnv & Pick<Env, "RESIN_ASSETS">;
 type Recipient = {
   user_id: string;
   subject: string;
@@ -79,7 +78,7 @@ const eventSchema = z.object({
   source: z.object({ type: z.literal("user"), userId: z.string().regex(subjectPattern) }),
 });
 
-export async function webhook(req: Request, env: AccountEnv) {
+export async function webhook(req: Request, env: BriefEnv) {
   const secret = env.LINE_MESSAGING_CHANNEL_SECRET;
   const signature = req.headers.get("x-line-signature");
   if (!secret || !signature || !/^[a-zA-Z0-9+/]{43}=$/.test(signature)) return errorResponse(403, "Invalid signature.");
@@ -111,6 +110,7 @@ export async function webhook(req: Request, env: AccountEnv) {
     return [friendship(env.RESIN_DB, source.userId, Number(type === "follow"), timestamp)];
   });
   if (updates.length) await env.RESIN_DB.batch(updates);
+  if (ready(env)) await Promise.all(input.data.events.map((event) => handleTaskPostback(env, event)));
   return Response.json({ ok: true });
 }
 
@@ -176,11 +176,8 @@ async function send(env: BriefEnv, job: Delivery, now: number) {
           provider: "LINE",
           role: "user",
         })) as BootstrapResponse;
-        const brief = morningBrief(data);
-        const icons = await Promise.all(
-          brief.rows.map((item) => publishIcon(env.RESIN_ASSETS, item.icon, appOrigin(env)!)),
-        );
-        body = JSON.stringify({ to: row.subject, messages: [flexMessage(brief, appOrigin(env)!, icons)] });
+        const card = await buildCard(env, row.subject, data);
+        body = JSON.stringify({ to: row.subject, messages: [card] });
         await db
           .prepare("UPDATE brief_deliveries SET message=? WHERE user_id=? AND day=? AND attempts=?")
           .bind(body, job.user_id, job.day, job.attempts + 1)

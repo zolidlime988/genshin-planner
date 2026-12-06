@@ -1,13 +1,13 @@
 import { bodyLimit } from "hono/body-limit";
 import { backupLimit } from "./shared/backup";
 import { exportBackup, restoreBackup } from "./server/db/backup";
-import { serveBriefIcon } from "./server/brief-icons";
+import { serveBriefIcon, servePortrait } from "./server/brief-icons";
 import { briefCron, dispatchBriefs, notifications, webhook } from "./server/notifications";
 import { Hono } from "hono";
 
 import { createApiApp } from "./server/api/app";
 import { r2AssetStore } from "./server/assets/store";
-import { authRoute, errorResponse, resolveIdentity } from "./server/auth";
+import { type LineConfig, authRoute, errorResponse, resolveIdentity } from "./server/auth";
 import { createD1Store } from "./server/db/store";
 
 import { d1MasterDB } from "./server/master-sync/db";
@@ -40,7 +40,7 @@ async function history(env: Env, cursor: string | null) {
   return page;
 }
 
-const app = new Hono<{ Bindings: Env }>();
+const app = new Hono<{ Bindings: Env & LineConfig }>();
 
 app.get("/api/health", (context) => context.json({ status: "ok" }));
 const limit = (maxSize: number) => bodyLimit({ maxSize, onError: () => errorResponse(413, "Request is too large.") });
@@ -48,6 +48,9 @@ app.use("/api/account/restore/*", limit(backupLimit + 4096));
 app.use("/api/line/webhook", limit(1024 * 1024));
 app.use("/api/account/notifications", limit(65536));
 app.post("/api/line/webhook", (c) => webhook(c.req.raw, c.env));
+app.get("/api/line/portraits/:file", (c) =>
+  servePortrait(c.req.raw, c.env.RESIN_ASSETS, c.req.param("file"), c.env.LINE_MESSAGING_CHANNEL_SECRET ?? ""),
+);
 app.get("/api/line/icons/:file", (c) => serveBriefIcon(c.env.RESIN_ASSETS, c.req.param("file")));
 app.all("/api/auth/*", (c) => authRoute(c.req.raw, c.env));
 app.all("/api/*", async (context) => {
