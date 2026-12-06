@@ -29,7 +29,7 @@ export async function publishIcon(bucket: R2Bucket, path: string | null, origin:
         data = await object.arrayBuffer();
       } else {
         const response = await fetch("https://enka.network/ui/" + key.slice(5) + ".png", {
-          redirect: "error",
+          redirect: "manual",
           signal: AbortSignal.timeout(4000),
         });
         if (!response.ok || Number(response.headers.get("content-length")) > 1024 * 1024) return null;

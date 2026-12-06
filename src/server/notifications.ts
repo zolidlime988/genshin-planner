@@ -158,7 +158,7 @@ function push(env: BriefEnv, body: string, retryKey: string) {
       "X-Line-Retry-Key": retryKey,
     },
     body,
-    redirect: "error",
+    redirect: "manual",
     signal: AbortSignal.timeout(10000),
   });
 }
@@ -188,7 +188,7 @@ export async function testNotifications(req: Request, env: BriefEnv & Pick<Env, 
     try {
       const response = await fetch("https://api.line.me/v2/bot/profile/" + row.subject, {
         headers: { Authorization: "Bearer " + env.LINE_MESSAGING_ACCESS_TOKEN },
-        redirect: "error",
+        redirect: "manual",
         signal: AbortSignal.timeout(10000),
       });
       if (response.status === 404)

@@ -272,6 +272,7 @@ it("verifies LINE OAuth, reserves one brief per day, handles signed blocks and l
       .mockResolvedValueOnce(Response.json({friendFlag:true}));
     const reply = await authRoute(callback,env);
     expect(reply.headers.get("Location")).toBe("/inventory");
+    expect(fetchMock.mock.calls.map(([, init]) => init?.redirect)).toEqual(["manual", "manual", "manual"]);
     const form = fetchMock.mock.calls[0]![1]!.body as URLSearchParams;
     expect(await digest(form.get("code_verifier")!)).toBe(params.get("code_challenge"));
     expect((await authRoute(callback,env)).headers.get("Location")).toContain("failed");
@@ -313,6 +314,15 @@ it("verifies LINE OAuth, reserves one brief per day, handles signed blocks and l
     expect(await db.prepare(legacyLink(legacy,fresh,true)).first()).toBeNull();
     await authRoute(new Request(origin+"/api/auth/logout",{method:"POST",headers:{origin,"x-account":encodeURIComponent(account.id),cookie:req.headers.get("cookie")!}}),env);
     await expect(resolveIdentity(req,env)).rejects.toMatchObject({status:401});
+    const login = await authRoute(new Request(origin + "/api/auth/login"), env);
+    const state = new URL(login.headers.get("Location")!).searchParams.get("state")!;
+    fetchMock.mockClear().mockResolvedValueOnce(Response.redirect("https://other.test", 307));
+    const rejected = await authRoute(new Request(origin + "/api/auth/callback?code=fake&state=" + state, {
+      headers: { cookie: login.headers.get("Set-Cookie")!.split(";")[0]! },
+    }), env);
+    expect(rejected.headers.get("Location")).toBe("/?login=failed");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.lastCall?.[1]?.redirect).toBe("manual");
   } finally { fetchMock.mockRestore(); await proxy.dispose(); }
 },30000);
 
@@ -344,6 +354,7 @@ it("checks the signed-in LINE profile and pushes only a read-only test without s
     expect(check.status).toBe(200);
     expect(await check.text()).not.toMatch(/Private|Uaaaa/);
     expect(line.mock.lastCall?.[0]).toBe("https://api.line.me/v2/bot/profile/" + subject);
+    expect(line.mock.lastCall?.[1]?.redirect).toBe("manual");
     expect(await db.prepare("SELECT friend FROM line_accounts").first()).toEqual({ friend: 0 });
     line.mockResolvedValueOnce(new Response(null, { status: 401 }));
     expect((await invoke("test-connection")).status).toBe(502);
@@ -356,6 +367,7 @@ it("checks the signed-in LINE profile and pushes only a read-only test without s
     expect((await invoke("send-test")).status).toBe(200);
     const [url, init] = line.mock.lastCall!;
     expect(url).toBe("https://api.line.me/v2/bot/message/push");
+    expect(init?.redirect).toBe("manual");
     expect(JSON.parse(init!.body as string)).toMatchObject({ to: subject, messages: [{ type: "flex" }] });
     expect(init?.body).toContain("Test notification");
     expect(init?.body).toContain("Today’s farming");
@@ -461,6 +473,7 @@ it("checks LINE tasks only for the owner and current revision, replying without 
     expect(after.queue.find(p=>p.id===checked[0]!.planId)?.status).toBe("in-progress");
     expect(after.inventory).toEqual(before.inventory);
     expect(fetchMock.mock.lastCall?.[0]).toBe("https://api.line.me/v2/bot/message/reply");
+    expect(fetchMock.mock.lastCall?.[1]?.redirect).toBe("manual");
     expect(fetchMock.mock.lastCall?.[1]?.body).toContain("Checked · ");
     await post(button);
     expect((await read()).revision).toBe(after.revision);

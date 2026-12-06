@@ -95,7 +95,7 @@ export async function handleTaskPostback(env: BriefEnv, raw: unknown) {
     method: "POST",
     headers: { Authorization: "Bearer " + env.LINE_MESSAGING_ACCESS_TOKEN, "Content-Type": "application/json" },
     body: JSON.stringify({ replyToken: event.replyToken, messages: [card] }),
-    redirect: "error",
+    redirect: "manual",
     signal: AbortSignal.timeout(10000),
   });
   if (response.status >= 500) throw new Error("LINE reply unavailable.");

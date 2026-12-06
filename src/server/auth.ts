@@ -86,7 +86,8 @@ async function postLine(path: string, params: Record<string, string>): Promise<R
   const response = await fetch("https://api.line.me/oauth2/v2.1/" + path, {
     method: "POST",
     body: new URLSearchParams(params),
-    redirect: "error",
+    // Workers reject "error". Keep redirects unfollowed and reject 3xx below.
+    redirect: "manual",
     signal: AbortSignal.timeout(10000),
   });
   if (!response.ok) throw new Error("LINE verification failed");
@@ -184,7 +185,7 @@ export async function authRoute(req: Request, env: AccountEnv): Promise<Response
       try {
         const response = await fetch("https://api.line.me/friendship/v1/status", {
           headers: { Authorization: "Bearer " + result.access_token },
-          redirect: "error",
+          redirect: "manual",
           signal: AbortSignal.timeout(5000),
         });
         const flag = response.ok ? (await response.json<{ friendFlag?: boolean }>()).friendFlag : null;
