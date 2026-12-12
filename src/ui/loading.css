@@ -13,9 +13,9 @@
 .rr-sk-paper {
   background: linear-gradient(
     105deg,
-    #ece4d4 25%,
-    #f9f5eb 46%,
-    #ece4d4 67%
+    #e3e9f2 25%,
+    #f6f8fb 46%,
+    #e3e9f2 67%
   );
   background-size: 240% 100%;
   animation: rr-shimmer 1.55s var(--ease-smooth) infinite;
@@ -72,6 +72,7 @@
 }
 
 .rr-nav-sk {
+  padding: 30px 15px;
   display: grid;
   gap: 6px;
 }
@@ -92,10 +93,10 @@
   gap: 8px;
   margin-bottom: 6px;
   padding: 6px 11px;
-  border: 1px solid #dfd2bc;
+  border: 1px solid var(--line);
   border-radius: 999px;
-  background: #fffdf7e6;
-  color: #5f4824;
+  background: var(--surface);
+  color: var(--body);
   font-size: 12px;
   font-weight: 600;
 }
@@ -311,3 +312,5 @@
     animation: none;
   }
 }
+
+.today-layout .rr-sk-overview { padding-top: var(--panel-padding); }

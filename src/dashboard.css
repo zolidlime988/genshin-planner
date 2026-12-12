@@ -1,0 +1,286 @@
+.today-page {
+  --panel-padding: clamp(18px, 1.75vw, 26px);
+  --panel-gap: clamp(16px, 1.45vw, 22px);
+  gap: var(--panel-gap);
+  max-width: 1312px;
+  container: dashboard / inline-size;
+}
+.summary-banner {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: clamp(24px, 2.25vw, 33px) clamp(26px, 3vw, 44px);
+  border-radius: 19px;
+  color: #fff;
+  background: #0e2347;
+  box-shadow: var(--shadow-lift);
+}
+.summary-banner::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(90deg, #0c1e3ee6, #0c2046a8 36%, transparent 67%), url("/assets/twilight-city.webp") center 55% / cover;
+  animation: panorama-enter 800ms var(--ease-out) both;
+}
+@keyframes panorama-enter { from { opacity: .6; transform: scale(1.025); } to { opacity: 1; transform: scale(1); } }
+.game-date {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #ffdb91;
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: .075em;
+  text-transform: uppercase;
+}
+.game-date svg { font-size: 17px; }
+.summary-banner h1 { color: inherit; margin: 7px 0 24px; font-size: clamp(32px, 2.85vw, 44px); line-height: 1.1; letter-spacing: -.045em; }
+.daily-summary { display: grid; grid-template-columns: 182px 246px; gap: 8px 30px; }
+.daily-metric { grid-row: 1 / span 3; display: grid; grid-template-rows: subgrid; }
+.daily-metric:first-child { grid-column: 1; padding-right: 30px; border-right: 1px solid #ffffff35; }
+.daily-metric:nth-child(2) { grid-column: 2; }
+.daily-metric span { display: flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 520; color: #edf3ff; }
+.daily-metric svg { color: #9ec9ff; }
+.daily-metric:nth-child(2) svg { color: var(--gold); }
+.daily-metric strong { font-size: 31px; line-height: 1.06; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
+.daily-metric b { display: inline-block; font-weight: 620; }
+.daily-metric small { font-size: 17px; font-weight: 470; color: #c5d1e9; letter-spacing: 0; }
+.daily-metric progress {
+  --fill: #8bc8ff;
+  appearance: none;
+  height: 6px;
+  width: 100%;
+  border: 0;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #ffffff3d;
+}
+.daily-metric:nth-child(2) progress { --fill: var(--gold); }
+.daily-metric progress::-webkit-progress-bar { background: transparent; }
+.daily-metric progress::-webkit-progress-value { background: var(--fill); border-radius: 6px; transition: width var(--motion-slow) var(--ease-out); }
+.daily-metric progress::-moz-progress-bar { background: var(--fill); border-radius: 6px; }
+.daily-resin-action {
+  grid-area: 2 / 2;
+  justify-self: end;
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 33px;
+  padding: 0 12px;
+  border: 1px solid #ffffff57;
+  border-radius: 8px;
+  background: #ffffff14;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 580;
+}
+.daily-resin-action svg { font-size: 16px; }
+.daily-resin-action:hover:enabled { background: #ffffff30; border-color: #ffffff91; }
+.today-layout { display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(364px, 1fr); gap: var(--panel-gap); }
+.today-work, .today-rail { display: grid; align-content: start; min-width: 0; gap: var(--panel-gap); }
+.today-layout .paper { padding: 0 var(--panel-padding); animation: item-enter 340ms var(--ease-out) backwards; }
+.today-layout .paper:nth-child(2) { animation-delay: 45ms; }
+.today-layout .paper:nth-child(3) { animation-delay: 75ms; }
+.panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 6px 14px; flex-wrap: wrap; padding-block: 17px; min-height: 68px; }
+.today-page h2 { display: flex; align-items: center; gap: 9px; font-size: 18px; }
+.today-page h2 svg { color: #4269a6; font-size: 23px; flex: none; }
+.today-page h2 small { font-size: 12px; font-weight: 650; letter-spacing: 0; border-radius: 7px; color: var(--muted); padding: 3px 7px; background: #eff3f8; }
+.panel-heading .text-button { margin-right: -3px; }
+.panel-heading .text-button svg { font-size: 16px; }
+.reset-time { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
+.reset-time svg { font-size: 16px; flex: none; }
+.quiet-day { display: flex; gap: 22px; align-items: center; justify-content: center; padding: 32px 16px; animation: item-enter 280ms var(--ease-out) backwards; }
+.quiet-day > svg { color: var(--bronze); flex-shrink: 0; }
+.today-checklist .quiet-day { min-height: 188px; padding-block: 24px 36px; border-top: 1px solid var(--line); }
+.quiet-day img { width: min(32%, 152px); height: auto; }
+.quiet-day h3 { font-size: 19px; }
+.quiet-day p { margin-top: 7px; }
+.daily-content { display: flow-root; }
+.task-group { animation: item-enter var(--motion-base) var(--ease-out) backwards; }
+.task-group, .panel-note { padding: 17px 0; border-top: 1px solid var(--line); }
+.task-identity { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
+.task-identity img { width: 42px; height: 42px; }
+.task-identity .plan-status { margin-left: auto; }
+.farm-task {
+  cursor: pointer;
+  display: grid;
+  grid-template-columns: 22px 42px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  color: var(--ink);
+  font-size: 14px;
+  padding: 12px 10px;
+  margin-inline: -10px;
+  border-radius: 10px;
+  transition: background-color var(--motion-fast), opacity var(--motion-fast);
+}
+.farm-task:focus-within, .farm-task:hover { background: var(--surface-alt); }
+.farm-task.is-pending { opacity: .72; }
+.inline-action-spinner { margin-left: 7px; vertical-align: -2px; color: var(--link); }
+.farm-task strong { display: block; font-weight: 600; overflow-wrap: anywhere; transition: color var(--motion-base); }
+.farm-task small { display: block; margin-top: 3px; color: var(--muted); font-size: 13px; font-weight: 450; }
+.farm-task > span:last-child { text-align: right; font-weight: 600; }
+.farm-task .material-art { width: 42px; height: 42px; object-fit: contain; border-radius: 8px; background: #eff3f9; transition: opacity var(--motion-base), scale var(--motion-base) var(--ease-out); }
+.farm-task .material-art-placeholder { background: var(--navy); }
+.farm-task.is-checked strong { text-decoration: line-through; color: var(--success); }
+.farm-task.is-checked .material-art { opacity: .7; scale: .94; }
+.farm-task input[type="checkbox"] { --check-color: var(--success); width: 20px; height: 20px; margin: 0; accent-color: var(--success); flex-shrink: 0; }
+.farm-task input:checked { animation: checked-in 300ms var(--ease-out); }
+.panel-note { font-size: 13px; color: var(--muted); }
+.panel-note .text-button { padding: 0; min-height: 0; }
+.review-list h2 > svg { color: var(--success); }
+.blockers-list h2 > svg { color: #ca722e; }
+.blockers-list h2 small { color: var(--alert); background: var(--alert-soft); }
+.review-row {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 18px 0;
+  border-top: 1px solid var(--line);
+}
+.review-row .plan-portrait, .task-identity .plan-portrait { border-radius: 50%; background: #dce7fa; border: 1px solid #ced9ed; }
+.review-row .plan-portrait { width: 52px; height: 52px; }
+.review-row .plan-status { margin-top: 5px; }
+.review-row p { font-size: 13.5px; }
+.blockers-list .review-row { align-items: start; }
+.blockers-list .more-blockers { margin-top: 8px; }
+.today-layout .overview { padding-bottom: var(--panel-padding); }
+.plan-breakdown {
+  --queued: #96a5bd;
+  --in-progress: #477be2;
+  --done: #35b48b;
+  --wishlist: #aa83e6;
+  display: grid;
+  grid-template-columns: 40% minmax(0, 1fr);
+  gap: clamp(14px, 1.6vw, 28px);
+  align-items: center;
+  padding: 0 0 15px;
+}
+.plan-chart { display: grid; position: relative; place-items: center; width: min(100%, 138px); aspect-ratio: 1; justify-self: center; }
+.plan-chart > svg {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  rotate: -90deg;
+  animation: chart-enter 550ms var(--ease-out) backwards;
+}
+.plan-chart circle { transition: stroke-dasharray var(--motion-slow) var(--ease-out), stroke-dashoffset var(--motion-slow) var(--ease-out), opacity var(--motion-base); }
+@keyframes chart-enter { from { opacity: 0; transform: rotate(-40deg) scale(.88); } }
+.plan-chart div { max-width: 70%; animation: item-enter 230ms var(--ease-out) backwards; display: grid; text-align: center; color: var(--muted); gap: 1px; font-size: 13px; }
+.plan-chart strong { font-size: 30px; line-height: 1; font-weight: 650; color: var(--ink); letter-spacing: -.04em; }
+.plan-legend { display: grid; }
+.plan-legend button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 36px;
+  padding: 6px 8px;
+  margin: 0 -8px;
+  border: 0;
+  border-radius: 8px;
+  color: var(--ink);
+  background: transparent;
+}
+.plan-legend button:hover { background: var(--surface-alt); }
+.plan-legend button > svg { font-size: 14px; color: #8090a8; transition: transform var(--motion-base) var(--ease-out); }
+.plan-legend button:hover > svg { transform: translateX(2px); }
+.plan-legend button .plan-status { color: var(--body); padding: 0; font-size: 14px; font-weight: 500; background: none; gap: 9px; }
+.plan-legend .plan-status svg { display: none; }
+.plan-legend .plan-status::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--dot); }
+.plan-breakdown .queued { --dot: var(--queued); }
+.plan-breakdown .in-progress { --dot: var(--in-progress); }
+.plan-breakdown .done { --dot: var(--done); }
+.plan-breakdown .wishlist { --dot: var(--wishlist); }
+.plan-legend strong { margin-left: auto; font-size: 15px; font-weight: 650; }
+.overview .primary { width: 100%; min-height: 42px; }
+.today-layout .runway-estimate { padding-block: 20px; }
+.runway-estimate > strong { display: block; margin: 14px 0 3px; font-size: 34px; font-weight: 660; color: var(--ink); letter-spacing: -.04em; line-height: 1.1; }
+.daily-metric b, .plan-legend strong, .runway-estimate > strong { animation: item-enter 290ms var(--ease-out) backwards; }
+.runway-estimate > span { font-size: 14px; color: var(--body); font-weight: 550; }
+.runway-estimate p { font-size: 13px; }
+.runway-estimate .forecast-note { display: flex; gap: 7px; align-items: center; border-top: 1px solid var(--line); margin-top: 16px; padding-top: 14px; font-weight: 520; }
+.forecast-note svg { flex: none; font-size: 18px; }
+.forecast-note.is-blocked { color: var(--bronze); }
+
+@container dashboard (max-width: 970px) {
+  .today-layout { grid-template-columns: minmax(0, 1fr) 305px; }
+  .today-layout .paper { --panel-padding: 16px; }
+  .panel-heading { padding-block: 13px; gap: 5px 10px; }
+  .plan-breakdown { gap: 13px; grid-template-columns: 37% minmax(0, 1fr); }
+  .plan-legend .plan-status { font-size: 13px; }
+  .panel-heading .text-button { font-size: 12px; }
+  .today-page h2 { font-size: 16px; gap: 7px; }
+  .today-page h2 svg { font-size: 20px; }
+  .review-row { grid-template-columns: 46px minmax(0, 1fr) auto; gap: 10px; }
+  .review-row .plan-portrait { width: 46px; height: 46px; }
+  .review-row p { font-size: 13px; }
+  .reset-time { font-size: 12px; }
+  .quiet-day { gap: 12px; }
+  .quiet-day h3 { font-size: 17px; }
+  .daily-summary { grid-template-columns: 150px 238px; column-gap: 20px; }
+  .daily-resin-action { background: #1227499c; }
+  .daily-metric:first-child { padding-right: 20px; }
+  .summary-banner::before { background-image: linear-gradient(90deg, #0c1e3eef, #0c2046b8 44%, transparent 76%), url("/assets/twilight-city.webp"); }
+}
+@container dashboard (max-width: 748px) {
+  .today-layout { grid-template-columns: minmax(0, 1fr); }
+  .today-rail { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .today-checklist .quiet-day { min-height: 156px; padding-block: 22px 28px; }
+}
+@container dashboard (max-width: 640px) {
+  .summary-banner { padding: 21px 20px 19px; border-radius: var(--radius-panel); }
+  .summary-banner::before {
+    background: linear-gradient(to top, #102243 4%, #102347da 37%, transparent 72%), linear-gradient(90deg, #071838cf, transparent 72%), url("/assets/twilight-city.webp") 69% 38% / auto 106%;
+  }
+  .summary-banner h1 { margin: 6px 0 44px; font-size: 29px; }
+  .game-date { font-size: 11px; }
+  .daily-summary { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 17px; }
+  .daily-metric:first-child { padding-right: 16px; }
+  .daily-metric span { font-size: 13px; gap: 5px; }
+  .daily-metric strong { font-size: 26px; }
+  .daily-metric small { font-size: 15px; }
+  .daily-resin-action { grid-area: 4 / 1 / 5 / -1; justify-self: stretch; min-height: 38px; margin-top: 10px; font-size: 13px; }
+  .today-rail { grid-template-columns: minmax(0, 1fr); }
+  .plan-legend button { min-height: 42px; }
+  .today-page h2 { font-size: 17px; }
+  .plan-breakdown { grid-template-columns: minmax(0, 40%) minmax(0, 1fr); gap: 18px; }
+  .panel-heading { padding-block: 11px; min-height: 60px; }
+  .farm-task { gap: 8px; grid-template-columns: 21px 34px minmax(0, 1fr) minmax(60px, 24%); font-size: 13px; }
+  .farm-task small { font-size: 12px; }
+  .farm-task .material-art { width: 34px; height: 34px; }
+}
+@container dashboard (max-width: 455px) {
+  .summary-banner::before {
+    background: linear-gradient(0deg, #102243 35%, #102347ee 45%, transparent 68%),
+      linear-gradient(90deg, #071838ed, #07183875 48%, transparent 82%),
+      url("/assets/twilight-city.webp") 65% top / auto 67% no-repeat;
+  }
+  .summary-banner { background: #102243; }
+  .summary-banner h1 { margin-bottom: 58px; }
+  .today-checklist .panel-heading { flex-direction: column; align-items: start; padding-block: 15px; }
+  .quiet-day { padding-inline: 0; gap: 8px; }
+  .quiet-day p { font-size: 13px; }
+  .quiet-day img { width: 31%; }
+  .review-row { grid-template-columns: 44px minmax(0, 1fr); align-items: start; gap: 6px 11px; padding: 14px 0; }
+  .review-row .close-plan, .review-row .more-blockers { grid-column: 2; justify-self: start; }
+  .review-row .more-blockers { min-height: 34px; }
+  .blockers-list .more-blockers { margin: 0; }
+  .task-identity { gap: 8px; }
+  .task-identity h3 { flex: 1; }
+}
+@container dashboard (max-width: 345px) {
+  .summary-banner { padding: 18px 14px; }
+  .daily-metric span { font-size: 12px; }
+  .quiet-day p { text-wrap: balance; }
+  .daily-summary { column-gap: 10px; }
+  .daily-metric:first-child { padding-right: 10px; }
+  .today-page h2 { font-size: 16px; gap: 5px; }
+  .today-layout .paper { --panel-padding: 13px; }
+  .plan-breakdown { grid-template-columns: 35% 1fr; gap: 12px; }
+  .plan-chart div { font-size: 11px; }
+  .plan-chart strong { font-size: 23px; }
+}

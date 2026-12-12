@@ -19,6 +19,23 @@ export default defineConfig(({ command, mode }) => ({
   build: {
     outDir: "dist",
   },
+  environments: {
+    client: {
+      build: {
+        rolldownOptions: {
+          output: {
+            codeSplitting: {
+              // Keep the frequently edited screens independent of the cacheable UI libraries.
+              groups: [
+                { name: "react-runtime", test: /node_modules\/(?:react|react-dom|react-router|react-router-dom|scheduler)\// },
+                { name: "icons", test: /node_modules\/@phosphor-icons\/react\// },
+              ],
+            },
+          },
+        },
+      },
+    },
+  },
   optimizeDeps: {
     include: ["react", "react-dom/client"],
   },

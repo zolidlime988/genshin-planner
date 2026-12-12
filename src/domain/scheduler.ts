@@ -1,4 +1,5 @@
-import { resinLeftToday, type Availability, type DailyTask, type ScheduledTaskInput } from "../shared/scheduler";
+import { resinLeftToday } from "../shared/daily-resin";
+import type { Availability, DailyTask, ScheduledTaskInput } from "../shared/scheduler";
 
 export type SchedulerConfig = Readonly<{
   startAt: string;

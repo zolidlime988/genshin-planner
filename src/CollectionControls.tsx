@@ -1,4 +1,4 @@
-import { CaretDown, FunnelSimple, MagnifyingGlass, X } from "@phosphor-icons/react";
+import { ArrowsDownUp, CaretDown, FunnelSimple, MagnifyingGlass, X } from "@phosphor-icons/react";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { Dropdown } from "./ui/Dropdown";
@@ -89,12 +89,15 @@ function CollectionToolbar<T>({ label, model }: { label: string; model: Collecti
           )}
         </div>
         <div className="collection-select">
-          <span className="collection-field-label">Order by</span>
           <Dropdown
             ariaLabel={`Order ${accessibleLabel} by`}
             value={model.sortValue}
             options={sortDropdownOptions}
             onChange={(nextValue) => model.setSortValue(nextValue)}
+            renderTriggerContent={(option) => <>
+              <ArrowsDownUp aria-hidden="true" size={17} />
+              <span className="rr-dropdown-value">{option?.label}</span>
+            </>}
             menuMinWidth={210}
           />
         </div>
@@ -120,6 +123,7 @@ function CollectionToolbar<T>({ label, model }: { label: string; model: Collecti
                 className="filter-popover"
                 role="group"
                 aria-label={`${label} filters`}
+                inert={filterState === "closing"}
                 data-state={filterState}
               >
                 {[...groups].map(([group, options]) => (

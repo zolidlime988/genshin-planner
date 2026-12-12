@@ -100,8 +100,17 @@ export function useCollection<T>(items: ReadonlyArray<T>, config: CollectionConf
   const scrollToStart = useCallback((): void => {
     const results = document.getElementById(scrollId);
     const catalogScrollable = results?.closest(".collection-catalog");
-    if (catalogScrollable && results) {
+    if (!results) return;
+    if (catalogScrollable) {
       results.scrollTop = 0;
+      return;
+    }
+    // A sticky search still needs to reveal the first match after a long scroll.
+    const page = results.closest<HTMLElement>(".content");
+    const collection = results.closest(".collection-region");
+    if (page && collection) {
+      const offset = collection.getBoundingClientRect().top - page.getBoundingClientRect().top;
+      if (offset < 0) page.scrollTop += offset;
     }
   }, [scrollId]);
 

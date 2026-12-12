@@ -1,11 +1,8 @@
 import { CraftingBreakdown, MaterialAssetImage, PageHeader } from "./PresentationParts";
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, NavigationType, useLocation, useMatches, useNavigate, useNavigationType } from "react-router-dom";
 import {
-  ArrowRight, Backpack, CalendarBlank, Check,
-  Compass, GearSix, House, List, ShieldChevron,
-  Sword, UsersThree, WarningCircle, X,
+  ArrowRight, CalendarBlank, Check, Compass, List, SidebarSimple, Trash, WarningCircle,
 } from "@phosphor-icons/react";
 
 import type { ApiInventoryItem, ApiQueueItem, BootstrapResponse, CatalogResponse, PlanAction, PlanStatus } from "./shared/api";
@@ -16,28 +13,48 @@ import { CollectionRegion } from "./CollectionControls";
 import { useCollection, type CollectionFilterOption, type CollectionSortOption } from "./useCollection";
 
 import { catalogCharacters, catalogFilters, catalogSort, compareText, formatNumber, materialKindLabel, materialName, planWeaponChoices, releaseLabel, sourceLabel, sum, type CatalogCharacter } from "./presentation";
-import { CharactersPage, Dashboard, Planner, CompletionReview, type CatalogPosition, type PlanControls } from "./PlanViews";
-import { isPlainClick, pagePaths, plannerPath, statuses, type PlanView, type Tab } from "./navigation";
+import { RatesPage } from "./RateTables";
+import { Dashboard } from "./Dashboard";
+import { CharactersPage, Planner, CompletionReview, type CatalogPosition, type PlanControls } from "./PlanViews";
+import { Brand, WorkspaceNav } from "./WorkspaceNav";
+import { pagePaths, plannerPath, statuses, type PlanView, type Tab } from "./navigation";
 import { AccountPanel, LoginPage } from "./AccountPanel";
 import { MasterSyncPanel } from "./MasterSyncPanel";
 import { gameDayKey } from "./domain/scheduler";
+import { Dialog } from "./ui/Dialog";
 import { Dropdown, type DropdownOption } from "./ui/Dropdown";
 import { descendingTierIndices, getMaterialTierMeta, tierOneEquivalent } from "./ui/amount-format";
 import { InventoryAmounts } from "./ui/InventoryInput";
+import { Notice, type NoticeContent } from "./ui/Notice";
 import { Tooltip } from "./ui/Tooltip";
 import {
   AppShellSkeleton,
   CatalogModalSkeleton,
   EnkaPreviewSkeleton,
   InventoryGridSkeleton,
-  RateTableRowsSkeleton,
   Skeleton,
   Spinner,
 } from "./ui/Loading";
-import { usePresence } from "./ui/motion";
+import { useListMotion, usePresence } from "./ui/motion";
 
 
-type DialogState = { kind: "review"; mode: "single" | "ready"; plans: readonly ApiQueueItem[]; revision: number } | { kind: "none" } | { kind: "add" } | { kind: "enka" } | { kind: "plan"; plan: ApiQueueItem };
+type OpenDialog =
+  | { kind: "review"; mode: "single" | "ready"; plans: readonly ApiQueueItem[]; revision: number }
+  | { kind: "add" }
+  | { kind: "enka" }
+  | { kind: "remove" | "plan"; plan: ApiQueueItem };
+type DialogState = OpenDialog | { kind: "none" };
+
+function dialogTitle(dialog: OpenDialog) {
+  switch (dialog.kind) {
+    case "add": return "Add character";
+    case "enka": return "Import Enka showcase";
+    case "review": return dialog.mode === "ready" ? "Review ready plans" : "Mark plan as done";
+    case "remove": return `Remove ${dialog.plan.name}’s plan?`;
+    case "plan": return `Edit ${dialog.plan.name}`;
+  }
+}
+
 type EnkaPreview = Readonly<{ previewId: string; showcaseOpen: boolean; characters: ReadonlyArray<Readonly<{ characterId: string; planId?: string; name?: string; level: number; ascension: number; talents: readonly [number, number, number] }>>; reviewBlockedCharacterIds: ReadonlyArray<string> }>;
 export type DashboardViewModel = BootstrapResponse;
 export type Api = {
@@ -77,10 +94,7 @@ const api: Api = {
   get: (path) => request(path),
   send: (method, path, body) => request(path, { method, ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) }),
 };
-const nav: ReadonlyArray<readonly [Tab, typeof House]> = [["Dashboard", House], ["Characters", UsersThree], ["Planner", CalendarBlank], ["Inventory", Backpack], ["Domains", Compass], ["Bosses", Sword], ["Settings", GearSix]];
 const formValue = (form: FormData, name: string): string => { const value = form.get(name); return typeof value === "string" ? value : ""; };
-function Icon({ icon: Component }: { icon: typeof House }) { return <Component size={21} weight="duotone" aria-hidden="true" />; }
-
 function createCharacterPlan(client: Api, characterId: string, wishlist = false) {
   const levelOne = { level: 1, ascension: 0, talents: [1, 1, 1] };
   return client.send<{ state: BootstrapResponse }>("POST", "/api/character-plans", {
@@ -163,16 +177,34 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
   const match = useMatches()[0]!;
   const status = match.params.status;
   const view = status === undefined ? "queue" : statuses.find((key) => key === status);
-  const tab = view && nav.find(([label]) => label === match.id)?.[0];
+  const tab = view && Object.hasOwn(pagePaths, match.id) ? match.id as Tab : undefined;
   // Guides share their originating catalog entry. Keep its position even after visiting another page.
   const catalogKey = match.params.characterId && typeof location.state === "string" ? location.state : location.key;
   const [catalogPositions, setCatalogPositions] = useState<ReadonlyMap<string, CatalogPosition>>(() => new Map());
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   const [drawer, setDrawer] = useState(false);
   const compactNavigation = useMediaQuery("(max-width: 1100px)");
+  const [collapsed, setCollapsed] = useState(false);
+  const drawerOpen = compactNavigation && drawer;
+  const menuButton = useRef<HTMLButtonElement>(null);
   const [dialog, setDialog] = useState<DialogState>({ kind: "none" });
-  const [lastDialog, setLastDialog] = useState<Exclude<DialogState, { kind: "none" }> | null>(null);
-  const [notice, setNotice] = useState("");
+  const page = useRef<HTMLElement>(null);
+  const dialogTrigger = useRef<HTMLElement | null>(null);
+  const openDialog = (next: OpenDialog) => {
+    // Capture before inert removes focus from the originating control.
+    dialogTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setDialog(next);
+  };
+  const closeDialog = useCallback(() => setDialog({ kind: "none" }), []);
+  const wasOpen = useRef(false);
+  useLayoutEffect(() => {
+    if (wasOpen.current && !drawerOpen && compactNavigation) menuButton.current?.focus({ preventScroll: true });
+    wasOpen.current = drawerOpen;
+  }, [drawerOpen, compactNavigation]);
+  if (drawer && !compactNavigation) setDrawer(false);
+  const [lastDialog, setLastDialog] = useState<OpenDialog | null>(null);
+  const [notice, setNotice] = useState<NoticeContent | null>(null);
+  const dismissNotice = useCallback(() => setNotice(null), []);
   const [clock, setClock] = useState(() => new Date());
   const [busy, setBusy] = useState(false);
   const [pendingKey, setPendingKey] = useState<string | null>(null);
@@ -194,10 +226,10 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
     setDialog(review && data?.queue.length
       ? { kind: "review", mode: "single", plans: data.queue, revision: data.revision }
       : { kind: "none" });
-    if (review && !data?.queue.length) setNotice("No active plans to mark as done.");
+    if (review && !data?.queue.length) setNotice({ tone: "info", message: "No active plans to mark as done." });
     setLastDialog(null);
     if (previous.tab !== tab) {
-      setNotice("");
+      setNotice(null);
       setUndo([]);
     }
   } else if (dialog.kind !== "none" && dialog !== lastDialog) {
@@ -206,6 +238,14 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
   const dialogOpen = dialog.kind !== "none";
   const dialogPresence = usePresence(dialogOpen, 180);
   const activeDialog = dialog.kind !== "none" ? dialog : dialogPresence.mounted ? lastDialog : null;
+
+  useLayoutEffect(() => {
+    if (activeDialog || !dialogTrigger.current) return;
+    const trigger = dialogTrigger.current;
+    dialogTrigger.current = null;
+    if (trigger.isConnected && trigger !== document.body && !trigger.matches(":disabled")) trigger.focus({ preventScroll: true });
+    else page.current?.focus({ preventScroll: true });
+  }, [activeDialog]);
 
   const refresh = async (): Promise<void> => { setData(await client.getBootstrap()); };
   const serverZone = data?.settings.serverTimeZone;
@@ -216,12 +256,12 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
       const instant = new Date();
       setClock(instant);
       if (serverZone && today && gameDayKey(instant, serverZone, 4) !== today) {
-        client.getBootstrap().then(setData).catch(() => setNotice("Could not refresh the game day."));
+        client.getBootstrap().then(setData).catch(() => setNotice({ tone: "error", message: "Could not refresh the game day." }));
       } else if (event && checkLineUpdates) {
         // Picking up a LINE reply must not overwrite a newer browser mutation.
         client.getBootstrap().then((next) => setData((current) =>
           current?.user.id === next.user.id && next.revision > current.revision ? next : current,
-        )).catch(() => setNotice("Could not refresh your farming tasks."));
+        )).catch(() => setNotice({ tone: "error", message: "Could not refresh your farming tasks." }));
       }
     };
     const timer = window.setInterval(update, 30_000);
@@ -233,7 +273,6 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
   if (loadError) return <main className="state-card" aria-label="Resin Runway"><WarningCircle size={38} /><h1>Planner unavailable</h1><p>{loadError}</p><button onClick={() => window.location.reload()}>Try again</button></main>;
   if (!data) return <AppShellSkeleton />;
   const planStatuses = new Map([...data.queue, ...data.inactivePlans].map((plan) => [plan.characterId, plan.status]));
-  const activeNavIndex = nav.findIndex(([label]) => label === tab);
   const pageTransitionsSupported = typeof document.startViewTransition === "function";
   const animate = pageTransitionsSupported && !reducedMotion;
   const mutate = async (operation: () => Promise<unknown>, success: string, key?: string): Promise<boolean> => {
@@ -245,10 +284,10 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
       const result = await operation();
       if (result && typeof result === "object" && "revision" in result && "queue" in result) setData(result as BootstrapResponse);
       else await refresh();
-      if (currentEntry.current === location.key) setNotice(success);
+      if (currentEntry.current === location.key) setNotice(success ? { tone: "success", message: success } : null);
       return true;
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : "That change could not be saved.");
+      setNotice({ tone: "error", message: error instanceof Error ? error.message : "That change could not be saved." });
       await refresh().catch(() => undefined);
       return false;
     } finally {
@@ -269,14 +308,19 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
       });
     } else void navigate(path, { replace });
   };
+  const removePlan = async (plan: ApiQueueItem) => {
+    await mutate(() => client.send("DELETE", `/api/character-plans/${plan.id}`), "Plan removed.", `plan:delete:${plan.id}`);
+    if (currentEntry.current === location.key) closeDialog();
+  };
   const controls: PlanControls = {
     mutate, busy, pendingKey,
-    add: () => setDialog({ kind: "add" }),
-    import: () => setDialog({ kind: "enka" }),
-    edit: (plan) => setDialog({ kind: "plan", plan }),
+    add: () => openDialog({ kind: "add" }),
+    import: () => openDialog({ kind: "enka" }),
+    remove: (plan) => openDialog({ kind: "remove", plan }),
+    edit: (plan) => openDialog({ kind: "plan", plan }),
     inventory: () => openPage("Inventory"),
     navigate: (key) => openPage("Planner", key),
-    review: (plan, bulk) => setDialog({
+    review: (plan, bulk) => openDialog({
       kind: "review", mode: bulk ? "ready" : "single", revision: data.revision,
       plans: bulk ? data.queue.filter((p) => p.ready) : plan ? [plan] : data.queue,
     }),
@@ -317,17 +361,23 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
     }
     setDialog({ kind: "none" });
     setUndo([]);
-    setNotice(message);
+    setNotice({ tone: "success", message });
   };
   return <>
-  <main className="app-shell" aria-label="Resin Runway" inert={dialogOpen ? true : undefined} aria-hidden={dialogOpen ? true : undefined}>
-    <header className="topbar">
-      <button className="round-button mobile-nav" aria-label="Open navigation" onClick={() => setDrawer(true)}><List /></button>
-      <div className="brand"><img src="/assets/resin-runway-icon.svg#header" width="55" height="55" alt="" /><strong>Resin Runway</strong></div>
+  <main className={`app-shell${collapsed && !compactNavigation ? " nav-collapsed" : ""}`}
+    aria-label="Resin Runway" inert={!!activeDialog} aria-hidden={!!activeDialog || undefined}>
+    <header className="topbar" inert={drawerOpen} aria-hidden={drawerOpen || undefined}>
+      <button ref={menuButton} className="menu-toggle" aria-controls="workspace-nav"
+        aria-expanded={compactNavigation ? drawerOpen : !collapsed}
+        aria-label={compactNavigation ? "Open navigation" : collapsed ? "Expand navigation" : "Collapse navigation"}
+        onClick={() => compactNavigation ? setDrawer(true) : setCollapsed(!collapsed)}>
+        {compactNavigation ? <List size={22} /> : <SidebarSimple size={22} />}
+      </button>
+      {compactNavigation ? <Brand /> : <strong className="current-page" key={tab}>{tab ?? "Resin Runway"}</strong>}
       <div className="top-meta">
-        <CalendarBlank />
-        <span>{date(false)}</span>
-        <i />
+        <CalendarBlank size={18} aria-hidden="true" />
+        <span className="full-date">{date(false)}</span>
+        <span className="compact-date">{date(true)}</span>
         <WorldLevelPicker
           key={location.key}
           value={data.settings.worldLevel}
@@ -337,49 +387,44 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
           }}
         />
       </div>
-      <span className="compact-date">{date(true)}</span>
     </header>
-    <aside className={`sidebar${drawer ? " is-open" : ""}`} inert={compactNavigation && !drawer ? true : undefined} aria-hidden={compactNavigation && !drawer ? true : undefined}>
-      <button className="drawer-close" aria-label="Close navigation" onClick={() => setDrawer(false)}><X /></button>
-      <nav aria-label="Primary navigation" style={{ "--active-nav-index": activeNavIndex } as CSSProperties}>
-        {nav.map(([label, icon]) => <Link key={label} to={pagePaths[label]}
-          className={tab === label ? "active" : ""} aria-current={tab === label ? "page" : undefined}
-          onClick={(event) => {
-            if (!isPlainClick(event)) return;
-            event.preventDefault();
-            openPage(label);
-          }}><Icon icon={icon} />{label}</Link>)}
-      </nav>
-      <img className="sidebar-compass" src="/assets/resin-runway-mark.webp" alt="" />
-    </aside>
-    <section className="content" key={tab} aria-label={`${tab ?? "Unknown"} page`} tabIndex={0}>
+    <WorkspaceNav data={data} tab={tab} compact={compactNavigation} collapsed={!compactNavigation && collapsed}
+      open={drawerOpen} onClose={() => setDrawer(false)} onNavigate={openPage} />
+    <section ref={page} className="content" key={tab} aria-label={`${tab ?? "Unknown"} page`} tabIndex={0} inert={drawerOpen} aria-hidden={drawerOpen || undefined}>
       <div className={`view-transition${!pageTransitionsSupported || navigationType === NavigationType.Pop ? " view-transition-fallback" : ""}`}>
-        {notice && tab !== "Inventory" && tab !== "Settings" && <div className="save-notice" role="status">
-          <span>{notice}</span>
-          {undo.length > 0 && <button className="text-button" disabled={busy} onClick={() => void controls.action("undo", undo)}>Undo</button>}
-          <button className="text-button" aria-label="Dismiss notice" onClick={() => setNotice("")}><X /></button>
-        </div>}
         {tab === "Dashboard" && <Dashboard {...shared} />}
         {tab === "Characters" && <CharactersPage key={catalogKey} client={client} planStatuses={planStatuses}
           initialPosition={catalogPositions.get(catalogKey)}
           onOpenGuide={(position) => setCatalogPositions((positions) => new Map(positions).set(catalogKey, position))}
           adding={busy} addingCharacterId={addingCharacterId} onAdd={addCatalogPlan} />}
         {tab === "Planner" && view && <Planner {...shared} view={view} />}
-        {tab === "Inventory" && <InventoryPage {...shared} setNotice={setNotice} refresh={refresh} notice={notice} />}
+        {tab === "Inventory" && <InventoryPage {...shared} setNotice={setNotice} refresh={refresh} />}
         {(tab === "Domains" || tab === "Bosses") && <RatesPage data={data} kind={tab} />}
-        {tab === "Settings" && <SettingsPage {...shared} setNotice={setNotice} refresh={refresh} notice={notice} />}
+        {tab === "Settings" && <SettingsPage {...shared} setNotice={setNotice} refresh={refresh} />}
         {!tab && <div className="paper quiet-day"><div><h1>Page not found</h1>
           <Link to={pagePaths.Dashboard} replace>Go to Dashboard</Link>
         </div></div>}
       </div>
     </section>
+    <Notice content={notice} onDismiss={dismissNotice} busy={busy} inert={drawerOpen}
+      onUndo={undo.length > 0 ? () => void controls.action("undo", undo) : undefined} />
   </main>
   {activeDialog && <Dialog
-    title={activeDialog.kind === "add" ? "Add character" : activeDialog.kind === "enka" ? "Import Enka showcase"
-      : activeDialog.kind === "review" ? (activeDialog.mode === "ready" ? "Review ready plans" : "Mark plan as done") : `Edit ${activeDialog.plan.name}`}
-    variant={activeDialog.kind === "plan" ? "wide" : "standard"}
+    title={dialogTitle(activeDialog)}
+    variant={activeDialog.kind === "plan" ? "wide" : activeDialog.kind === "remove" ? "compact" : "standard"}
+    locked={activeDialog.kind === "remove" && busy}
     state={dialogPresence.state}
-    onClose={() => setDialog({ kind: "none" })}>
+    onClose={closeDialog}>
+    {activeDialog.kind === "remove" && <>
+      <p>This deletes the saved goals and progress for {activeDialog.plan.name}. Your shared inventory stays the same.
+        {activeDialog.plan.status !== "wishlist" && " To keep the plan, mark it as done instead."}</p>
+      <div className="dialog-actions">
+        <button className="subtle-button" onClick={closeDialog} disabled={busy}>Cancel</button>
+        <button className="primary danger" disabled={busy} aria-busy={busy || undefined} onClick={() => void removePlan(activeDialog.plan)}>
+          {busy ? <Spinner size={16} /> : <Trash />} {busy ? "Removing…" : "Remove plan"}
+        </button>
+      </div>
+    </>}
     {activeDialog.kind === "review" && <CompletionReview plans={activeDialog.plans} bulk={activeDialog.mode === "ready"} controls={controls} revision={activeDialog.revision} inventory={data.inventoryItems} />}
     {activeDialog.kind === "add" && <AddPlanForm client={client} planStatuses={planStatuses} onDone={savedDialog} />}
     {activeDialog.kind === "enka" && <EnkaForm client={client} defaultUid={data.settings.enkaUid ?? ""} done={data.inactivePlans.filter((p) => p.status === "done").map((p) => p.id)} onDone={() => savedDialog("Selected showcase progress imported.")} />}
@@ -388,8 +433,15 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
   </>;
 }
 
-const printable = (value: unknown, fallback = "—"): string => typeof value === "string" || typeof value === "number" ? String(value) : fallback;
-function InventoryPage({ data, client, setNotice, refresh, notice }: { data: BootstrapResponse; client: Api; setNotice: (value: string) => void; refresh: () => Promise<void>; notice: string }) {
+type DataPageProps = {
+  data: BootstrapResponse;
+  client: Api;
+  setNotice: (value: NoticeContent) => void;
+  refresh: () => Promise<void>;
+};
+
+function InventoryPage({ data, client, setNotice, refresh }: DataPageProps) {
+  const inventoryGrid = useListMotion<HTMLDivElement>();
   const [pinnedOrderIds, setPinnedOrderIds] = useState<ReadonlyArray<string> | null>(null);
   const sortOptions: ReadonlyArray<CollectionSortOption<ApiInventoryItem>> = [
     { value: "needed-desc", label: "Still needed · Highest", compare: (left, right) => tierOneEquivalent(right.needed) - tierOneEquivalent(left.needed) || compareText(materialName(left), materialName(right)) },
@@ -412,18 +464,18 @@ function InventoryPage({ data, client, setNotice, refresh, notice }: { data: Boo
     try {
       await client.send("PUT", `/api/inventory/${item.materialId}`, { amounts });
       await refresh();
-      setNotice(`${item.name} inventory saved.`);
+      setNotice({ tone: "success", message: `${item.name} inventory saved.` });
       return true;
     } catch {
-      setNotice("Inventory could not be saved.");
+      setNotice({ tone: "error", message: "Inventory could not be saved." });
       return false;
     }
   };
   return <div className="data-page">
-    <PageHeader eyebrow="Shared inventory" title="Materials needed by active plans" />
-    <p className="page-note">Need is derived from targets. Owned balances are shared and consumed by queue order with 3:1 upward crafting. EXP balances are entered as points.</p>
+    <PageHeader title="Materials needed by active plans" />
+    <p className="page-note">Plans use shared materials in queue order. Three lower-tier items craft one higher tier. Enter EXP as points.</p>
     <CollectionRegion label="Inventory" model={collection} surface="inventory" loadingSkeleton={<InventoryGridSkeleton count={4} />}>
-      <div className="inventory-grid">{displayedItems.map((item) => {
+      <div className="inventory-grid" ref={inventoryGrid}>{displayedItems.map((item) => {
         const remainingNeed = sum(item.needed);
         const tierCount = Math.max(1, item.owned.length, item.needed.length);
         const isMultiTier = tierCount > 1;
@@ -483,40 +535,8 @@ function InventoryPage({ data, client, setNotice, refresh, notice }: { data: Boo
         </article>;
       })}</div>
     </CollectionRegion>
-    <p className="notice" aria-live="polite">{notice}</p>
   </div>;
 }
-function RatesPage({ data, kind }: { data: BootstrapResponse; kind: "Domains" | "Bosses" }) {
-  const families = kind === "Domains" ? new Set(["domainMastery", "domainForgery"]) : new Set(["eliteBoss", "weeklyBoss"]);
-  const rows = data.capturedRates.flatMap((set) => set.rows.filter((row) => families.has(row.family)).map((row) => ({ set, row, value: JSON.parse(row.payload) as Record<string, unknown> })));
-  const label = `${kind} rate table`;
-  type RateRow = (typeof rows)[number];
-  const activityLabel = (family: string): string => family === "domainMastery" ? "Mastery" : family === "domainForgery" ? "Forgery" : family === "eliteBoss" ? "Elite boss" : "Weekly boss";
-  const rateMean = (row: RateRow): number => {
-    const grades = Array.isArray(row.value.grades) ? row.value.grades as Array<Record<string, unknown>> : [];
-    if (grades.length > 0) return Number(grades[0]?.mean ?? 0);
-    const boss = typeof row.value.bossMaterial === "object" && row.value.bossMaterial ? row.value.bossMaterial as Record<string, unknown> : null;
-    const weekly = typeof row.value.weeklyMaterial === "object" && row.value.weeklyMaterial ? row.value.weeklyMaterial as Record<string, unknown> : null;
-    return Number(boss?.mean ?? weekly?.mean ?? 0);
-  };
-  const sortOptions: ReadonlyArray<CollectionSortOption<RateRow>> = [
-    { value: "captured", label: "Captured order", compare: () => 0 },
-    { value: "activity-asc", label: "Activity · A to Z", compare: (left, right) => compareText(activityLabel(left.row.family), activityLabel(right.row.family)) },
-    { value: "tier-asc", label: "Tier · Lowest", compare: (left, right) => Number(left.row.key) - Number(right.row.key) },
-    { value: "tier-desc", label: "Tier · Highest", compare: (left, right) => Number(right.row.key) - Number(left.row.key) },
-    { value: "runs-desc", label: "Sample runs · Highest", compare: (left, right) => Number(right.value.sampleRuns ?? 0) - Number(left.value.sampleRuns ?? 0) },
-    { value: "yield-desc", label: "Captured mean · Highest", compare: (left, right) => rateMean(right) - rateMean(left) },
-    { value: "resin-asc", label: "Resin cost · Lowest", compare: (left, right) => Number(left.value.resinCost ?? left.value.standardResinCost ?? 0) - Number(right.value.resinCost ?? right.value.standardResinCost ?? 0) },
-  ];
-  const filterOptions: ReadonlyArray<CollectionFilterOption<RateRow>> = [...families].map((family) => ({ value: `activity:${family}`, label: activityLabel(family), group: "Activity", matches: (item) => item.row.family === family }));
-  const collection = useCollection(rows, { searchText: ({ set, row, value }) => `${activityLabel(row.family)} ${row.key} ${set.source} ${JSON.stringify(value)}`, sortOptions, filterOptions, defaultSort: "captured" });
-  return <div className="data-page">
-    <PageHeader eyebrow="Immutable captured data" title={`${kind} rate tables`} />
-    <div className="provenance"><ShieldChevron /><div><strong>{data.capturedRates[0]?.source ?? "Capture source unavailable"}</strong><span>Artifacts and Domain of Blessing excluded. Bounds are observed-yield bounds, not confidence intervals.</span></div></div>
-    <CollectionRegion label={label} model={collection} surface="rates" bodyClassName="rate-table-wrap" loadingSkeleton={<RateTableRowsSkeleton count={4} columns={6} />}><table><thead><tr><th>Activity</th><th>Tier</th><th>Runs sampled</th><th>Resin</th><th>Captured mean</th><th>Observed range</th></tr></thead><tbody>{collection.items.map(({ row, value }) => { const grades = Array.isArray(value.grades) ? value.grades as Array<Record<string, unknown>> : []; const boss = typeof value.bossMaterial === "object" && value.bossMaterial ? value.bossMaterial as Record<string, unknown> : null; const weekly = typeof value.weeklyMaterial === "object" && value.weeklyMaterial ? value.weeklyMaterial as Record<string, unknown> : null; const mean = grades.length ? grades.map((grade) => `T${printable(grade.grade)} ${printable(grade.mean)}`).join(" · ") : boss ? `${printable(boss.mean)} boss · ${printable(value.gemEquivalentMean)} gem eq.` : weekly ? `${printable(weekly.mean)} weekly · ${printable(value.gemEquivalentMean)} gem eq.` : "—"; const range = grades.length ? grades.map((grade) => `${printable(grade.min)}–${printable(grade.max)}`).join(" · ") : boss ? `${printable(boss.min)}–${printable(boss.max)}` : weekly?.min == null ? "unavailable" : `${printable(weekly.min)}–${printable(weekly.max)}`; return <tr key={`${row.family}-${row.key}`}><td>{activityLabel(row.family)}</td><td>{row.family === "eliteBoss" ? `WL ${row.key}` : row.family === "weeklyBoss" ? `AR ${row.key}` : `DL ${row.key}`}</td><td>{printable(value.sampleRuns)}</td><td>{printable(value.resinCost ?? value.standardResinCost)}</td><td>{mean}</td><td>{range}</td></tr>; })}</tbody></table></CollectionRegion>
-  </div>;
-}
-
 const settingsWorldLevelOptions: ReadonlyArray<DropdownOption> = Array.from({ length: 12 }, (_, level) => ({
   value: String(level),
   label: `${level}${level >= 9 ? " · not configured" : ""}`,
@@ -528,7 +548,7 @@ const serverRegionOptions: ReadonlyArray<DropdownOption> = ["Asia", "America", "
   label: region,
 }));
 
-function SettingsPage({ data, client, setNotice, refresh, notice }: { data: BootstrapResponse; client: Api; setNotice: (value: string) => void; refresh: () => Promise<void>; notice: string }) {
+function SettingsPage({ data, client, setNotice, refresh }: DataPageProps) {
   const { settings } = data;
   const [saving, setSaving] = useState(false);
   const otherProviders = data.dataStatus.providers.filter((p) => p.provider !== "lunaris");
@@ -545,12 +565,12 @@ function SettingsPage({ data, client, setNotice, refresh, notice }: { data: Boot
       weeklyDiscountedClaims: Number(value("weeklyDiscountedClaims")), remainingDiscountedClaims: Number(value("remainingDiscountedClaims")),
       ...(value("enkaUid") ? { enkaUid: value("enkaUid") } : {}),
     };
-    try { await client.send("PATCH", "/api/settings", body); await refresh(); setNotice("Settings saved."); }
-    catch (error) { setNotice(error instanceof Error ? error.message : "Settings could not be saved."); }
+    try { await client.send("PATCH", "/api/settings", body); await refresh(); setNotice({ tone: "success", message: "Settings saved." }); }
+    catch (error) { setNotice({ tone: "error", message: error instanceof Error ? error.message : "Settings could not be saved." }); }
     finally { setSaving(false); }
   };
   return <div className="data-page">
-    <PageHeader eyebrow="Account" title="Settings" />
+    <PageHeader title="Settings" />
     <AccountPanel data={data} client={client}/>
     {data.user.role === "admin" && <MasterSyncPanel client={client} zone={settings.displayTimeZone} onUpdated={refresh} />}
     <h2 className="settings-subtitle">Forecast configuration</h2>
@@ -571,7 +591,7 @@ function SettingsPage({ data, client, setNotice, refresh, notice }: { data: Boot
       <label>Weekly discounted claims<input name="weeklyDiscountedClaims" type="number" min="0" max="3" defaultValue={settings.weeklyDiscountedClaims} /></label>
       <label>Discounts remaining<input name="remainingDiscountedClaims" type="number" min="0" max="3" defaultValue={settings.remainingDiscountedClaims} /></label>
       <label>Enka UID<input name="enkaUid" inputMode="numeric" defaultValue={settings.enkaUid ?? ""} /></label>
-      <button className="gold" disabled={saving} aria-busy={saving || undefined}>
+      <button className="primary" disabled={saving} aria-busy={saving || undefined}>
         {saving && <Spinner size={16} />}
         {saving ? "Saving settings…" : "Save settings"}
       </button>
@@ -581,7 +601,6 @@ function SettingsPage({ data, client, setNotice, refresh, notice }: { data: Boot
         <strong>{p.provider === "lunaris-character-list" ? "Character discovery" : p.provider}</strong> · {p.lastSuccessAt ?? "No successful check yet"}{p.lastError && ` · ${p.lastError}`}
       </p>)}
     </section>}
-    <p className="notice" aria-live="polite">{notice}</p>
   </div>;
 }
 
@@ -600,6 +619,7 @@ function AddPlanForm({ client, planStatuses, onDone }: { client: Api; planStatus
       .finally(() => { if (alive) setLoadingCatalog(false); });
     return () => { alive = false; };
   }, [client]);
+  const choices = useListMotion<HTMLDivElement>();
   const visibleRows = catalogCharacters(rows);
   const missing = visibleRows.filter((row) => !planStatuses.has(row.id));
   const collection = useCollection(missing, {
@@ -627,7 +647,7 @@ function AddPlanForm({ client, planStatuses, onDone }: { client: Api; planStatus
       <>
         <p className="catalog-summary" aria-live="polite">{missing.length} of {visibleRows.length} catalog characters are not in your plans.</p>
         <CollectionRegion label="Character catalog" model={collection} surface="catalog" loadingSkeleton={<CatalogModalSkeleton count={4} />}>
-          <div className="catalog-list" role="listbox" aria-label="Character catalog">
+          <div ref={choices} className="catalog-list" role="listbox" aria-label="Character catalog">
             {collection.items.map((row) => (
               <button type="button" role="option" aria-selected={selected === row.id} key={row.id} onClick={() => setSelected(row.id)}>
                 <img src={toLocalAssetUrl(row.assetUrl) || "/assets/resin-runway-mark.webp"} alt="" loading="lazy" decoding="async" onError={(event) => {
@@ -860,7 +880,7 @@ function PlanForm({ plan, client, onDone }: { plan: ApiQueueItem; client: Api; o
     <p className="form-message" aria-live="polite">{message}</p>
     <div className="dialog-actions plan-editor-actions">
       <span>Saving recalculates shared inventory, Resin, and queue dates.</span>
-      <button className="gold" disabled={saving} aria-busy={saving || undefined}>
+      <button className="primary" disabled={saving} aria-busy={saving || undefined}>
         {saving && <Spinner size={16} />}
         {saving ? "Saving plan…" : "Save progress and target"}
       </button>
@@ -912,7 +932,7 @@ function EnkaForm({ client, defaultUid, onDone, done }: { done: string[]; client
     <label>Public showcase UID<input inputMode="numeric" value={uid} disabled={previewing || applying} onChange={(event) => setUid(event.target.value)} /></label>
     {!preview ? (
       <>
-        <button className="gold enka-preview-action" disabled={!/^\d+$/.test(uid) || previewing} aria-busy={previewing || undefined} onClick={() => { void load(); }}>
+        <button className="primary enka-preview-action" disabled={!/^\d+$/.test(uid) || previewing} aria-busy={previewing || undefined} onClick={() => { void load(); }}>
           {previewing && <Spinner size={15} />}
           {previewing ? "Previewing showcase…" : "Preview showcase"}
         </button>
@@ -937,7 +957,7 @@ function EnkaForm({ client, defaultUid, onDone, done }: { done: string[]; client
           </label>;
         })}
         {preview.reviewBlockedCharacterIds.length > 0 && <p>Talent order needs review for: {preview.reviewBlockedCharacterIds.join(", ")}</p>}
-        <button className="gold" disabled={applying} aria-busy={applying || undefined} onClick={() => { void apply(); }}>
+        <button className="primary" disabled={applying} aria-busy={applying || undefined} onClick={() => { void apply(); }}>
           {applying && <Spinner size={15} />}
           {applying ? "Importing progress…" : "Apply selected"}
         </button>
@@ -945,37 +965,4 @@ function EnkaForm({ client, defaultUid, onDone, done }: { done: string[]; client
     )}
     <p className="form-message">{message}</p>
   </div>;
-}
-
-function Dialog({ title, children, variant, state, onClose }: { title: string; children: ReactNode; variant: "standard" | "wide"; state: "open" | "closing"; onClose: () => void }) {
-  const titleId = useId();
-  const closeRef = useRef<HTMLButtonElement>(null);
-  const dialogRef = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null;
-    closeRef.current?.focus();
-    const handleKey = (event: KeyboardEvent): void => {
-      if (event.defaultPrevented) return;
-      if (event.key === "Escape") { onClose(); return; }
-      if (event.key !== "Tab") return;
-      const focusable = Array.from(dialogRef.current?.querySelectorAll<HTMLElement>('button:not([disabled]), [href], input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])') ?? []).filter((element) => !element.hidden && element.getAttribute("aria-hidden") !== "true");
-      const first = focusable[0];
-      const last = focusable.at(-1);
-      if (!first || !last) { event.preventDefault(); return; }
-      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
-      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
-    };
-    document.addEventListener("keydown", handleKey);
-    return () => { document.removeEventListener("keydown", handleKey); previous?.focus(); };
-  }, [onClose]);
-  return createPortal(
-    <div className="modal-backdrop" data-dialog-root="" data-state={state} onMouseDown={onClose}>
-      <section ref={dialogRef} className={`dialog${variant === "wide" ? " dialog-wide" : ""}`} data-state={state} role="dialog" aria-modal="true" aria-labelledby={titleId} onMouseDown={(event) => event.stopPropagation()}>
-        <header><h2 id={titleId}>{title}</h2><button ref={closeRef} aria-label="Close dialog" onClick={onClose}><X /></button></header>
-        {children}
-      </section>
-      <div className="dialog-portal-layer" data-dialog-portal="" />
-    </div>,
-    document.body,
-  );
 }

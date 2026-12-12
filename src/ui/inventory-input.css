@@ -10,8 +10,8 @@
   gap: 3px;
   min-width: 0;
   max-width: 100%;
-  color: #5c6774;
-  font-size: 9.5px;
+  color: var(--muted);
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.01em;
   white-space: nowrap;
@@ -19,24 +19,24 @@
 
 .inv-save-pill {
   position: absolute;
-  top: 5px;
-  right: 10px;
+  top: -6px;
+  right: 14px;
   display: inline-flex;
   align-items: center;
   gap: 4px;
   padding: 1px 6px;
   border-radius: 999px;
-  background: #f5ebd7;
-  color: #715120;
-  font-size: 9.5px;
+  background: var(--blue-soft);
+  color: var(--link);
+  font-size: 11px;
   font-weight: 700;
   pointer-events: none;
   animation: notice-enter 140ms var(--ease-out) both;
 }
 
 .inv-save-pill.is-saved {
-  background: #e1f2e7;
-  color: #1f6047;
+  background: var(--success-soft);
+  color: var(--success);
 }
 
 .inv-tier-label > span {
@@ -61,10 +61,10 @@
   min-height: 38px;
   display: flex;
   align-items: center;
-  border: 1px solid #d1c2a7;
+  border: 1px solid var(--control-line);
   border-radius: 8px;
-  background: #fffefb;
-  box-shadow: inset 0 1px 2px #43270b0b;
+  background: var(--surface);
+  box-shadow: inset 0 1px 2px #142f5308;
   overflow: hidden;
   transition:
     border-color var(--motion-fast) var(--ease-smooth),
@@ -73,14 +73,14 @@
 }
 
 .inv-input-shell:hover {
-  border-color: #bfa67e;
+  border-color: #a1b4cd;
   background: #fff;
 }
 
 .inv-input-shell:focus-within {
-  border-color: #b88941;
+  border-color: var(--focus);
   background: #fff;
-  box-shadow: 0 0 0 3px #d5ab5833;
+  box-shadow: var(--ring);
 }
 
 .inv-input-shell input {
@@ -91,7 +91,7 @@
   border: 0;
   border-radius: 0;
   background: transparent;
-  color: #182738;
+  color: var(--ink);
   font-size: 13.5px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -126,32 +126,32 @@
   padding: 0;
   border: 0;
   border-radius: 0;
-  background: #f8f3e8;
-  color: #5e4b2b;
+  background: var(--surface-alt);
+  color: var(--body);
   transition:
     background-color var(--motion-fast) var(--ease-smooth),
-    color var(--motion-fast) var(--ease-smooth);
+    color var(--motion-fast) var(--ease-smooth), scale var(--motion-fast) var(--ease-out);
 }
 
 .inv-step-btn:first-child {
-  border-right: 1px solid #e9decb;
+  border-right: 1px solid var(--line);
 }
 
 .inv-step-btn:last-child {
-  border-left: 1px solid #e9decb;
+  border-left: 1px solid var(--line);
 }
 
 .inv-step-btn:hover:not(:disabled) {
-  background: #efe3c9;
-  color: #3f2d11;
+  background: var(--blue-soft);
+  color: var(--navy);
 }
 
 .inv-step-btn:active:not(:disabled) {
-  background: #e6d4b0;
+  background: #dce7f9;
 }
 
 .inv-step-btn:focus-visible {
-  outline: 2px solid #92651e;
+  outline: 2px solid var(--focus);
   outline-offset: -3px;
 }
 
@@ -164,9 +164,9 @@
   margin-right: 6px;
   padding: 2px 6px;
   border-radius: 5px;
-  background: #f3ead6;
-  color: #7c5922;
-  font-size: 10px;
+  background: var(--blue-soft);
+  color: var(--link);
+  font-size: 11px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
@@ -178,7 +178,7 @@
 }
 
 .inventory-grid .need.is-covered strong {
-  color: #26654b;
+  color: var(--success);
 }
 
 .inventory-grid .need.is-tiered {
@@ -198,10 +198,10 @@
   align-items: center;
   gap: 3px;
   padding: 2px 5px;
-  border: 1px solid #e4d7be;
+  border: 1px solid var(--line);
   border-radius: 5px;
-  background: #f8f2e5;
-  color: #5b431c;
+  background: var(--surface-alt);
+  color: var(--link);
   font-size: 11px;
   line-height: 1.2;
   white-space: nowrap;
@@ -210,19 +210,19 @@
 
 .inv-need-chip b {
   font-weight: 700;
-  color: #213245;
+  color: var(--ink);
 }
 
 .inv-need-chip em {
   font-style: normal;
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 700;
-  color: #6b7682;
+  color: var(--muted);
 }
 
 button.ui-tooltip-trigger.inv-craft-tag,
 .inv-craft-tag {
-  min-height: 0;
+  min-height: 22px;
   display: inline-flex;
   align-items: center;
   gap: 3px;
@@ -230,8 +230,8 @@ button.ui-tooltip-trigger.inv-craft-tag,
   border-radius: 999px;
   border: 1px solid #d5e2d8;
   background: #eef6f0;
-  color: #266048;
-  font-size: 9.5px;
+  color: var(--success);
+  font-size: 11px;
   font-weight: 700;
   line-height: 1.3;
   white-space: nowrap;
@@ -242,7 +242,7 @@ button.ui-tooltip-trigger.inv-craft-tag:hover,
 button.ui-tooltip-trigger.inv-craft-tag[aria-expanded="true"],
 .inv-craft-tag:hover,
 .inv-craft-tag[aria-expanded="true"] {
-  background: #e1f1e6;
+  background: var(--success-soft);
   border-color: #b7d5bf;
 }
 

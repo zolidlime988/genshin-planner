@@ -1,4 +1,4 @@
-import type { ApiInventoryItem, ApiQueueItem, CatalogResponse } from "./shared/api";
+import type { ApiInventoryItem, ApiQueueItem, BootstrapResponse, CatalogResponse } from "./shared/api";
 import type { CollectionFilterOption, CollectionSortOption } from "./useCollection";
 import { CRYO_TRAVELER_CHARACTER_ID, isGenericTravelerId, parseTravelerProfileId } from "./shared/traveler";
 
@@ -133,5 +133,21 @@ export function planWeaponChoices(weapons: readonly CatalogWeapon[], characterId
     signature,
     prerelease: remaining.filter((weapon) => weapon.source.channel === "prerelease"),
     other: remaining.filter((weapon) => weapon.source.channel !== "prerelease"),
+  };
+}
+
+export const allPlans = (data: BootstrapResponse) => [...data.queue, ...data.inactivePlans];
+export function budgetDays(resin: number, perDay: number) {
+  return perDay > 0 ? `≈ ${Math.ceil(resin / perDay)} Resin-budget days at ${formatNumber(perDay)}/day`
+    : "Set a daily Resin budget to estimate days";
+}
+export function resinForecast(plan: ApiQueueItem) {
+  const { blockers, expectedResin } = plan.estimate;
+  const hardBlocker = blockers.find((blocker) => /^(missing-canonical-requirements|prerelease-unverified|invalid-progression|rates-not-configured|Progression data is unverified|Selected weapon progress is unavailable)/.test(blocker));
+  const missingSource = blockers.find((blocker) => blocker.startsWith("missing-canonical-source:"));
+  return {
+    blocker: hardBlocker ?? missingSource,
+    pendingBoss: blockers.find((blocker) => blocker.startsWith("boss-schedule-pending:")),
+    hasEstimate: !hardBlocker && (!missingSource || expectedResin > 0),
   };
 }

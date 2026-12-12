@@ -164,11 +164,108 @@ describe("Resin Runway UI", () => {
       expect(startViewTransition).toHaveBeenCalledTimes(1);
       expect(domainsButton).toHaveAttribute("aria-current", "page");
       expect(dashboardButton).not.toHaveAttribute("aria-current");
-      expect(screen.getByRole("heading", { name: "Domains rate tables" })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "Domain drop rates" })).toBeInTheDocument();
     } finally {
       if (originalTransition) Object.defineProperty(document, "startViewTransition", originalTransition);
       else Reflect.deleteProperty(document, "startViewTransition");
     }
+  });
+
+  it("preserves navigation labels and the active destination in the collapsed workspace", async () => {
+    const user = userEvent.setup();
+    render(<App initialData={{ ...dashboard, user: { ...dashboard.user, role: "user" } }} client={client} />);
+    await user.click(screen.getByRole("button", { name: "Collapse navigation" }));
+    expect(screen.getByRole("button", { name: "Expand navigation" })).toHaveAttribute("aria-expanded", "false");
+    const planner = screen.getByRole("link", { name: "Planner" });
+    expect(planner).toHaveAttribute("title", "Planner");
+    await user.click(planner);
+    expect(planner).toHaveAttribute("aria-current", "page");
+    await user.click(screen.getByRole("link", { name: "Account settings" }));
+    expect(screen.getByRole("link", { name: "Settings" })).toHaveAttribute("aria-current", "page");
+    expect(sent).toHaveLength(0);
+  });
+
+  it("skips document transitions when the user prefers reduced motion", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("prefers-reduced-motion"),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    const original = Object.getOwnPropertyDescriptor(document, "startViewTransition");
+    const transition = vi.fn();
+    Object.defineProperty(document, "startViewTransition", { configurable: true, value: transition });
+    try {
+      render(<App initialData={dashboard} client={client} />);
+      await user.click(screen.getByRole("link", { name: "Inventory" }));
+      expect(screen.getByRole("region", { name: "Inventory page" })).toBeVisible();
+      expect(transition).not.toHaveBeenCalled();
+    } finally {
+      if (original) Object.defineProperty(document, "startViewTransition", original);
+      else Reflect.deleteProperty(document, "startViewTransition");
+    }
+  });
+
+  it("shows extra Dashboard blockers in place and leaves the queue untouched", async () => {
+    const user = userEvent.setup();
+    const blockers = ["Waiting for an item", "A second material is unavailable", "A third material is unavailable"];
+    const plan = { ...shenhe, estimate: { ...shenhe.estimate, blockers } };
+    const { router } = render(<App initialData={{ ...dashboard, queue: [plan] }} client={client} />);
+    const toggle = screen.getByRole("button", { name: "Show 2 more blockers for Shenhe" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("A third material is unavailable")).toBeVisible();
+    await user.click(toggle);
+    expect(screen.queryByText("A third material is unavailable")).toBeNull();
+    expect(router.state.location.pathname).toBe("/");
+    expect(sent).toHaveLength(0);
+  });
+
+  it("keeps plan counts available without the chart and navigates from the legend", async () => {
+    const user = userEvent.setup();
+    const { router } = render(<App initialData={{ ...dashboard, inactivePlans: [{ ...zhongli, status: "wishlist" }], queue: [shenhe] }} client={client} />);
+    const wishlist = screen.getByRole("button", { name: "Wishlist 1" });
+    expect(screen.getByRole("button", { name: "Queued 1" })).toBeVisible();
+    await user.hover(wishlist);
+    expect(document.querySelector(".plan-chart")).toHaveTextContent("1Wishlist");
+    await user.unhover(wishlist);
+    expect(document.querySelector(".plan-chart")).toHaveTextContent("2Plans");
+    await user.click(wishlist);
+    expect(router.state.location.pathname).toBe("/planner/wishlist");
+    expect(screen.getByRole("article", { name: "Zhongli plan" })).toBeVisible();
+  });
+
+  it("requires confirmation before removing a plan and restores focus on cancel", async () => {
+    const user = userEvent.setup();
+    const after = { ...dashboard, queue: [zhongli] };
+    const remove = vi.fn().mockResolvedValue(after);
+    render(<App initialData={dashboard} client={{ ...client, send: remove }} />, "/planner");
+    const trigger = screen.getByRole("button", { name: "Remove plan for Shenhe" });
+    await user.click(trigger);
+    expect(screen.getByRole("dialog", { name: "Remove Shenhe’s plan?" })).toHaveTextContent("shared inventory stays the same");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(trigger).toHaveFocus();
+    expect(remove).not.toHaveBeenCalled();
+    await user.click(trigger);
+    await user.click(screen.getByRole("button", { name: "Remove plan" }));
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(remove).toHaveBeenCalledWith("DELETE", "/api/character-plans/shenhe");
+    expect(screen.queryByRole("article", { name: "Shenhe plan" })).toBeNull();
+    expect(screen.getByRole("region", { name: "Planner page" })).toHaveFocus();
+    expect(await screen.findByText("Plan removed.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Dismiss notice" }));
+    expect(screen.queryByText("Plan removed.")).toBeNull();
+  });
+
+  it("announces a failed removal and keeps the saved plan visible", async () => {
+    const user = userEvent.setup();
+    const send = vi.fn().mockRejectedValue(new Error("Could not remove the plan."));
+    render(<App initialData={dashboard} client={{ ...client, send }} />, "/planner");
+    await user.click(screen.getByRole("button", { name: "Remove plan for Shenhe" }));
+    await user.click(screen.getByRole("button", { name: "Remove plan" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not remove the plan.");
+    expect(screen.getByRole("article", { name: "Shenhe plan" })).toBeVisible();
   });
 
   it("shows Resin-budget days in the estimate card even when checklist work blocks completion", () => {
@@ -205,7 +302,13 @@ describe("Resin Runway UI", () => {
     expect(row.getByText(expectedResin > 0 ? "1,580 Resin" : "Resin unknown")).toBeInTheDocument();
     expect(row.queryByText("Partial estimate") !== null).toBe(expectedResin > 0);
     expect(row.queryByText(/Forecast ·/)).not.toBeInTheDocument();
+    const more = row.getByRole("button", { name: "Show 1 more blocker for Danica" });
+    fireEvent.click(more);
+    expect(more).toHaveAttribute("aria-expanded", "true");
+    expect(row.getByText("Obtain 168 Flockingweed outside Resin activities")).toBeVisible();
     fireEvent.click(row.getByRole("button", { name: "Details for Danica" }));
+    expect(row.getByText("Obtain 168 Flockingweed outside Resin activities")).toBeVisible();
+    fireEvent.click(more);
     expect(row.getByText("Obtain 168 Flockingweed outside Resin activities")).toBeInTheDocument();
     expect(row.queryByText("Partial Resin estimate · 1,580") !== null).toBe(expectedResin > 0);
   });
@@ -932,8 +1035,29 @@ describe("Resin Runway UI", () => {
     const owned = screen.getByLabelText("Mora owned"); await user.clear(owned); await user.type(owned, "200000"); await user.tab();
     expect(sent.some((entry) => entry.path === "/api/inventory/mora")).toBe(true);
     await user.click(within(screen.getByRole("navigation", { name: "Primary navigation" })).getByRole("link", { name: "Domains" }));
-    expect(screen.getByRole("cell", { name: "2952" })).toBeInTheDocument();
-    expect(screen.getByText(/Artifacts and Domain of Blessing excluded/)).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "2,952" })).toBeInTheDocument();
+    expect(screen.getByText(/Artifacts and Domains of Blessing are excluded/)).toBeInTheDocument();
+  });
+
+  it("keeps the rate column sort in sync with the toolbar in both directions", async () => {
+    const user = userEvent.setup();
+    const rates = dashboard.capturedRates[0]!;
+    const first = rates.rows[0]!;
+    const second = { ...first, key: "25", payload: JSON.stringify({ sampleRuns: 320, resinCost: 20 }) };
+    const capturedRates = [{ ...rates, rows: [second, first] }];
+    render(<App initialData={{ ...dashboard, capturedRates }} client={client} />, "/domains");
+    const heading = screen.getByRole("button", { name: "Runs sampled" });
+    const ordering = screen.getByRole("combobox", { name: "Order domains rate table by" });
+    await user.click(heading);
+    expect(heading.closest("th")).toHaveAttribute("aria-sort", "descending");
+    expect(ordering).toHaveTextContent("Runs sampled · Highest");
+    expect(screen.getAllByRole("row")[1]).toHaveTextContent("2,952");
+    await user.click(heading);
+    expect(heading.closest("th")).toHaveAttribute("aria-sort", "ascending");
+    expect(screen.getAllByRole("row")[1]).toHaveTextContent("320");
+    await user.click(ordering);
+    await user.click(screen.getByRole("option", { name: "Captured order" }));
+    expect(heading.closest("th")).not.toHaveAttribute("aria-sort");
   });
 
   it("updates every stored crafting tier instead of collapsing inventory to tier one", async () => {
@@ -1084,6 +1208,15 @@ describe("Resin Runway UI", () => {
     await user.click(screen.getByRole("button", { name: "Open navigation" }));
     expect(sidebar).not.toHaveAttribute("inert");
     expect(sidebar).not.toHaveAttribute("aria-hidden");
+    const close = screen.getByRole("button", { name: "Close navigation" });
+    expect(close).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(screen.getByRole("link", { name: "Account settings" })).toHaveFocus();
+    await user.tab();
+    expect(close).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(sidebar).toHaveAttribute("inert");
+    expect(screen.getByRole("button", { name: "Open navigation" })).toHaveFocus();
   });
 
   it("traps keyboard focus inside the progress dialog", async () => {

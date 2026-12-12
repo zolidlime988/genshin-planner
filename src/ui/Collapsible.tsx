@@ -23,6 +23,7 @@ export function Collapsible({
       id={id}
       className={`collapsible-track ${className}`.trim()}
       data-state={state}
+      inert={state === "closing"}
       aria-hidden={state === "closing" ? true : undefined}
     >
       <div className="collapsible-inner">{children}</div>

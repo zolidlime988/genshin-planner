@@ -25,7 +25,3 @@ export const dailyTaskSchema = z.object({
   characterName: z.string().optional(),
 });
 export type DailyTask = z.infer<typeof dailyTaskSchema>;
-
-export function resinLeftToday(day: { budget: number; spent: number; resinEmpty: boolean }): number {
-  return day.resinEmpty ? 0 : Math.max(0, day.budget - day.spent);
-}

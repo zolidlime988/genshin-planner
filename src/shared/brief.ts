@@ -1,5 +1,5 @@
 import type { ApiDailyTask, BootstrapResponse } from "./api";
-import { resinLeftToday } from "./scheduler";
+import { resinLeftToday } from "./daily-resin";
 import { activityName, calendarDate, planStatusLabels } from "./activity";
 
 export const briefTimes = Array.from(

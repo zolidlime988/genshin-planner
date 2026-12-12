@@ -1,6 +1,7 @@
 import { CircleNotch } from "@phosphor-icons/react";
 import type { CSSProperties } from "react";
 
+import { Brand } from "../WorkspaceNav";
 import "./loading.css";
 
 export function Spinner({ size = 16, className = "" }: { size?: number; className?: string }) {
@@ -31,17 +32,13 @@ export function AppShellSkeleton() {
   return (
     <main className="app-shell rr-shell-skeleton" aria-label="Resin Runway" aria-busy="true">
       <header className="topbar">
-        <div className="brand">
-          <img src="/assets/resin-runway-icon.svg#header" width="55" height="55" alt="" />
-          <strong>Resin Runway</strong>
-        </div>
         <div className="top-meta rr-topbar-sk">
-          <Skeleton width={142} height={16} radius={999} tone="dark" />
-          <i />
-          <Skeleton width={116} height={24} radius={999} tone="dark" />
+          <Skeleton width={130} height={16} />
+          <Skeleton width={110} height={30} />
         </div>
       </header>
       <aside className="sidebar" aria-hidden="true">
+        <div className="sidebar-head"><Brand /></div>
         <div className="rr-nav-sk">
           {Array.from({ length: 7 }, (_, index) => (
             <div key={index} className="rr-nav-sk-item">
@@ -50,7 +47,7 @@ export function AppShellSkeleton() {
             </div>
           ))}
         </div>
-        <img className="sidebar-compass" src="/assets/resin-runway-mark.webp" alt="" />
+        <div className="sidebar-art" />
       </aside>
       <section className="content" aria-label="Loading workspace">
         <div className="view-transition">
@@ -59,31 +56,23 @@ export function AppShellSkeleton() {
             <span>Loading your runway — checking your plans and captured rates.</span>
           </div>
           <div className="workspace-view today-page" aria-hidden="true">
-            <div className="page-header">
-              <div className="rr-stack-sm">
-                <Skeleton width={92} height={13} radius={4} />
-                <Skeleton width={230} height={30} radius={7} />
+            <div className="summary-banner rr-stack-md">
+              <Skeleton width={165} height={16} tone="dark" />
+              <Skeleton width="45%" height={36} tone="dark" />
+              <div className="daily-summary">
+                {[0, 1].map((key) => <div className="daily-metric" key={key}>
+                  <Skeleton width="70%" height={16} tone="dark" />
+                  <Skeleton width="45%" height={32} tone="dark" />
+                  <Skeleton width="100%" height={6} tone="dark" />
+                </div>)}
               </div>
-              <Skeleton width={168} height={42} radius={7} />
             </div>
             <div className="today-layout">
               <div className="today-work">
                 <section className="paper today-checklist">
-                  <div className="daily-summary">
-                    <div>
-                      <Skeleton width={120} height={15} radius={5} tone="dark" />
-                      <Skeleton width={88} height={34} radius={7} tone="dark" />
-                      <Skeleton width="100%" height={6} radius={999} tone="dark" />
-                    </div>
-                    <div>
-                      <Skeleton width={132} height={15} radius={5} tone="dark" />
-                      <Skeleton width={104} height={34} radius={7} tone="dark" />
-                      <Skeleton width="100%" height={6} radius={999} tone="dark" />
-                    </div>
-                  </div>
-                  <div className="day-line">
-                    <Skeleton width={175} height={14} radius={4} />
-                    <Skeleton width={160} height={14} radius={4} />
+                  <div className="panel-heading">
+                    <Skeleton width={120} height={18} />
+                    <Skeleton width={160} height={14} />
                   </div>
                   {Array.from({ length: 2 }, (_, groupIndex) => (
                     <div key={groupIndex} className="task-group rr-sk-task-group">
@@ -111,7 +100,7 @@ export function AppShellSkeleton() {
                 </section>
               </div>
               <aside className="today-rail">
-                <section className="paper overview rr-stack-md">
+                <section className="paper overview rr-stack-md rr-sk-overview">
                   <Skeleton width={138} height={22} radius={6} />
                   {Array.from({ length: 4 }, (_, index) => (
                     <div key={index} className="rr-sk-overview-row">
@@ -154,8 +143,6 @@ export function CharacterGridSkeleton({ count = 10, withToolbar = false }: { cou
             <div className="rr-sk-portrait-banner">
               <Skeleton width="100%" height="100%" radius={0} tone="dark" />
             </div>
-            <Skeleton width="68%" height={18} radius={5} className="rr-sk-portrait-title" />
-            <Skeleton width="54%" height={20} radius={5} />
             <div className="catalog-plan-action">
               <Skeleton width={108} height={34} radius={7} />
             </div>

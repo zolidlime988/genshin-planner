@@ -257,7 +257,7 @@ export function MasterSyncPanel({ client, zone, onUpdated }: { client: Api; zone
           <p>Sync released and prerelease characters, weapons, and the materials needed for verified upgrades.</p>
         </div>
         <button
-          className="gold sync-now"
+          className="primary sync-now"
           disabled={isBusySync || loadingInitial}
           aria-busy={isBusySync || undefined}
           onClick={() => void start()}
