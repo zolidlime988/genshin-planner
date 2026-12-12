@@ -302,14 +302,12 @@ describe("Resin Runway UI", () => {
     expect(row.getByText(expectedResin > 0 ? "1,580 Resin" : "Resin unknown")).toBeInTheDocument();
     expect(row.queryByText("Partial estimate") !== null).toBe(expectedResin > 0);
     expect(row.queryByText(/Forecast ·/)).not.toBeInTheDocument();
-    const more = row.getByRole("button", { name: "Show 1 more blocker for Danica" });
-    fireEvent.click(more);
-    expect(more).toHaveAttribute("aria-expanded", "true");
-    expect(row.getByText("Obtain 168 Flockingweed outside Resin activities")).toBeVisible();
+    const need = row.getByRole("button", { name: "Flockingweed, 168 needed" });
+    expect(need).toHaveTextContent("Flockingweed×168");
+    expect(row.queryByText(/Obtain 168/)).toBeNull();
     fireEvent.click(row.getByRole("button", { name: "Details for Danica" }));
-    expect(row.getByText("Obtain 168 Flockingweed outside Resin activities")).toBeVisible();
-    fireEvent.click(more);
-    expect(row.getByText("Obtain 168 Flockingweed outside Resin activities")).toBeInTheDocument();
+    expect(need).toBeVisible();
+    expect(row.getAllByText(/A farming source is not verified/)).toHaveLength(1);
     expect(row.queryByText("Partial Resin estimate · 1,580") !== null).toBe(expectedResin > 0);
   });
 
@@ -324,9 +322,90 @@ describe("Resin Runway UI", () => {
     fireEvent.click(screen.getByRole("link", { name: "Planner" }));
     const row = within(screen.getByRole("article", { name: "Danica plan" }));
     expect(row.getByText("4,580 Resin")).toBeInTheDocument();
-    expect(row.getByText("Includes boss-type estimates")).toBeInTheDocument();
-    expect(row.getByText("Boss schedule pending for Damaged Flint. Resin estimate uses Boss Material rates.")).toBeInTheDocument();
+    const boss = row.getByRole("button", { name: "Boss pending for Damaged Flint" });
+    expect(boss).toHaveTextContent("Boss pending");
+    expect(row.queryByText(/Resin estimate uses/)).toBeNull();
+    fireEvent.click(boss);
+    expect(boss).toHaveAccessibleDescription(/Damaged Flint.+Resin estimate uses Boss Material rates/);
+    fireEvent.click(boss);
+    expect(screen.queryByRole("tooltip")).toBeNull();
     expect(row.queryByText(/Forecast ·/)).not.toBeInTheDocument();
+  });
+
+  it("shows the same per-plan shortages and pending boss details on Dashboard and Planner", async () => {
+    const user = userEvent.setup();
+    const core = {
+      materialId: "112149", name: "Chimeric Core", kind: "enemy-drop", owned: [0], needed: [90],
+      imageUrl: "https://enka.network/ui/UI_ItemIcon_112149.png", source,
+    };
+    const weed = { ...core, materialId: "fairy-wormwood", name: "Fairy Wormwood", imageUrl: null };
+    const boss = { ...core, materialId: "113095", name: "Material #113095", kind: "weekly-drop", imageUrl: null };
+    const plan = {
+      ...shenhe, name: "Anastasya",
+      estimate: {
+        ...shenhe.estimate, completionDate: "",
+        blockers: [
+          "Obtain 33 112149 outside resin farming",
+          "boss-schedule-pending: weeklyBoss 113095",
+          "Obtain 61 fairy-wormwood outside resin farming",
+        ],
+        allocationMissing: { "112149": [1, 0, 32], "113095": [12], "fairy-wormwood": [61] },
+      },
+    };
+    render(<App client={client} initialData={{ ...dashboard, queue: [plan], inventoryItems: [core, weed, boss] }} />);
+
+    for (const page of ["Dashboard", "Planner"]) {
+      if (page === "Planner") await user.click(screen.getByRole("button", { name: "Review in Planner" }));
+      const summary = within(screen.getByRole("group", { name: "Blockers for Anastasya" }));
+      expect(summary.getByText("Outside Resin")).toBeVisible();
+      expect(summary.getAllByRole("listitem")).toHaveLength(2);
+      expect(summary.queryByText(/Obtain|Resin estimate uses|more$/)).toBeNull();
+      const shortage = summary.getByRole("button", { name: "Chimeric Core, 33 needed" });
+      const icon = shortage.querySelector("img")!;
+      expect(icon).toHaveAttribute("src", "/api/assets/item/UI_ItemIcon_112149");
+      fireEvent.error(icon);
+      expect(shortage.querySelector("img")).toBeNull();
+      expect(within(shortage).getByText("Chimeric Core")).toBeVisible();
+      expect(summary.getByRole("button", { name: "Fairy Wormwood, 61 needed" })).toHaveTextContent("Fairy Wormwood×61");
+      await user.hover(shortage);
+      expect(shortage).toHaveAccessibleDescription(/Chimeric Core.+Grade 3 ×32 · Grade 1 ×1/);
+      await user.keyboard("{Escape}");
+      expect(screen.queryByRole("tooltip")).toBeNull();
+      const pending = summary.getByRole("button", { name: "Weekly boss pending for Material #113095" });
+      await user.click(pending);
+      expect(pending).toHaveAccessibleDescription(/Material #113095 ×12.+standard weekly boss claim costs/);
+      await user.keyboard("{Escape}");
+      expect(screen.queryByText(/Forecast ·/)).toBeNull();
+    }
+    await user.click(screen.getByRole("button", { name: "Mark Anastasya as done" }));
+    const review = within(screen.getByRole("dialog"));
+    expect(review.getByText("Outside Resin · Chimeric Core ×33, Fairy Wormwood ×61")).toBeVisible();
+    expect(review.getByText(/Weekly boss pending · Material #113095/)).toBeVisible();
+    expect(sent).toHaveLength(0);
+  });
+
+  it("separates unavailable rates from pending bosses without implying a known cost", () => {
+    const plan: ApiQueueItem = {
+      ...shenhe,
+      estimate: {
+        ...shenhe.estimate, expectedResin: 0, completionDate: "",
+        blockers: [
+          "boss-schedule-pending: weeklyBoss storm-drop",
+          "rates-not-configured: World Level 10 is inactive",
+          "rates-not-configured: World Level 10 is inactive",
+          "Obtain 1200 desert-flower outside resin farming",
+        ],
+      },
+    };
+    render(<App initialData={{ ...dashboard, queue: [plan] }} client={client} />, "/planner");
+    const row = within(screen.getByRole("article", { name: "Shenhe plan" }));
+    expect(row.getByText("Resin unknown")).toBeVisible();
+    expect(row.getByText("Rates unavailable · World Level 10")).toBeVisible();
+    expect(row.getByRole("button", { name: "desert flower, 1,200 needed" })).toHaveTextContent("desert flower×1,200");
+    const pending = row.getByRole("button", { name: "Weekly boss pending for storm drop" });
+    fireEvent.click(pending);
+    expect(pending).toHaveAccessibleDescription(/Resin cost unavailable/);
+    expect(row.queryByText(/Forecast ·|rates-not-configured|estimate uses|more$/)).toBeNull();
   });
 
   it("asks for a daily budget instead of inventing Resin days when the budget is zero", () => {
@@ -521,6 +600,36 @@ describe("Resin Runway UI", () => {
     await user.type(screen.getByRole("searchbox", { name: "Search build queue" }), "calamity");
     expect(screen.getByRole("heading", { name: "Shenhe" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Zhongli" })).not.toBeInTheDocument();
+  });
+
+  it("keeps focus inside Filters when clicking option labels and supports keyboard and focus dismissal", async () => {
+    const user = userEvent.setup();
+    render(<App initialData={dashboard} client={client} />, "/planner");
+    const trigger = screen.getByRole("button", { name: "Filter build queue" });
+    await user.click(trigger);
+    const filters = screen.getByRole("group", { name: "Build queue filters" });
+    const released = within(filters).getByRole("checkbox", { name: "Released" });
+    const label = within(filters).getByText("Released");
+
+    // Pressing a label focuses the closest focusable ancestor before forwarding the click.
+    await user.pointer({ target: label, keys: "[MouseLeft>]" });
+    expect(filters).toHaveFocus();
+    await user.pointer({ target: label, keys: "[/MouseLeft]" });
+    expect(released).toBeChecked();
+    expect(released).toHaveFocus();
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await user.keyboard(" ");
+    expect(released).not.toBeChecked();
+    await user.click(label);
+    await user.click(released);
+    expect(released).not.toBeChecked();
+    await user.keyboard("{Escape}");
+    expect(trigger).toHaveFocus();
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+
+    await user.click(trigger);
+    await user.tab({ shift: true });
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
   });
 
   it("filters plan collections by intent, role tag, release state, and planning state and dismisses on outside click", async () => {
@@ -1008,7 +1117,8 @@ describe("Resin Runway UI", () => {
     expect(screen.getByRole("checkbox", { name: "Prerelease" })).toBeChecked();
     const released = screen.getByRole("checkbox", { name: "Released" });
     expect(released).toBeChecked();
-    await user.click(released);
+    await user.click(within(screen.getByRole("group", { name: "Character catalog filters" })).getByText("Released"));
+    expect(released).not.toBeChecked();
     expect(characterNames()).toEqual(["Anastasya"]);
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("group", { name: "Character catalog filters" })).not.toBeInTheDocument();
@@ -1167,7 +1277,10 @@ describe("Resin Runway UI", () => {
     render(<App initialData={{ ...dashboard, settings: { ...dashboard.settings, worldLevel: 10 }, queue: [prerelease] }} client={client} />);
     expect(screen.getByText(/World Level 10 rates not configured/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("link", { name: "Planner" }));
-    expect(screen.getByText(/Prerelease · v7.1.50/)).toBeInTheDocument();
+    const preview = screen.getByRole("button", { name: "Prerelease · v7.1.50 for Shenhe" });
+    expect(preview).toHaveTextContent("Prerelease · v7.1.50");
+    fireEvent.click(preview);
+    expect(preview).toHaveAccessibleDescription("Materials and estimates may change before release.");
   });
 
   it("presents unverified requirement blockers without exposing provider IDs", () => {

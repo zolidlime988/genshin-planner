@@ -21,33 +21,92 @@ const materialKindLabels = new Map([
   ["experience", "Character EXP"], ["weapon-xp", "Weapon EXP"], ["currency", "Currency"],
 ]);
 export const materialKindLabel = (kind: string): string => materialKindLabels.get(kind) ?? (kind.replaceAll("-", " ") || "Material");
-export const humanizeBlocker = (blocker: string, inventory: ReadonlyArray<ApiInventoryItem>): string => {
+const materialGrades = new Map([
+  ["gem", ["Sliver", "Fragment", "Chunk", "Gemstone"]],
+  ["talent-book", ["Teachings", "Guide", "Philosophies"]],
+]);
+export const gradeName = (kind: string, index: number) => materialGrades.get(kind)?.[index] ?? `Grade ${index + 1}`;
+
+// Both the plan overview and its grade breakdown use the estimator's per-plan shortages.
+export function outsideResinNeed(blocker: string) {
+  const match = /^Obtain (\d+(?:\.\d+)?) (\S+) outside resin farming$/.exec(blocker);
+  if (!match?.[2]) return null;
+  return { materialId: match[2], amount: Number(match[1]) };
+}
+
+export type Shortage = {
+  materialId: string;
+  name: string;
+  amount: number;
+  item: ApiInventoryItem | undefined;
+};
+export type PendingBoss = {
+  materialId: string;
+  name: string;
+  status: string;
+  pricing: string;
+};
+
+export function planBlockers(plan: ApiQueueItem, inventory: readonly ApiInventoryItem[]) {
+  const { blocker: priority, hasEstimate } = resinForecast(plan);
+  const { blockers } = plan.estimate;
+  const materials: Shortage[] = [];
+  const bosses: PendingBoss[] = [];
+  const messages = new Set<string>();
+
+  for (const blocker of new Set(priority ? [priority, ...blockers] : blockers)) {
+    const need = outsideResinNeed(blocker);
+    if (need) {
+      const item = inventory.find((row) => row.materialId === need.materialId);
+      const name = item ? materialName(item) : need.materialId.replaceAll("-", " ");
+      materials.push({ ...need, item, name });
+      continue;
+    }
+    const pending = /^boss-schedule-pending: (eliteBoss|weeklyBoss) (\S+)$/.exec(blocker);
+    if (pending?.[2]) {
+      const materialId = pending[2];
+      const item = inventory.find((row) => row.materialId === materialId);
+      const weekly = pending[1] === "weeklyBoss";
+      const rate = weekly ? "standard weekly boss claim costs" : "Boss Material rates";
+      bosses.push({
+        materialId,
+        name: item ? materialName(item) : materialId.replaceAll("-", " "),
+        status: weekly ? "Weekly boss pending" : "Boss pending",
+        pricing: hasEstimate ? `The Resin estimate uses ${rate}.` : "Resin cost unavailable.",
+      });
+      continue;
+    }
+    messages.add(blockerMessage(blocker, inventory));
+  }
+  return { materials, bosses, messages: [...messages] };
+}
+
+function blockerMessage(blocker: string, inventory: readonly ApiInventoryItem[]): string {
   if (/^missing-canonical-requirements: character \S+$/.test(blocker)) return "Planner has no validated material costs for this character yet.";
   if (/^missing-canonical-requirements: weapon \S+$/.test(blocker)) return "Planner has no validated material costs for the selected weapon yet.";
   if (blocker.startsWith("prerelease-unverified:")) return "Prerelease requirements are not verified yet. Data may change.";
-  const pendingBoss = blocker.match(/^boss-schedule-pending: (eliteBoss|weeklyBoss) (\S+)$/);
-  if (pendingBoss) {
-    const item = inventory.find((row) => row.materialId === pendingBoss[2]);
-    const name = item ? materialName(item) : pendingBoss[2];
-    const pricing = pendingBoss[1] === "weeklyBoss" ? "standard Weekly Boss claim costs" : "Boss Material rates";
-    return `Boss schedule pending for ${name}. Resin estimate uses ${pricing}.`;
-  }
+  const missingRate = /^rates-not-configured: (.+)$/.exec(blocker)?.[1];
+  if (missingRate) return `Rates unavailable · ${missingRate.match(/^World Level \d+/)?.[0] ?? missingRate}`;
+  if (blocker.startsWith("invalid-progression: ")) return blocker.replace("invalid-progression: ", "Check progress · ");
   const missingSource = blocker.match(/^missing-canonical-source: material (\S+)$/);
   if (missingSource) {
     const materialId = missingSource[1] ?? "material";
     const item = inventory.find((row) => row.materialId === materialId);
     return `A farming source is not verified for ${item ? materialName(item) : materialId.replaceAll("-", " ")}.`;
   }
-  const obtain = blocker.match(/^Obtain ([\d.]+) (\S+) outside resin farming$/);
-  if (obtain) {
-    const rawAmount = obtain[1] ?? "";
-    const materialId = obtain[2] ?? "";
-    const item = inventory.find((row) => row.materialId === materialId);
-    const amount = Number(rawAmount);
-    return `Obtain ${Number.isFinite(amount) ? formatNumber(amount) : rawAmount} ${item ? materialName(item) : materialId.replaceAll("-", " ")} outside Resin activities`;
-  }
   return inventory.reduce((text, item) => text.replaceAll(item.materialId, materialName(item)), blocker);
-};
+}
+
+// The completion dialog is a selection label, so keep its summary non-interactive.
+export function reviewBlockers(plan: ApiQueueItem, inventory: readonly ApiInventoryItem[]) {
+  const { materials, bosses, messages } = planBlockers(plan, inventory);
+  const outside = materials.map(({ name, amount }) => `${name} ×${formatNumber(amount)}`);
+  return [
+    ...messages,
+    ...(outside.length ? [`Outside Resin · ${outside.join(", ")}`] : []),
+    ...bosses.map(({ name, status, pricing }) => `${status} · ${name}. ${pricing}`),
+  ];
+}
 
 export const compareText = (left: string, right: string): number => left.localeCompare(right, "en", { numeric: true, sensitivity: "base" });
 const versionParts = (version: string): ReadonlyArray<number> => version.match(/\d+/g)?.map(Number) ?? [];

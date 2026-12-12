@@ -3,12 +3,13 @@ import {
   ArrowCounterClockwise, ArrowRight, CalendarBlank, CaretRight, ChartDonut, CheckCircle,
   Clock, Drop, DropSlash, Info, ListChecks, WarningCircle, type Icon,
 } from "@phosphor-icons/react";
-import { BlockerSummary, ClosePlanButton, MaterialAssetImage, Portrait, Status } from "./PresentationParts";
+import { BlockerSummary } from "./BlockerSummary";
+import { ClosePlanButton, MaterialAssetImage, Portrait, Status } from "./PresentationParts";
 import { allPlans, budgetDays, formatNumber, resinForecast } from "./presentation";
 import { statuses } from "./navigation";
 import type { ScreenProps } from "./PlanViews";
 import { activityName, calendarDate, planStatusLabels } from "./shared/activity";
-import type { ApiQueueItem, BootstrapResponse, PlanStatus } from "./shared/api";
+import type { BootstrapResponse, PlanStatus } from "./shared/api";
 import { resinLeftToday } from "./shared/daily-resin";
 import { Spinner } from "./ui/Loading";
 import { useHeightMotion } from "./ui/motion";
@@ -146,19 +147,6 @@ function Estimate({ data }: { data: BootstrapResponse }) {
   </section>;
 }
 
-function BlockedPlan({ plan, data }: { plan: ApiQueueItem; data: BootstrapResponse }) {
-  const [expanded, setExpanded] = useState(false);
-  const first = plan.estimate.blockers[0];
-  if (!first) return null;
-  return <div className="review-row">
-    <Portrait plan={plan} />
-    <BlockerSummary plan={plan} inventory={data.inventoryItems} first={first}
-      expanded={expanded} onToggle={() => setExpanded(!expanded)}>
-      <h3>{plan.name}</h3>
-    </BlockerSummary>
-  </div>;
-}
-
 export function Dashboard(props: ScreenProps) {
   const { data, controls } = props;
   const { today } = data;
@@ -209,7 +197,7 @@ export function Dashboard(props: ScreenProps) {
             <h2><WarningCircle weight="duotone" /> Blocked plans <small>{blocked.length}</small></h2>
             <button className="text-button" onClick={() => controls.navigate("queue")}>Review in Planner <ArrowRight /></button>
           </div>
-          {blocked.slice(0, 3).map((plan) => <BlockedPlan plan={plan} data={data} key={plan.id} />)}
+          {blocked.slice(0, 3).map((plan) => <BlockerSummary plan={plan} inventory={data.inventoryItems} dashboard key={plan.id} />)}
         </section>}
       </div>
       <aside className="today-rail">

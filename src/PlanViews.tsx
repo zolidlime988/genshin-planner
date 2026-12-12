@@ -1,5 +1,6 @@
 import { calendarDate, planStatusLabels } from "./shared/activity";
-import { BlockerSummary, CharacterSplash, CraftingBreakdown, ClosePlanButton, MaterialAssetImage, PageHeader, Portrait, Status } from "./PresentationParts";
+import { BlockerSummary } from "./BlockerSummary";
+import { CharacterSplash, CraftingBreakdown, ClosePlanButton, MaterialAssetImage, PageHeader, Portrait, Status } from "./PresentationParts";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import {
@@ -20,8 +21,8 @@ import { CharacterGridSkeleton, PlanRowsSkeleton, Spinner } from "./ui/Loading";
 import { Tooltip } from "./ui/Tooltip";
 import { useCollection, type CollectionSnapshot, type CollectionSortOption } from "./useCollection";
 import {
-  allPlans, budgetDays, resinForecast, catalogCharacters, catalogFilters, catalogSort, formatNumber, humanizeBlocker, materialKindLabel, materialName,
-  planFilterOptions, planSearchText, planSortOptions, releaseLabel, releaseSortOptions, sourceLabel, type CatalogCharacter,
+  allPlans, budgetDays, resinForecast, catalogCharacters, catalogFilters, catalogSort, formatNumber, gradeName, materialKindLabel, materialName, outsideResinNeed,
+  planFilterOptions, planSearchText, planSortOptions, releaseLabel, releaseSortOptions, reviewBlockers, sourceLabel, type CatalogCharacter,
 } from "./presentation";
 
 function ProgressMetric({ label, current, target, visual = "bar", icon: MetricIcon }: { label: string; current: number; target: number; visual?: "bar" | "ascension" | "talent"; icon?: Icon }) {
@@ -29,10 +30,6 @@ function ProgressMetric({ label, current, target, visual = "bar", icon: MetricIc
   return <div className={`progress-metric ${visual}`}><span>{label}</span>{visual === "ascension" && <div className="ascension-marks" aria-hidden="true">{Array.from({ length: 6 }, (_, index) => <Diamond key={index} weight={index < current ? "fill" : "regular"} />)}</div>}{visual === "talent" && MetricIcon && <MetricIcon className="talent-icon" size={28} weight="duotone" aria-hidden="true" />}<strong>{current} <small>/ {target}</small></strong>{visual === "bar" && <i><b style={{ width: `${percent}%` }} /></i>}</div>;
 }
 
-const materialGrades = new Map([
-  ["gem", ["Sliver", "Fragment", "Chunk", "Gemstone"]],
-  ["talent-book", ["Teachings", "Guide", "Philosophies"]],
-]);
 type MaterialProgressState = "done" | "in-progress" | "not-started";
 
 type MaterialNeed = {
@@ -57,11 +54,7 @@ function MaterialStatusChip({ status }: { status: MaterialProgressState }) {
   );
 }
 
-const outsideResinPattern = /^Obtain [\d.]+ (\S+) outside resin farming$/;
 const materialList = new Intl.ListFormat("en");
-function outsideResinMaterialId(blocker: string): string | null {
-  return blocker.match(outsideResinPattern)?.[1] ?? null;
-}
 
 function progressStateFor(required: readonly number[], missing: readonly number[]): MaterialProgressState {
   const totalMissing = missing.reduce((acc, value) => acc + value, 0);
@@ -74,18 +67,16 @@ function progressStateFor(required: readonly number[], missing: readonly number[
 function buildMaterialNeedGroups(
   estimate: ApiQueueItem["estimate"],
   inventoryItems: BootstrapResponse["inventoryItems"],
-): { groups: Array<[string, MaterialNeed[]]>; shownIds: Set<string> } {
+): Array<[string, MaterialNeed[]]> {
   const { allocationMissing, allocationRequired, allocationCrafted, moraRequired, blockers } = estimate;
-  const outsideResinIds = new Set(blockers.map(outsideResinMaterialId).filter((id): id is string => id !== null));
+  const outsideResinIds = new Set(blockers.map((blocker) => outsideResinNeed(blocker)?.materialId));
   const moraMissing = allocationMissing.mora?.[0] ?? 0;
   const moraReq = allocationRequired?.mora?.[0] ?? moraRequired;
   const groups = new Map<string, MaterialNeed[]>();
-  const shownIds = new Set<string>();
 
   if ((moraReq !== undefined && moraReq > 0) || moraMissing > 0) {
     const req = moraReq ?? moraMissing;
     const cov = Math.max(0, req - moraMissing);
-    shownIds.add("mora");
     groups.set(materialKindLabel("currency"), [{
       id: "mora", name: "Mora", kind: "currency",
       imageUrl: inventoryItems.find((item) => item.materialId === "mora")?.imageUrl ?? null,
@@ -110,7 +101,6 @@ function buildMaterialNeedGroups(
     const covered = required.map((req, index) => Math.max(0, req - (missing[index] ?? 0)));
     const crafted = Array.from({ length }, (_, index) => craftRaw?.[index] ?? 0);
 
-    shownIds.add(item.materialId);
     const kind = item.kind;
     let name = materialName(item);
     if (length > 1 && kind === "gem") name = name.replace(/ (Sliver|Fragment|Chunk|Gemstone)$/, "");
@@ -134,13 +124,11 @@ function buildMaterialNeedGroups(
   }
 
   // Keep incomplete categories first and completed ("Done") categories neatly grouped after.
-  const ordered = [...groups].sort(([, leftItems], [, rightItems]) => {
+  return [...groups].sort(([, leftItems], [, rightItems]) => {
     const leftDone = leftItems.every((item) => item.status === "done") ? 1 : 0;
     const rightDone = rightItems.every((item) => item.status === "done") ? 1 : 0;
     return leftDone - rightDone;
   });
-
-  return { groups: ordered, shownIds };
 }
 
 function MaterialNeeds({ groups }: { groups: Array<[string, MaterialNeed[]]> }) {
@@ -196,7 +184,7 @@ function MaterialNeeds({ groups }: { groups: Array<[string, MaterialNeed[]]> }) 
                     const miss = missing[index] ?? 0;
                     const craft = crafted[index] ?? 0;
                     if (req === 0 && miss === 0 && required.some((val) => val > 0)) return null;
-                    const grade = materialGrades.get(kind)?.[index] ?? `Grade ${index + 1}`;
+                    const grade = gradeName(kind, index);
                     const gradeState = miss === 0 ? "is-done" : cov > 0 ? "is-partial" : "is-empty";
                     return <div key={grade} className={gradeState}>
                       <dt>{grade}</dt>
@@ -251,15 +239,10 @@ export type PlanControls = {
 };
 export type ScreenProps = { data: BootstrapResponse; controls: PlanControls; client: Api };
 
-function PlanDetails({ plan, data, forecast, primaryBlocker, blockersOpen }: {
-  plan: ApiQueueItem; data: BootstrapResponse; forecast: ReturnType<typeof resinForecast>; primaryBlocker: string | undefined; blockersOpen: boolean;
+function PlanDetails({ plan, data, forecast }: {
+  plan: ApiQueueItem; data: BootstrapResponse; forecast: ReturnType<typeof resinForecast>;
 }) {
-  const { groups, shownIds } = buildMaterialNeedGroups(plan.estimate, data.inventoryItems);
-  const remainingBlockers = blockersOpen ? [] : plan.estimate.blockers.filter((blocker) => {
-    if (blocker === primaryBlocker) return false;
-    const materialId = outsideResinMaterialId(blocker);
-    return !(materialId && shownIds.has(materialId));
-  });
+  const groups = buildMaterialNeedGroups(plan.estimate, data.inventoryItems);
   return <div className="plan-details">
     <div className="hero-progress">
       <ProgressMetric label="Level" current={plan.current.level} target={plan.target.level} />
@@ -279,7 +262,6 @@ function PlanDetails({ plan, data, forecast, primaryBlocker, blockersOpen }: {
       <span>{budgetDays(plan.estimate.expectedResin, data.settings.resinPerDay)}</span>
       <span>Observed-yield bounds · {formatNumber(plan.estimate.bestResin)}–{formatNumber(plan.estimate.conservativeResin)}</span>
     </div>}
-    {remainingBlockers.map((blocker) => <p key={blocker} className="blocker-note">{humanizeBlocker(blocker, data.inventoryItems)}</p>)}
   </div>;
 }
 
@@ -287,10 +269,8 @@ function PlanRow({ data, controls, plan, move, index }: ScreenProps & {
   plan: ApiQueueItem; move: ((index: number, direction: number, planId: string) => void) | null; index: number;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const [blockersOpen, setBlockersOpen] = useState(false);
   const { estimate, status } = plan;
   const forecast = resinForecast(plan);
-  const primaryBlocker = forecast.blocker ?? forecast.pendingBoss ?? estimate.blockers[0];
   const pendingKey = controls.pendingKey;
   const isStarting = pendingKey === `action:start:${plan.id}`;
   const isUndoing = pendingKey === `action:undo:${plan.id}`;
@@ -315,25 +295,30 @@ function PlanRow({ data, controls, plan, move, index }: ScreenProps & {
           {estimate.blockers.length > 0 && <span className="plan-status blocked"><WarningCircle /> Blocked</span>}
           {plan.changeMarker && <span className="change-badge">Requirements changed</span>}
         </div>
-        <div className="row-meta">{active && <span>{plan.priority}{plan.roleLabel && plan.roleLabel !== "Wishlist" ? ` · ${plan.roleLabel}` : ""}</span>}
-          <span>{sourceLabel(plan)}</span>{plan.releaseState === "prerelease" && <span>Data may change</span>}</div>
+        <div className="row-meta">
+          {active && <span>{plan.priority}{plan.roleLabel && plan.roleLabel !== "Wishlist" ? ` · ${plan.roleLabel}` : ""}</span>}
+          <span>{plan.releaseState === "prerelease" ? (
+            <Tooltip label={`${sourceLabel(plan)} for ${plan.name}`} content="Materials and estimates may change before release.">
+              {sourceLabel(plan)} <Info size={15} aria-hidden="true" />
+            </Tooltip>
+          ) : sourceLabel(plan)}</span>
+        </div>
       </div>
       <div className="plan-forecast">
-        {active && <><strong><Drop weight="duotone" aria-hidden="true" />{forecast.hasEstimate ? `${formatNumber(estimate.expectedResin)} Resin` : "Resin unknown"}</strong>
-          {forecast.hasEstimate && (forecast.blocker
-            ? <span>Partial estimate</span>
-            : forecast.pendingBoss && <span>Includes boss-type estimates</span>)}
+        {active && <>
+          <strong>
+            <Drop weight="duotone" aria-hidden="true" />
+            {forecast.hasEstimate && forecast.pendingBoss && <span role="img" aria-label="Estimate includes boss material rates">≈</span>}
+            {forecast.hasEstimate ? `${formatNumber(estimate.expectedResin)} Resin` : "Resin unknown"}
+          </strong>
+          {forecast.hasEstimate && forecast.blocker && <span>Partial estimate</span>}
           {!plan.ready && !estimate.blockers.length && <span>Forecast · {calendarDate(estimate.completionDate)}</span>}
           {!plan.ready && forecast.hasEstimate && estimate.expectedResin > 0 && estimate.canStartDate && <small>Next run · {calendarDate(estimate.canStartDate, true)}</small>}
         </>}
         {plan.completedAt && <span>Completed · {new Intl.DateTimeFormat("en", { timeZone: data.settings.displayTimeZone, dateStyle: "medium" }).format(new Date(plan.completedAt))}</span>}
       </div>
     </div>
-    {primaryBlocker && <div className="blocker-note plan-blockers">
-      <WarningCircle aria-hidden="true" weight="duotone" />
-      <BlockerSummary plan={plan} inventory={data.inventoryItems} first={primaryBlocker}
-        expanded={blockersOpen} onToggle={() => setBlockersOpen(!blockersOpen)} />
-    </div>}
+    <BlockerSummary plan={plan} inventory={data.inventoryItems} />
     <div className="plan-actions">
       <button className="text-button details-toggle" aria-expanded={expanded} aria-label={`Details for ${plan.name}`} onClick={() => setExpanded(!expanded)}>
         <CaretRight aria-hidden="true" className={`disclosure-caret${expanded ? " is-open" : ""}`} /> Details</button>
@@ -359,7 +344,7 @@ function PlanRow({ data, controls, plan, move, index }: ScreenProps & {
       </div>
     </div>
     <Collapsible open={expanded}>
-      <PlanDetails plan={plan} data={data} forecast={forecast} primaryBlocker={primaryBlocker} blockersOpen={blockersOpen} />
+      <PlanDetails plan={plan} data={data} forecast={forecast} />
     </Collapsible>
   </article>;
 }
@@ -520,7 +505,7 @@ export function CompletionReview({ plans, bulk, controls, revision, inventory }:
               {p.weapon && <span>{p.weapon.name} · Level {p.weapon.currentLevel} → {p.weapon.targetLevel} · Ascension {p.weapon.currentAscension} → {p.weapon.targetAscension}</span>}
               {!p.ready && <div className="review-warning">
                 {p.estimate.expectedResin > 0 && <span>Still estimated · {formatNumber(p.estimate.expectedResin)} Resin</span>}
-                {p.estimate.blockers.map((b) => <span key={b}>{humanizeBlocker(b, inventory)}</span>)}
+                {reviewBlockers(p, inventory).map((message) => <span key={message}>{message}</span>)}
               </div>}
             </Collapsible>
           </div>

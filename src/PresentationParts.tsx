@@ -1,10 +1,9 @@
-import type { ApiInventoryItem, ApiQueueItem, PlanStatus } from "./shared/api";
+import type { ApiQueueItem, PlanStatus } from "./shared/api";
 import { planStatusLabels } from "./shared/activity";
 import type { PlanControls } from "./PlanViews";
-import { useId, useState, type ReactNode } from "react";
-import { BookmarkSimple, CaretRight, CheckCircle, CircleHalf, Clock, Package, type Icon } from "@phosphor-icons/react";
-import { formatNumber, humanizeBlocker } from "./presentation";
-import { Collapsible } from "./ui/Collapsible";
+import { useState, type ReactNode } from "react";
+import { BookmarkSimple, CheckCircle, CircleHalf, Clock, Package, type Icon } from "@phosphor-icons/react";
+import { formatNumber } from "./presentation";
 import { materialLocalAssetUrl, toLocalAssetUrl } from "./shared/assets";
 import { Skeleton } from "./ui/Loading";
 
@@ -122,34 +121,6 @@ export function Portrait({ plan }: { plan: ApiQueueItem }) {
     if (event.currentTarget.getAttribute("src") !== fallback) event.currentTarget.src = fallback;
   }} />;
 }
-export function BlockerSummary({ plan, inventory, first, expanded, onToggle, children }: {
-  plan: ApiQueueItem;
-  inventory: readonly ApiInventoryItem[];
-  first: string;
-  expanded: boolean;
-  onToggle: () => void;
-  children?: ReactNode;
-}) {
-  const id = useId();
-  const additional = plan.estimate.blockers.filter((blocker) => blocker !== first);
-  const count = additional.length;
-  return <>
-    <div className="blocker-copy">
-      {children}
-      <p>{humanizeBlocker(first, inventory)}</p>
-      {count > 0 && <Collapsible id={id} open={expanded}>
-        {additional.map((blocker) => <p key={blocker}>{humanizeBlocker(blocker, inventory)}</p>)}
-      </Collapsible>}
-    </div>
-    {count > 0 && <button type="button" className="more-blockers" onClick={onToggle}
-      aria-expanded={expanded} aria-controls={expanded ? id : undefined}
-      aria-label={`${expanded ? "Hide" : "Show"} ${count} more ${count === 1 ? "blocker" : "blockers"} for ${plan.name}`}>
-      {expanded ? "Less" : `+${count} more`}
-      <CaretRight aria-hidden="true" className={`disclosure-caret${expanded ? " is-open" : ""}`} />
-    </button>}
-  </>;
-}
-
 export function ClosePlanButton({ plan, controls }: { plan: ApiQueueItem; controls: PlanControls }) {
   return <button className="subtle-button close-plan" aria-label={`Mark ${plan.name} as done`} onClick={() => controls.review(plan)}>
     <CheckCircle weight="bold" /> Mark as done

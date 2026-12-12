@@ -118,11 +118,14 @@ function CollectionToolbar<T>({ label, model }: { label: string; model: Collecti
               <CaretDown size={13} weight="bold" aria-hidden="true" className="filter-caret" />
             </button>
             {filterMounted && (
+              // Keep pointer focus inside until a label forwards its click to the checkbox.
+              // Otherwise the focusable page (or dialog) closes the popover on mousedown.
               <div
                 id={filterPopoverId}
                 className="filter-popover"
                 role="group"
                 aria-label={`${label} filters`}
+                tabIndex={-1}
                 inert={filterState === "closing"}
                 data-state={filterState}
               >

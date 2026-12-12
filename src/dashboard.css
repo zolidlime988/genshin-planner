@@ -145,9 +145,6 @@
 .review-row .plan-portrait, .task-identity .plan-portrait { border-radius: 50%; background: #dce7fa; border: 1px solid #ced9ed; }
 .review-row .plan-portrait { width: 52px; height: 52px; }
 .review-row .plan-status { margin-top: 5px; }
-.review-row p { font-size: 13.5px; }
-.blockers-list .review-row { align-items: start; }
-.blockers-list .more-blockers { margin-top: 8px; }
 .today-layout .overview { padding-bottom: var(--panel-padding); }
 .plan-breakdown {
   --queued: #96a5bd;
@@ -217,7 +214,6 @@
   .today-page h2 svg { font-size: 20px; }
   .review-row { grid-template-columns: 46px minmax(0, 1fr) auto; gap: 10px; }
   .review-row .plan-portrait { width: 46px; height: 46px; }
-  .review-row p { font-size: 13px; }
   .reset-time { font-size: 12px; }
   .quiet-day { gap: 12px; }
   .quiet-day h3 { font-size: 17px; }
@@ -266,9 +262,7 @@
   .quiet-day p { font-size: 13px; }
   .quiet-day img { width: 31%; }
   .review-row { grid-template-columns: 44px minmax(0, 1fr); align-items: start; gap: 6px 11px; padding: 14px 0; }
-  .review-row .close-plan, .review-row .more-blockers { grid-column: 2; justify-self: start; }
-  .review-row .more-blockers { min-height: 34px; }
-  .blockers-list .more-blockers { margin: 0; }
+  .review-row .close-plan { grid-column: 2; justify-self: start; }
   .task-identity { gap: 8px; }
   .task-identity h3 { flex: 1; }
 }

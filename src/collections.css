@@ -110,21 +110,26 @@
 .filter-popover legend { width: 100%; padding: 0 5px 8px; margin-bottom: 4px; border-bottom: 1px solid var(--line); color: var(--ink); font-weight: 650; }
 .filter-popover label {
   min-width: 0;
-  min-height: 35px;
+  min-height: 40px;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px;
-  border-radius: 6px;
+  padding: 7px 9px;
+  border-radius: 8px;
   color: var(--body);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
+  overflow-wrap: anywhere;
+  user-select: none;
   transition: color var(--motion-fast), background-color var(--motion-fast);
 }
 .filter-popover label:hover { background: var(--surface-alt); }
 .filter-popover label:has(:checked) { background: var(--blue-soft); color: var(--link); }
-.filter-popover input { width: 16px; height: 16px; margin: 0; flex: none; }
+.filter-popover label:has(:checked):hover { background: #d9e7fd; }
+.filter-popover label:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: -2px; }
+.filter-popover label:has(:focus-visible) input:focus-visible { outline: 0; }
+.filter-popover input { width: 17px; height: 17px; margin: 0; flex: none; }
 .filter-popover input:checked { animation: checked-in var(--motion-base) var(--ease-out); }
 .collection-status { min-width: 0; display: flex; align-items: center; gap: 12px; }
 .collection-status > span { flex: none; font-size: 12px; font-weight: 530; font-variant-numeric: tabular-nums; }
@@ -177,7 +182,7 @@
   .collection-status { align-items: start; flex-direction: column; gap: 6px; }
   .active-filters { width: 100%; }
   .collection-filter > button { padding-inline: 10px; }
-  .filter-popover label { min-height: 41px; }
+  .filter-popover label { min-height: 44px; }
   .collection-catalog { height: min(570px, 62dvh); }
   .filter-popover { width: min(350px, 80vw); }
   .content { scroll-padding-top: 170px; }

@@ -88,9 +88,6 @@ th { color: var(--body); background: var(--surface-alt); font-size: 13px; font-w
   .provenance { align-items: start; }
 }
 
-.more-blockers { display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 7px 9px; color: var(--body); font-size: 12px; font-weight: 600; border: 1px solid var(--line); background: var(--surface-alt); border-radius: 8px; white-space: nowrap; }
-.more-blockers:hover, .more-blockers[aria-expanded="true"] { background: var(--blue-soft); color: var(--link); }
-.blocker-copy .collapsible-inner p { padding-top: 8px; }
 .disclosure-caret { transition: transform 220ms var(--ease-out); }
 .disclosure-caret.is-open { transform: rotate(90deg); }
 .collapsible-track { display: grid; grid-template-rows: 1fr; animation: collapsible-open 240ms var(--ease-out) both; }
