@@ -1,4 +1,4 @@
-import { CraftingBreakdown, MaterialAssetImage, PageHeader } from "./PresentationParts";
+import { CraftingBreakdown, MaterialAssetImage, PageHeader, PortraitImage } from "./PresentationParts";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, NavigationType, useLocation, useMatches, useNavigate, useNavigationType } from "react-router-dom";
 import {
@@ -7,7 +7,6 @@ import {
 
 import type { ApiInventoryItem, ApiQueueItem, BootstrapResponse, CatalogResponse, PlanAction, PlanStatus } from "./shared/api";
 import { planReviewPath } from "./shared/brief";
-import { toLocalAssetUrl } from "./shared/assets";
 import { isGenericTravelerId, parseTravelerProfileId } from "./shared/traveler";
 import { CollectionRegion } from "./CollectionControls";
 import { useCollection, type CollectionFilterOption, type CollectionSortOption } from "./useCollection";
@@ -16,11 +15,12 @@ import { catalogCharacters, catalogFilters, catalogSort, compareText, formatNumb
 import { RatesPage } from "./RateTables";
 import { Dashboard } from "./Dashboard";
 import { CharactersPage, Planner, CompletionReview, type CatalogPosition, type PlanControls } from "./PlanViews";
-import { Brand, WorkspaceNav } from "./WorkspaceNav";
+import { WorkspaceNav } from "./WorkspaceNav";
 import { pagePaths, plannerPath, statuses, type PlanView, type Tab } from "./navigation";
 import { AccountPanel, LoginPage } from "./AccountPanel";
 import { MasterSyncPanel } from "./MasterSyncPanel";
 import { gameDayKey } from "./domain/scheduler";
+import { Brand, BrandPanel } from "./ui/Brand";
 import { Dialog } from "./ui/Dialog";
 import { Dropdown, type DropdownOption } from "./ui/Dropdown";
 import { descendingTierIndices, getMaterialTierMeta, tierOneEquivalent } from "./ui/amount-format";
@@ -270,8 +270,11 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
   }, [client, serverZone, today, checkLineUpdates]);
   useEffect(() => { if (initialData) return; client.getBootstrap().then(setData).catch((error: unknown) => error instanceof LoginRequired ? setSignedOut(true) : setLoadError(error instanceof Error ? error.message : "Unable to load your planner")); }, [client, initialData]);
   if (signedOut) return <LoginPage client={client}/>;
-  if (loadError) return <main className="state-card" aria-label="Resin Runway"><WarningCircle size={38} /><h1>Planner unavailable</h1><p>{loadError}</p><button onClick={() => window.location.reload()}>Try again</button></main>;
-  if (!data) return <AppShellSkeleton />;
+  if (loadError) return <BrandPanel heading={<><WarningCircle aria-hidden="true" /> Planner unavailable</>}>
+    <p role="alert">{loadError}</p>
+    <button className="entry-action" onClick={() => window.location.reload()}>Try again</button>
+  </BrandPanel>;
+  if (!data) return <AppShellSkeleton compact={compactNavigation} />;
   const planStatuses = new Map([...data.queue, ...data.inactivePlans].map((plan) => [plan.characterId, plan.status]));
   const pageTransitionsSupported = typeof document.startViewTransition === "function";
   const animate = pageTransitionsSupported && !reducedMotion;
@@ -373,7 +376,7 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
         onClick={() => compactNavigation ? setDrawer(true) : setCollapsed(!collapsed)}>
         {compactNavigation ? <List size={22} /> : <SidebarSimple size={22} />}
       </button>
-      {compactNavigation ? <Brand /> : <strong className="current-page" key={tab}>{tab ?? "Resin Runway"}</strong>}
+      {compactNavigation ? <Brand onNavigate={openPage} /> : <strong className="current-page" key={tab}>{tab ?? "Resin Runway"}</strong>}
       <div className="top-meta">
         <CalendarBlank size={18} aria-hidden="true" />
         <span className="full-date">{date(false)}</span>
@@ -650,9 +653,7 @@ function AddPlanForm({ client, planStatuses, onDone }: { client: Api; planStatus
           <div ref={choices} className="catalog-list" role="listbox" aria-label="Character catalog">
             {collection.items.map((row) => (
               <button type="button" role="option" aria-selected={selected === row.id} key={row.id} onClick={() => setSelected(row.id)}>
-                <img src={toLocalAssetUrl(row.assetUrl) || "/assets/resin-runway-mark.webp"} alt="" loading="lazy" decoding="async" onError={(event) => {
-                  if (event.currentTarget.getAttribute("src") !== "/assets/resin-runway-mark.webp") event.currentTarget.src = "/assets/resin-runway-mark.webp";
-                }} />
+                <PortraitImage src={row.assetUrl} lazy />
                 <span><strong>{row.name}</strong><small>{releaseLabel(row)}{row.releaseState === "prerelease" && " · data may change"}</small></span>
                 {selected === row.id && <Check />}
               </button>
@@ -825,9 +826,7 @@ function PlanForm({ plan, client, onDone }: { plan: ApiQueueItem; client: Api; o
   ];
   return <form className="plan-form plan-editor" onSubmit={(event) => { void save(event); }}>
     <section className="plan-editor-profile" aria-label={`${plan.name} plan settings`}>
-      <img src={toLocalAssetUrl(plan.imageUrl) || "/assets/resin-runway-mark.webp"} alt={`${plan.name} portrait`} onError={(event) => {
-        if (event.currentTarget.getAttribute("src") !== "/assets/resin-runway-mark.webp") event.currentTarget.src = "/assets/resin-runway-mark.webp";
-      }} />
+      <PortraitImage src={plan.imageUrl} alt={`${plan.name} portrait`} />
       <div className="plan-editor-intro"><span>Development plan</span><h3>{plan.name}</h3><p>Set the progress you own now and the build you want to reach.</p><div className="badge-row"><span className={`tag ${plan.priority.toLowerCase()}`}>{plan.priority}</span><span className={`source-badge ${plan.releaseState}`}>{sourceLabel(plan)}</span></div></div>
       <div className="plan-editor-settings">
         {travelerAvatarId !== null && (

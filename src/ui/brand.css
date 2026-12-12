@@ -1,0 +1,99 @@
+.brand {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: .4em;
+  min-height: 44px;
+  border-radius: var(--radius-control);
+  font-optical-sizing: none;
+  line-height: 1;
+  color: var(--ivory);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.brand img {
+  flex: none;
+  width: var(--brand-mark-size);
+  height: var(--brand-mark-size);
+  transition: transform 320ms var(--ease-out);
+}
+.brand-name {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: .16em;
+  font-weight: 690;
+  text-transform: uppercase;
+  letter-spacing: .225em;
+  transition: opacity var(--motion-fast), transform var(--motion-base) var(--ease-out);
+}
+.brand-name span { color: var(--gold); font-size: .61em; font-weight: 580; letter-spacing: .348em; margin-left: .052em; }
+.brand:focus-visible { outline-color: var(--gold); }
+@media (hover: hover) {
+  a.brand:hover img { transform: translateY(-1px) rotate(-4deg) scale(1.055); }
+}
+
+.entry-surface {
+  height: 100%;
+  overflow: auto;
+  display: grid;
+  place-items: safe center;
+  padding: 24px;
+  color: var(--ivory);
+  background: linear-gradient(90deg, #06163199, #0e20461f), var(--midnight) url("/assets/twilight-city.webp") 67% center / cover;
+}
+.entry-panel {
+  width: min(100%, 390px);
+  min-width: 0;
+  padding: 42px 32px;
+  text-align: center;
+  overflow-wrap: anywhere;
+  background: #101e35e8;
+  backdrop-filter: blur(20px);
+  border: 1px solid #fff3;
+  border-radius: 20px;
+  box-shadow: 0 22px 80px #03122265;
+  animation: dialog-enter 380ms var(--ease-out);
+}
+.entry-panel h1 { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 0 0 14px; color: inherit; font-size: 21px; }
+.entry-panel h1:has(.brand), .entry-panel > .brand { margin-bottom: 22px; }
+.entry-panel h1 svg { color: var(--gold); flex: none; }
+.entry-panel .brand { font-size: 28px; }
+.entry-panel p { margin: 0; color: #d5deeb; line-height: 1.6; }
+.entry-panel small { display: block; margin-top: 20px; color: #b9c7d7; }
+.entry-panel > .rr-spinner { margin-top: 20px; }
+.entry-panel [role="alert"] { color: #ffd49f; font-size: 14px; }
+.entry-panel :is(a, p, small) + [role="alert"] { margin-top: 18px; }
+.entry-action {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 26px;
+  padding: 14px;
+  text-decoration: none;
+  font-weight: 700;
+  background: var(--gold);
+  color: var(--midnight);
+  border: 0;
+  border-radius: var(--radius-control);
+}
+.entry-action svg { transition: transform var(--motion-base) var(--ease-out); }
+@media (hover: hover) {
+  .entry-action:hover { background: #ffdc95; box-shadow: 0 5px 24px #ffd19335; }
+  .entry-action:hover svg { transform: translateX(4px); }
+}
+@media (max-width: 380px) {
+  .entry-surface { padding: 16px; }
+  .entry-panel { padding: 32px 21px; }
+  .entry-panel .brand { font-size: 24px; }
+  .entry-panel h1 { font-size: 19px; }
+}
+@media (max-height: 420px) and (min-width: 480px) {
+  .entry-surface { padding: 12px; }
+  .entry-panel { width: min(100%, 440px); padding: 18px 28px; }
+  .entry-panel .brand { font-size: 22px; }
+  .entry-panel h1:has(.brand), .entry-panel > .brand { margin-bottom: 12px; }
+  .entry-action, .entry-panel small { margin-top: 14px; }
+}

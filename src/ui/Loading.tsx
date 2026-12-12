@@ -1,7 +1,7 @@
 import { CircleNotch } from "@phosphor-icons/react";
 import type { CSSProperties } from "react";
 
-import { Brand } from "../WorkspaceNav";
+import { Brand } from "./Brand";
 import "./loading.css";
 
 export function Spinner({ size = 16, className = "" }: { size?: number; className?: string }) {
@@ -28,13 +28,18 @@ export function Skeleton({
   return <span aria-hidden="true" className={`rr-sk rr-sk-${tone} ${className}`.trim()} style={style} />;
 }
 
-export function AppShellSkeleton() {
+export function AppShellSkeleton({ compact }: { compact: boolean }) {
+  const tone = compact ? "dark" : "paper";
   return (
     <main className="app-shell rr-shell-skeleton" aria-label="Resin Runway" aria-busy="true">
       <header className="topbar">
+        {compact && <>
+          <div aria-hidden="true" className="menu-toggle"><Skeleton width={20} height={16} tone={tone} /></div>
+          <Brand />
+        </>}
         <div className="top-meta rr-topbar-sk">
-          <Skeleton width={130} height={16} />
-          <Skeleton width={110} height={30} />
+          <Skeleton width={compact ? 56 : 130} height={16} tone={tone} />
+          <Skeleton width={compact ? 52 : 110} height={30} tone={tone} />
         </div>
       </header>
       <aside className="sidebar" aria-hidden="true">
@@ -53,7 +58,7 @@ export function AppShellSkeleton() {
         <div className="view-transition">
           <div className="rr-sr-status" role="status" aria-live="polite">
             <Spinner size={16} />
-            <span>Loading your runway — checking your plans and captured rates.</span>
+            <span>Loading your runway…</span>
           </div>
           <div className="workspace-view today-page" aria-hidden="true">
             <div className="summary-banner rr-stack-md">

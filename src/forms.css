@@ -62,9 +62,6 @@
 .enka-preview input { width: 17px; height: 17px; }
 .enka-preview span { display: grid; gap: 2px; }
 .enka-preview small { color: var(--muted); font-size: 12px; }
-.state-card { min-height: 100vh; display: grid; place-content: center; justify-items: center; gap: 8px; text-align: center; color: #eaf0f2; background: #071d34 url("/assets/celestial-navigation-bg.webp") center/cover; }
-.state-card h1 { margin: 0; font: 28px var(--app-font); }
-.state-card p { color: #c3d0dc; }
 
 @media (max-width: 820px) {
   .settings-form { grid-template-columns: 1fr; }
@@ -117,7 +114,6 @@
 .catalog-list button strong { font-size: 14px; font-weight: 600; }
 .catalog-list button small { font-size: 11.5px; font-weight: 450; }
 .dialog .form-message:empty { display: none; }
-.state-card h1 { color: white; }
 @media (max-width: 560px) {
   .dialog-actions > button { flex: 1 1 auto; }
   .settings-form { padding: 16px; gap: 14px; }

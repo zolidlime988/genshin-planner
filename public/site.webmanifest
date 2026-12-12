@@ -1,0 +1,10 @@
+{
+  "name": "Resin Runway",
+  "short_name": "Resin Runway",
+  "theme_color": "#101e35",
+  "background_color": "#101e35",
+  "icons": [
+    { "src": "/assets/resin-runway-mark.webp?v=3", "type": "image/webp", "sizes": "512x512" },
+    { "src": "/assets/resin-runway-icon.svg?v=3", "type": "image/svg+xml", "sizes": "any" }
+  ]
+}

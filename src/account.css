@@ -1,9 +1,3 @@
-.login-surface { height:100%; overflow:auto; display:grid; place-items:center; padding:24px; color:#fcf8ef; background:linear-gradient(90deg,#06163199,#0e20461f), var(--midnight) url("/assets/twilight-city.webp") 67% center / cover; }
-.login-panel { width:min(100%,390px); text-align:center; padding:42px 32px; background:#101e35e8; backdrop-filter:blur(20px); border:1px solid #fff3; animation:dialog-enter 380ms var(--ease-out); border-radius:20px; box-shadow:0 22px 80px #03122265; }
-.login-panel h1 { color:inherit; font-size:34px; letter-spacing:-.8px; margin:8px 0; }
-.login-panel p { color:#d5deeb; line-height:1.6; }
-.login-panel small { display:block; margin-top:20px; color:#b9c7d7; }
-.login-action { display:flex; align-items:center; justify-content:center; gap:10px; background:var(--gold); border-radius:9px; color:#152940; padding:14px; margin-top:26px; font-weight:700; text-decoration:none; }
 .account-panel, .restore-dialog { background:var(--surface); border:1px solid var(--line); border-radius:var(--radius-panel); color:var(--ink); box-shadow:var(--shadow-panel); padding:20px 22px; min-width:0; overflow-wrap:anywhere; }
 .account-panel h2, .restore-dialog h2 { font-size:21px; margin:0; letter-spacing:-.3px; }
 .account-panel p, .restore-dialog p { color:var(--body); font-size:14px; line-height:1.55; margin:6px 0 0; }
@@ -92,15 +86,6 @@
   .backup-panel .account-btn { flex:1 0 148px; }
 }
 @media(prefers-reduced-motion:reduce) { .account-panel * { transition:none; } }
-.login-panel [role="alert"] { color: #ffd49f; font-size: 14px; }
-@media (max-width: 380px) {
-  .login-surface { padding: 16px; }
-  .login-panel { padding: 32px 21px; }
-  .login-panel h1 { font-size: 30px; }
-}
-.login-action:hover { background: #ffdc95; box-shadow: 0 5px 24px #ffd19335; }
-.login-action svg { transition: transform var(--motion-base) var(--ease-out); }
-.login-action:hover svg { transform: translateX(4px); }
 .restore-dialog[open] { animation: dialog-enter var(--motion-base) var(--ease-out); }
 .restore-dialog[open]::backdrop { animation: backdrop-enter var(--motion-base) var(--ease-smooth); }
 .account-panel, .master-sync, .settings-form, .data-status, .provenance { animation: item-enter 300ms var(--ease-out) backwards; }

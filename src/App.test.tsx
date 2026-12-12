@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { App, type Api, type DashboardViewModel } from "./App";
+import { LoginPage } from "./AccountPanel";
 import type { ApiQueueItem, CatalogResponse } from "./shared/api";
 
 const source = { provider: "lunaris", channel: "stable" as const, version: "7.0.0", sourceUrl: "https://api.lunaris.moe", fetchedAt: "2026-08-13T00:00:00Z", etag: "fixture", lastModified: null, verification: "verified", placeholder: false };
@@ -128,6 +129,22 @@ describe("page history", () => {
 });
 
 describe("Resin Runway UI", () => {
+  it("presents the app name as the sign-in heading without a workspace link", async () => {
+    render(<LoginPage client={{ ...client, get: async <T,>() => ({ line: true, local: false }) as T }} />);
+    const heading = screen.getByRole("heading", { name: "Resin Runway", level: 1 });
+    expect(heading).toHaveTextContent("Resin Runway");
+    expect(screen.queryByRole("link", { name: "Resin Runway home" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Continue with LINE" })).toHaveAttribute("href", expect.stringMatching(/^\/api\/auth\/login/));
+  });
+
+  it("keeps the brand static and offers a retry when the planner cannot load", async () => {
+    render(<App client={{ ...client, getBootstrap: async () => { throw new Error("Service unavailable"); } }} />);
+    expect(await screen.findByRole("heading", { name: "Planner unavailable" })).toBeVisible();
+    expect(screen.getByRole("alert")).toHaveTextContent("Service unavailable");
+    expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled();
+    expect(screen.queryByRole("link", { name: "Resin Runway home" })).not.toBeInTheDocument();
+  });
+
   it("renders the reference dashboard anatomy from typed API data", () => {
     render(<App initialData={dashboard} client={client} />);
     expect(screen.getByRole("main", { name: "Resin Runway" })).toBeInTheDocument();
@@ -182,6 +199,11 @@ describe("Resin Runway UI", () => {
     expect(planner).toHaveAttribute("aria-current", "page");
     await user.click(screen.getByRole("link", { name: "Account settings" }));
     expect(screen.getByRole("link", { name: "Settings" })).toHaveAttribute("aria-current", "page");
+    const home = screen.getByRole("link", { name: "Resin Runway home" });
+    expect(home).toHaveAttribute("href", "/");
+    await user.click(home);
+    expect(screen.getByRole("link", { name: "Dashboard" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("button", { name: "Expand navigation" })).toHaveAttribute("aria-expanded", "false");
     expect(sent).toHaveLength(0);
   });
 
@@ -873,7 +895,10 @@ describe("Resin Runway UI", () => {
     await user.click(screen.getAllByRole("button", { name: "Edit plan" })[0]!);
 
     const dialog = screen.getByRole("dialog", { name: "Edit Shenhe" });
-    expect(within(dialog).getByAltText("Shenhe portrait")).toBeInTheDocument();
+    const portrait = within(dialog).getByAltText("Shenhe portrait");
+    expect(portrait).toHaveAttribute("src", "/api/assets/avatar/UI_AvatarIcon_Shenhe");
+    fireEvent.error(portrait);
+    expect(portrait).toHaveAttribute("src", expect.stringMatching(/^\/assets\/resin-runway-mark\.webp/));
     const character = within(dialog).getByRole("table", { name: "Character progress comparison" });
     expect(within(character).getByRole("columnheader", { name: "Current" })).toBeInTheDocument();
     expect(within(character).getByRole("columnheader", { name: "Target" })).toBeInTheDocument();
@@ -1330,6 +1355,13 @@ describe("Resin Runway UI", () => {
     await user.keyboard("{Escape}");
     expect(sidebar).toHaveAttribute("inert");
     expect(screen.getByRole("button", { name: "Open navigation" })).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "Open navigation" }));
+    await user.tab();
+    expect(screen.getByRole("link", { name: "Resin Runway home" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(sidebar).toHaveAttribute("inert");
+    expect(screen.getByRole("button", { name: "Open navigation" })).toHaveFocus();
+    expect(screen.getByRole("link", { name: "Resin Runway home" })).toHaveAttribute("href", "/");
   });
 
   it("traps keyboard focus inside the progress dialog", async () => {
@@ -1444,6 +1476,7 @@ describe("plan lifecycle", () => {
     render(<App client={{ ...client, getBootstrap: () => pendingBootstrap }} />);
     expect(screen.getByRole("main", { name: "Resin Runway" })).toHaveAttribute("aria-busy", "true");
     expect(screen.getByRole("status")).toHaveTextContent(/Loading your runway/);
+    expect(screen.queryByRole("link", { name: "Resin Runway home" })).not.toBeInTheDocument();
 
     resolveBootstrap(dashboard);
     expect(await screen.findByRole("heading", { name: "Today’s farming" })).toBeInTheDocument();

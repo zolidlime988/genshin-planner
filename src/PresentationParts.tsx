@@ -114,12 +114,21 @@ export function Status({ status }: { status: PlanStatus }) {
   const { icon: Symbol, label } = states[status];
   return <span className={`plan-status ${status}`}><Symbol weight="bold" aria-hidden />{label}</span>;
 }
+export function PortraitImage({ src, alt = "", lazy = false, className }: {
+  src: string | null | undefined;
+  alt?: string;
+  lazy?: boolean;
+  className?: string;
+}) {
+  const fallback = "/assets/resin-runway-mark.webp?v=3";
+  return <img className={className} src={toLocalAssetUrl(src) || fallback} alt={alt}
+    loading={lazy ? "lazy" : "eager"} decoding={lazy ? "async" : undefined}
+    onError={(event) => {
+      if (event.currentTarget.getAttribute("src") !== fallback) event.currentTarget.src = fallback;
+    }} />;
+}
 export function Portrait({ plan }: { plan: ApiQueueItem }) {
-  const fallback = "/assets/resin-runway-mark.webp";
-  const src = toLocalAssetUrl(plan.imageUrl) || fallback;
-  return <img className="plan-portrait" src={src} alt={`${plan.name} portrait`} onError={(event) => {
-    if (event.currentTarget.getAttribute("src") !== fallback) event.currentTarget.src = fallback;
-  }} />;
+  return <PortraitImage className="plan-portrait" src={plan.imageUrl} alt={`${plan.name} portrait`} />;
 }
 export function ClosePlanButton({ plan, controls }: { plan: ApiQueueItem; controls: PlanControls }) {
   return <button className="subtle-button close-plan" aria-label={`Mark ${plan.name} as done`} onClick={() => controls.review(plan)}>

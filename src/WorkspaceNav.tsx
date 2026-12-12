@@ -7,6 +7,7 @@ import {
 
 import { isPlainClick, pagePaths, type Tab } from "./navigation";
 import type { BootstrapResponse } from "./shared/api";
+import { Brand } from "./ui/Brand";
 
 const groups: readonly { label: string; links: readonly [Tab, Icon][] }[] = [
   { label: "Workspace", links: [
@@ -15,13 +16,6 @@ const groups: readonly { label: string; links: readonly [Tab, Icon][] }[] = [
   { label: "Reference", links: [["Domains", Compass], ["Bosses", Sword]] },
   { label: "Preferences", links: [["Settings", GearSix]] },
 ];
-
-export function Brand() {
-  return <div className="brand">
-    <img src="/assets/resin-runway-icon.svg#header" width="40" height="40" alt="" />
-    <strong>Resin Runway</strong>
-  </div>;
-}
 
 export function WorkspaceNav({ tab, data, compact, open, collapsed, onClose, onNavigate }: {
   tab: Tab | undefined;
@@ -79,8 +73,8 @@ export function WorkspaceNav({ tab, data, compact, open, collapsed, onClose, onN
         }
       }}>
       <div className="sidebar-head">
-        <Brand />
         <button ref={close} className="drawer-close" aria-label="Close navigation" onClick={onClose}><X size={20} /></button>
+        <Brand onNavigate={onNavigate} />
       </div>
       <nav ref={nav} aria-label="Primary navigation">
         {groups.map(({ label, links }) => <div className="nav-group" key={label}>

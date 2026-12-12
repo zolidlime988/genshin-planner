@@ -18,6 +18,7 @@ import type { BootstrapResponse, NotificationSettings, OfficialAccount } from ".
 import { toLocalAssetUrl } from "./shared/assets";
 import { briefTimes, morningBrief, planReviewPath } from "./shared/brief";
 import { backupLimit, type BackupReview } from "./shared/backup";
+import { BrandPanel } from "./ui/Brand";
 import { Dropdown } from "./ui/Dropdown";
 import { Skeleton, Spinner } from "./ui/Loading";
 import "./account.css";
@@ -39,27 +40,23 @@ export function LoginPage({ client }: { client: Api }) {
   const { pathname, search } = window.location;
   const target = "?returnTo=" + encodeURIComponent(pathname + search === planReviewPath ? planReviewPath : pathname);
   return (
-    <main className="login-surface">
-      <section className="login-panel">
-        <img src="/assets/resin-runway-icon.svg#header" alt="" width="78" height="78" />
-        <h1>Resin Runway</h1>
-        <p>Sign in to see your farming plan and inventory on any device.</p>
-        {services?.line && (
-          <a className="login-action" href={"/api/auth/login" + target}>
-            Continue with LINE <ArrowRight />
-          </a>
-        )}
-        {services?.local && (
-          <a className="login-action" href={"/api/auth/local" + target}>
-            Open local account <ArrowRight />
-          </a>
-        )}
-        {!services && !error && <Spinner size={22} />}
-        {services && !services.line && <small>LINE Login is unavailable on this site.</small>}
-        {error && <p role="alert">{error}</p>}
-        {services?.line && <small>Daily messages are optional. Turn them on in Settings.</small>}
-      </section>
-    </main>
+    <BrandPanel>
+      <p>Sign in to see your farming plan and inventory on any device.</p>
+      {services?.line && (
+        <a className="entry-action" href={"/api/auth/login" + target}>
+          Continue with LINE <ArrowRight />
+        </a>
+      )}
+      {services?.local && (
+        <a className="entry-action" href={"/api/auth/local" + target}>
+          Open local account <ArrowRight />
+        </a>
+      )}
+      {!services && !error && <Spinner size={22} />}
+      {services && !services.line && <small>LINE Login is unavailable on this site.</small>}
+      {error && <p role="alert">{error}</p>}
+      {services?.line && <small>Daily messages are optional. Turn them on in Settings.</small>}
+    </BrandPanel>
   );
 }
 
