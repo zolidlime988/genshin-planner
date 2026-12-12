@@ -1539,6 +1539,131 @@ describe("plan lifecycle", () => {
   });
 });
 
+describe("Settings", () => {
+  const settingsAccount = { ...dashboard, user: { ...dashboard.user, role: "user" as const } };
+  const lineAccount = { ...settingsAccount, user: { ...settingsAccount.user, provider: "LINE" as const } };
+  const notifications = { configured: true, friend: true, enabled: false, time: "08:00", last: null, nextAt: null };
+
+  it("keeps the sample, its counters, and Empty Resin separate from today's data and LINE", async () => {
+    const user = userEvent.setup();
+    const get = vi.fn().mockResolvedValue({ ...notifications, configured: false, friend: false });
+    const send = vi.fn();
+    render(<App initialData={{ ...settingsAccount, queue: [] }} client={{ ...client, get, send }} />, "/settings");
+    expect(await screen.findByRole("switch", { name: "Daily Morning Brief" })).toBeDisabled();
+    const preview = within(screen.getByRole("complementary", { name: "LINE message preview" }));
+    expect(preview.getByRole("button", { name: "Today" })).toHaveAttribute("aria-pressed", "true");
+    expect(preview.getByText("No active plans")).toBeVisible();
+    expect(preview.getByRole("link", { name: "Browse characters" })).toHaveAttribute("href", "/characters");
+    await user.click(preview.getByRole("button", { name: "Sample" }));
+    expect(preview.getByRole("button", { name: "Reset sample" })).toBeDisabled();
+    expect(preview.getByText("140")).toBeVisible();
+    expect(preview.queryByRole("link")).toBeNull();
+    await user.click(preview.getByText("Mora"));
+    expect(preview.getByText("80")).toBeVisible();
+    expect(preview.getByText(/all of today’s tasks are checked off/i)).toBeVisible();
+    await user.click(preview.getByRole("button", { name: /Undo task · Mora/ }));
+    expect(preview.getByText("140")).toBeVisible();
+    await user.click(preview.getByRole("button", { name: "Empty Resin" }));
+    expect(preview.queryByText("Mora")).toBeNull();
+    expect(preview.getByText("Hero’s Wit")).toBeVisible();
+    await user.click(preview.getByRole("button", { name: "Restore Resin" }));
+    expect(preview.getByText("Mora")).toBeVisible();
+    await user.click(preview.getByRole("button", { name: "Reset sample" }));
+    expect(preview.getByRole("button", { name: "Reset sample" })).toBeDisabled();
+    await user.click(preview.getByRole("button", { name: "Today" }));
+    expect(preview.getByText("No active plans")).toBeVisible();
+    expect(preview.getByText("180")).toBeVisible();
+    expect(preview.queryByRole("link", { name: "Mark plan as done" })).toBeNull();
+    expect(get).toHaveBeenCalledExactlyOnceWith("/api/account/notifications");
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("expands a busy preview, resets trial checks and keeps completion behind the real review", async () => {
+    const user = userEvent.setup();
+    const get = vi.fn().mockResolvedValue(notifications);
+    const send = vi.fn();
+    const tasks = Array.from({ length: 6 }, (_, i) => ({
+      id: String(i), day: dashboard.today.day, planId: i < 2 ? shenhe.id : zhongli.id, kind: "mastery" as const,
+      materialId: "mora", materialName: "Item " + i, imageUrl: null, sourceId: "domain", runs: 1,
+      resin: 20, discounts: 0, checked: false,
+    }));
+    const data = { ...lineAccount, today: { ...dashboard.today, tasks } };
+    render(<App initialData={data} client={{ ...client, get, send }} />, "/settings");
+    const preview = within(await screen.findByRole("complementary", { name: "LINE message preview" }));
+    expect(preview.queryByText("Zhongli")).toBeNull();
+    expect(preview.getByRole("link", { name: "Inventory" })).toHaveAttribute("href", "/inventory");
+    expect(preview.getByRole("link", { name: "Open Dashboard" })).toHaveAttribute("href", "/");
+    await user.click(preview.getByRole("button", { name: "Show 3 more tasks" }));
+    expect(preview.getByText("Zhongli")).toBeVisible();
+    expect(preview.getByText("+1 more on Dashboard")).toBeVisible();
+    expect(preview.getAllByRole("button", { name: /Mark task done/ })).toHaveLength(5);
+    await user.click(preview.getByRole("button", { name: "Show fewer tasks" }));
+    await user.click(preview.getByText("Item 1"));
+    expect(preview.getByText("160")).toBeVisible();
+    expect(preview.getByRole("button", { name: /Undo task · Item 1/ })).toBeVisible();
+    expect(tasks[1]?.checked).toBe(false);
+    await user.click(preview.getByRole("button", { name: "Empty Resin" }));
+    await user.click(preview.getByRole("button", { name: "Restore Resin" }));
+    expect(preview.getByRole("button", { name: /Undo task · Item 1/ })).toHaveAccessibleDescription(/1 run.*20 Resin/);
+    await user.click(preview.getByRole("button", { name: "Reset" }));
+    expect(preview.getByText("180")).toBeVisible();
+    await user.click(preview.getByRole("link", { name: "Mark plan as done" }));
+    const dialog = await screen.findByRole("dialog", { name: "Mark plan as done" });
+    expect(within(dialog).getByRole("button", { name: "Confirm done" })).toBeDisabled();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("retries a failed load and saves a half-hour time without subscribing", async () => {
+    const user = userEvent.setup();
+    const get = vi.fn().mockRejectedValueOnce(new Error("Preferences unavailable")).mockResolvedValue(notifications);
+    const send = vi.fn().mockResolvedValue({ ...notifications, time: "06:30" });
+    render(<App initialData={lineAccount} client={{ ...client, get, send }} />, "/settings");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Preferences unavailable");
+    expect(screen.getByRole("button", { name: "Download backup" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    const time = await screen.findByRole("combobox", { name: "Send time" });
+    await user.click(time);
+    await user.type(screen.getByRole("searchbox", { name: "Find time" }), "06:30{Enter}");
+    expect(send).toHaveBeenCalledExactlyOnceWith("PUT", "/api/account/notifications", { enabled: false, time: "06:30" });
+    expect(time).toHaveTextContent("06:30");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("switch", { name: "Daily Morning Brief" })).toHaveAttribute("aria-checked", "false");
+  });
+
+  it("ignores an older focus refresh when the delivery row has just been toggled", async () => {
+    const user = userEvent.setup();
+    let release!: () => void;
+    const get = vi.fn().mockResolvedValueOnce(notifications).mockImplementationOnce(() =>
+      new Promise((resolve) => { release = () => resolve(notifications); }));
+    const send = vi.fn().mockResolvedValue({ ...notifications, enabled: true, nextAt: Date.now() });
+    render(<App initialData={lineAccount} client={{ ...client, get, send, getBootstrap: async () => lineAccount }} />, "/settings");
+    const toggle = await screen.findByRole("switch", { name: "Daily Morning Brief" });
+    fireEvent.focus(window);
+    await user.click(screen.getByText("Daily Morning Brief"));
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    await act(async () => release());
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("searches zones by city, keeps a saved alias and submits the forecast independently of delivery", async () => {
+    const user = userEvent.setup();
+    const get = vi.fn().mockResolvedValue(notifications);
+    const send = vi.fn().mockResolvedValue({});
+    const settings = { ...lineAccount.settings, serverTimeZone: "US/Pacific", enkaUid: "123456789" };
+    const data = { ...lineAccount, settings };
+    render(<App initialData={data} client={{ ...client, get, send, getBootstrap: async () => data }} />, "/settings");
+    const form = within(screen.getByRole("form", { name: "Forecast configuration" }));
+    expect(form.getByRole("combobox", { name: "Server timezone" })).toHaveTextContent("US/Pacific");
+    await user.click(form.getByRole("combobox", { name: "Display timezone" }));
+    await user.type(screen.getByRole("searchbox", { name: "Find a city or timezone" }), "new york{Enter}");
+    expect(form.getByRole("combobox", { name: "Display timezone" })).toHaveTextContent("America/New_York");
+    expect(send).not.toHaveBeenCalled();
+    await user.click(form.getByRole("button", { name: "Save settings" }));
+    expect(send).toHaveBeenCalledExactlyOnceWith("PATCH", "/api/settings", { ...settings, displayTimeZone: "America/New_York" });
+  });
+});
+
 it("keeps Master data out of a regular account and saves explicit LINE opt-in", async () => {
   const user = userEvent.setup();
   const state = { configured: true, friend: true, enabled: false, time: "08:00", nextAt: null, last: null };

@@ -1,8 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
   ArrowClockwise,
-  Bell,
+  Archive,
+  ChatCircleDots,
+  Clock,
+  Eye,
+  Info,
+  SunHorizon,
   CheckCircle,
   DownloadSimple,
   PaperPlaneTilt,
@@ -15,8 +20,10 @@ import {
 } from "@phosphor-icons/react";
 import type { Api } from "./App";
 import type { BootstrapResponse, NotificationSettings, OfficialAccount } from "./shared/api";
-import { toLocalAssetUrl } from "./shared/assets";
-import { briefTimes, morningBrief, planReviewPath } from "./shared/brief";
+import { PageHeader } from "./PresentationParts";
+import { BriefPreview } from "./BriefPreview";
+import { calendarDate } from "./shared/activity";
+import { briefTimes, planReviewPath } from "./shared/brief";
 import { backupLimit, type BackupReview } from "./shared/backup";
 import { BrandPanel } from "./ui/Brand";
 import { Dropdown } from "./ui/Dropdown";
@@ -24,7 +31,7 @@ import { Skeleton, Spinner } from "./ui/Loading";
 import "./account.css";
 
 const explain = (error: unknown) => (error instanceof Error ? error.message : "Please try again.");
-const options = briefTimes.map((value) => ({ value, label: value }));
+const options = briefTimes.map((value) => ({ value, label: value, keywords: value.replace(":", "") }));
 type Props = { data: BootstrapResponse; client: Api };
 export function LoginPage({ client }: { client: Api }) {
   const [services, setServices] = useState<{ line: boolean; local: boolean }>();
@@ -60,83 +67,6 @@ export function LoginPage({ client }: { client: Api }) {
   );
 }
 
-function BriefImage({ src }: { src: string | null }) {
-  const path = toLocalAssetUrl(src);
-  return path ? (
-    <img
-      key={path}
-      alt=""
-      src={path}
-      onError={(event) => {
-        event.currentTarget.hidden = true;
-      }}
-    />
-  ) : null;
-}
-
-function BriefPreview({ data }: Pick<Props, "data">) {
-  const brief = morningBrief(data);
-  return (
-    <aside className="brief-preview" aria-label="LINE message preview">
-      <span className="account-kicker">Message preview · Use buttons in LINE</span>
-      <article>
-        <header>
-          <small>RESIN RUNWAY &nbsp;/&nbsp; MORNING BRIEF</small>
-          <h3>Today’s farming</h3>
-          <div className="brief-metrics">
-            {brief.metrics.map((m) => (
-              <div key={m.label}>
-                <b>{m.label}</b>
-                <strong>
-                  {m.value} <span>/ {m.total}</span>
-                </strong>
-                <progress value={m.value} max={m.total || 1} aria-label={m.label} />
-              </div>
-            ))}
-          </div>
-        </header>
-        <div className="brief-day">
-          <b>Game day · {brief.day}</b>
-          <span>{brief.reset}</span>
-        </div>
-        {brief.groups.map((group) => (
-          <section className="brief-group" key={group.id}>
-            <div className="brief-identity">
-              <BriefImage src={group.portrait} />
-              <strong>{group.character}</strong>
-              {group.badge && (
-                <b style={{ color: group.badge.color, background: group.badge.background }}>{group.badge.label}</b>
-              )}
-            </div>
-            {group.rows.map((row) => (
-              <div className="brief-task" data-checked={row.checked} key={row.id}>
-                <BriefImage src={row.icon} />
-                <div>
-                  <strong>{row.material}</strong>
-                  <span>{row.activity}</span>
-                  {row.discounted && <span>Discounted</span>}
-                  <b className="brief-task-button">{row.button}</b>
-                </div>
-                <div>
-                  <b>{row.runs}</b>
-                  <span>{row.resin}</span>
-                </div>
-              </div>
-            ))}
-          </section>
-        ))}
-        {brief.showEmpty && <p>{brief.empty}</p>}
-        {brief.more > 0 && <p>+{brief.more} more on Dashboard</p>}
-        <footer>
-          {brief.resinButton && <b className="brief-resin-button">{brief.resinButton}</b>}
-          {brief.hasPlans && <a className="brief-review" href={planReviewPath}>Mark plan as done</a>}
-          <a href="/inventory">Record drops in Inventory</a>
-          <a href="/">Open Dashboard</a>
-        </footer>
-      </article>
-    </aside>
-  );
-}
 const statuses: Record<string, string> = {
   accepted: "Request accepted by LINE",
   pending: "Pending",
@@ -151,35 +81,42 @@ function Notifications({ data, client }: Props) {
   const [busy, setBusy] = useState<"save" | "connect" | "test-connection" | "send-test" | null>(null);
   const [result, setResult] = useState("");
   const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState("");
+  const latestRead = useRef<symbol | null>(null);
   const zone = data.settings.displayTimeZone;
   const path = "/api/account/notifications";
+  const read = useCallback(async () => {
+    const id = Symbol();
+    latestRead.current = id;
+    try {
+      const next = await client.get<NotificationSettings>(path);
+      if (latestRead.current !== id) return;
+      setLoadError("");
+      setState(next);
+      if (next.friend) setBot(undefined);
+    } catch (e) {
+      if (latestRead.current === id) setLoadError(explain(e));
+    }
+  }, [client]);
   useEffect(() => {
-    let live = true;
-    const read = () =>
-      void client
-        .get<NotificationSettings>(path)
-        .then((next) => {
-          if (live) {
-            setState(next);
-            if (next.friend) setBot(undefined);
-          }
-        })
-        .catch((e) => {
-          if (live) setError(explain(e));
-        });
     void read();
-    window.addEventListener("focus", read);
-    return () => {
-      live = false;
-      window.removeEventListener("focus", read);
-    };
-  }, [client, zone]);
+    return () => { latestRead.current = null; };
+  }, [read, zone]);
+  // A follow in LINE takes focus away. Refresh on return without racing an in-flight save.
+  useEffect(() => {
+    if (busy) return;
+    const onFocus = () => void read();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [busy, read]);
   async function save(enabled: boolean, time: string) {
+    latestRead.current = null;
     setBusy("save");
     setResult("");
     setError("");
     try {
       setState(await client.send<NotificationSettings>("PUT", path, { enabled, time }));
+      setLoadError("");
     } catch (e) {
       setError(explain(e));
     } finally {
@@ -187,6 +124,7 @@ function Notifications({ data, client }: Props) {
     }
   }
   async function run(action: "connect" | "test-connection" | "send-test") {
+    latestRead.current = null;
     setBusy(action);
     setError("");
     setResult("");
@@ -194,6 +132,7 @@ function Notifications({ data, client }: Props) {
       if (action === "connect") {
         const next = await client.get<NotificationSettings>(path);
         setState(next);
+        setLoadError("");
         if (next.friend || !next.configured) {
           setBot(undefined);
           return;
@@ -212,119 +151,134 @@ function Notifications({ data, client }: Props) {
   }
   const canTest = data.user.provider === "LINE" && !!state?.configured;
   const connected = canTest && !!state?.friend;
-  const label =
-    data.user.provider === "DEV"
-      ? "Preview only on local accounts"
-      : !state?.configured
-        ? "LINE messaging is unavailable"
-        : connected
-          ? "Official Account connected"
-          : "Add the Official Account to receive messages";
+  const local = data.user.provider === "DEV";
+  const connection = local ? "Preview only"
+    : !canTest ? "Unavailable" : connected ? "Official Account connected" : "Not connected";
   return (
-    <section className="account-panel brief-settings">
-      <div className="account-controls">
-        <div className="account-title">
-          <Bell size={23} weight="duotone" />
-          <h2>LINE Notifications</h2>
-        </div>
-        <p>Get your remaining farming tasks and Resin budget in one daily LINE message, even on days with no tasks.</p>
-        {!state && !error && <Skeleton width="90%" height={80} />}
+    <section className="account-panel brief-settings" aria-labelledby="notification-heading" aria-busy={!!busy}>
+      <header className="account-title">
+        <span className="setting-icon"><ChatCircleDots size={23} weight="duotone" aria-hidden /></span>
+        <h2 id="notification-heading">LINE Notifications</h2>
         {state && (
-          <>
-            <div className="brief-switch">
-              <div>
-                <strong>Daily Morning Brief</strong>
-                <small aria-live="polite">{label}</small>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={state.enabled}
-                aria-label="Daily Morning Brief"
-                disabled={!!busy || (!connected && !state.enabled)}
-                onClick={() => void save(!state.enabled, state.time)}
-              >
-                <span />
+          <span className="connection-status" data-connected={connected} aria-live="polite">
+            {local ? <Eye size={15} aria-hidden /> : connected ? <CheckCircle size={15} weight="fill" aria-hidden /> : <PlugsConnected size={15} aria-hidden />}
+            {connection}
+          </span>
+        )}
+      </header>
+      {!state && !loadError && (
+        <div className="brief-loading" role="status" aria-label="Loading LINE settings">
+          <Skeleton width="60%" height={36} />
+          <Skeleton width="100%" height={40} />
+          <Skeleton width="75%" height={38} />
+        </div>
+      )}
+      {state && (
+        <>
+          <button
+            className="brief-switch"
+            type="button"
+            role="switch"
+            aria-checked={state.enabled}
+            aria-label="Daily Morning Brief"
+            aria-describedby="brief-description"
+            disabled={!!busy || (!connected && !state.enabled)}
+            onClick={() => void save(!state.enabled, state.time)}
+          >
+            <SunHorizon size={22} weight="duotone" aria-hidden />
+            <span>
+              <strong>Daily Morning Brief</strong>
+              <small id="brief-description">Daily tasks and Resin, including rest days.</small>
+            </span>
+            <span className="switch-track" aria-hidden />
+          </button>
+          {canTest && !state.friend && (
+            <div className="brief-connect" aria-live="polite">
+              {bot && (bot.webhook === "active" ? <>
+                <a className="connect-line" href={"https://line.me/R/ti/p/" + encodeURIComponent(bot.basicId)}
+                  target="_blank" rel="noopener noreferrer">
+                  Add {bot.displayName} ({bot.basicId}) <ArrowRight aria-hidden />
+                </a>
+                <small>Use the LINE account you signed in with. Already added it? Block and unblock the bot once to confirm.</small>
+              </> : <small>
+                {bot.webhook === "off"
+                  ? `The webhook for ${bot.displayName} is off. Ask the administrator to turn on Use webhook in LINE Developers.`
+                  : `The webhook for ${bot.displayName} does not point to this site. Ask the administrator to verify its URL in LINE Developers.`}
+              </small>)}
+              <button type="button" className="account-btn" disabled={!!busy} onClick={() => void run("connect")}>
+                {busy === "connect" ? <Spinner size={18} /> : bot ? <ArrowClockwise aria-hidden size={18} /> : <PlugsConnected aria-hidden size={18} />}
+                {busy === "connect" ? "Checking…" : bot ? "Check again" : "Connect Official Account"}
               </button>
             </div>
-            {canTest && !state.friend && (
-              <div className="brief-connect" aria-live="polite">
-                {bot && (bot.webhook === "active" ? <>
-                  <a className="connect-line" href={"https://line.me/R/ti/p/" + encodeURIComponent(bot.basicId)}
-                    target="_blank" rel="noopener noreferrer">
-                    Add {bot.displayName} ({bot.basicId}) <ArrowRight aria-hidden />
-                  </a>
-                  <small>Use the same LINE account you signed in with. If you already added this account, block and unblock it once so LINE confirms the connection.</small>
-                </> : <small>
-                  {bot.webhook === "off"
-                    ? `The webhook for ${bot.displayName} is off. Ask the administrator to turn on Use webhook in LINE Developers.`
-                    : `The webhook for ${bot.displayName} does not point to this site. Ask the administrator to verify its URL in LINE Developers.`}
-                </small>)}
-                <button type="button" className="account-btn" disabled={!!busy} onClick={() => void run("connect")}>
-                  {busy === "connect" ? <Spinner size={18} /> : bot ? <ArrowClockwise aria-hidden size={18} /> : <PlugsConnected aria-hidden size={18} />}
-                  {busy === "connect" ? "Checking…" : bot ? "Check again" : "Connect Official Account"}
-                </button>
-              </div>
-            )}
-            <div className="brief-time">
-              <div>
-                <strong>Send time</strong>
-                <small>{zone} · Display timezone</small>
-              </div>
-              <Dropdown
-                ariaLabel="Send time"
-                value={state.time}
-                options={options}
-                disabled={!!busy || !connected}
-                onChange={(v) => void save(state.enabled, v)}
-              />
+          )}
+          <div className="brief-time">
+            <Clock size={21} weight="duotone" aria-hidden />
+            <div>
+              <strong>Send time</strong>
+              <small>{zone}</small>
             </div>
-            <small aria-live="polite">
-              {busy === "save"
-                ? "Saving…"
-                : state.nextAt
-                  ? "Next message · " +
-                    new Intl.DateTimeFormat("en-GB", {
-                      timeZone: zone,
-                      dateStyle: "medium",
-                      timeStyle: "short",
+            <Dropdown
+              ariaLabel="Send time"
+              value={state.time}
+              options={options}
+              align="end"
+              searchable
+              searchPlaceholder="Find time"
+              menuMinWidth={175}
+              disabled={!!busy || !connected}
+              onChange={(v) => void save(state.enabled, v)}
+            />
+          </div>
+          {(connected || state.enabled || state.last) && (
+            <div className="brief-schedule" aria-live="polite">
+              <small>
+                {busy === "save" ? "Saving…" : state.nextAt
+                  ? "Next message · " + new Intl.DateTimeFormat("en-GB", {
+                      timeZone: zone, dateStyle: "medium", timeStyle: "short",
                     }).format(state.nextAt)
                   : "No message scheduled"}
-            </small>
-            {state.last && (
-              <small>
-                {state.last.day} · {statuses[state.last.status]}
               </small>
-            )}
-            <div className="brief-tests">
-              <div className="account-actions">
-                <button className="account-btn" type="button" disabled={!!busy || !canTest}
-                  onClick={() => void run("test-connection")}>
-                  {busy === "test-connection" ? <Spinner size={18} /> : <PlugsConnected aria-hidden size={18} />}
-                  Test connection
-                </button>
-                <button className="account-btn" type="button" disabled={!!busy || !connected}
-                  onClick={() => void run("send-test")}>
-                  {busy === "send-test" ? <Spinner size={18} /> : <PaperPlaneTilt aria-hidden size={18} />}
-                  Send test notification
-                </button>
-              </div>
-              <small>
-                {data.user.provider === "DEV"
-                  ? "Sign in with LINE on the HTTPS site to run these tests."
-                  : "Test connection sends nothing. Sending a test leaves daily delivery unchanged. Tapping task or Resin buttons in LINE updates your real Dashboard."}
-              </small>
-              <div role="status">
-                {busy === "test-connection" && <small>Checking your LINE connection…</small>}
-                {busy === "send-test" && <small>Sending test notification…</small>}
-                {result && !error && <p><CheckCircle aria-hidden size={18} />{result}</p>}
-              </div>
+              {state.last && <small>{calendarDate(state.last.day)} · {statuses[state.last.status] ?? state.last.status}</small>}
             </div>
-          </>
-        )}
-        {error && <p role="alert">{error}</p>}
-      </div>
-      <BriefPreview data={data} />
+          )}
+          <div className="brief-tests">
+            <div className="account-actions">
+              <button className="account-btn" type="button" disabled={!!busy || !canTest}
+                onClick={() => void run("test-connection")}>
+                {busy === "test-connection" ? <Spinner size={18} /> : <PlugsConnected aria-hidden size={18} />}
+                Test connection
+              </button>
+              <button className="account-btn" type="button" disabled={!!busy || !connected}
+                aria-label="Send test notification" onClick={() => void run("send-test")}>
+                {busy === "send-test" ? <Spinner size={18} /> : <PaperPlaneTilt aria-hidden size={18} />}
+                <span>Send test<span className="test-suffix"> notification</span></span>
+              </button>
+            </div>
+            <small className="brief-hint">
+              <Info size={16} aria-hidden />
+              {local ? "Sign in with LINE on the secure site to schedule or test messages."
+                : !canTest ? "LINE messaging is unavailable on this site."
+                : !connected ? "Add the Official Account to schedule or send a test."
+                : "Tests leave your schedule unchanged. Task and Resin actions in LINE update your Dashboard."}
+            </small>
+            <div role="status">
+              {busy === "test-connection" && <small>Checking your LINE connection…</small>}
+              {busy === "send-test" && <small>Sending test notification…</small>}
+              {result && !error && <p><CheckCircle aria-hidden size={18} />{result}</p>}
+            </div>
+          </div>
+        </>
+      )}
+      {loadError && (
+        <div className="brief-retry">
+          <p role="alert">{loadError}</p>
+          <button className="account-btn" type="button" disabled={!!busy}
+            onClick={() => { setLoadError(""); void read(); }}>
+            <ArrowClockwise size={17} aria-hidden /> Retry
+          </button>
+        </div>
+      )}
+      {error && <p role="alert">{error}</p>}
     </section>
   );
 }
@@ -372,16 +326,17 @@ function Backups({ client, data }: Props) {
       setReview({ file, result });
     });
   const downloadButton = (
-    <button className="account-btn" disabled={!!busy} onClick={() => void download()}>
+    <button className="account-btn download-backup" disabled={!!busy} onClick={() => void download()}>
       {busy === "download" ? <Spinner size={17} /> : <DownloadSimple size={17} />}Download backup
     </button>
   );
   return (
     <section className="account-panel backup-panel">
-      <div>
+      <header className="account-title">
+        <span className="setting-icon"><Archive size={23} weight="duotone" aria-hidden /></span>
         <h2>Backup &amp; restore</h2>
-        <p>Save your plans, inventory, settings and history in one JSON file.</p>
-      </div>
+      </header>
+      <p>Plans, inventory, settings and history in one JSON file.</p>
       <div className="account-actions">
         {downloadButton}
         <button className="account-btn" disabled={!!busy} onClick={() => input.current?.click()}>
@@ -487,41 +442,46 @@ export function AccountPanel(props: Props) {
   const query = new URLSearchParams(window.location.search);
   return (
     <>
-      <section className="account-panel account-identity">
-        <UserCircle size={40} weight="duotone" />
-        <div>
-          <strong>{user.displayName}</strong>
-          <small>
-            {user.provider === "DEV" ? "Development profile" : "LINE · " + user.id.slice(-6)}
-            {user.role === "admin" ? " · Admin" : ""}
-          </small>
+      <PageHeader title="Settings">
+        <div className="account-identity">
+          <UserCircle size={40} weight="duotone" />
+          <div>
+            <strong>{user.displayName}</strong>
+            <small>
+              {user.provider === "DEV" ? "Development profile" : "LINE · " + user.id.slice(-6)}
+              {user.role === "admin" ? " · Admin" : ""}
+            </small>
+          </div>
+          <button
+            className="account-btn"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              props.client
+                .send("POST", "/api/auth/logout")
+                .then(() => {
+                  if (typeof BroadcastChannel !== "undefined") new BroadcastChannel("rr-account").postMessage("logout");
+                  window.location.reload();
+                })
+                .catch((e) => {
+                  setError(explain(e));
+                  setBusy(false);
+                });
+            }}
+          >
+            {busy ? <Spinner size={17} /> : <SignOut size={17} aria-hidden />}
+            Sign out
+          </button>
         </div>
-        <button
-          className="account-btn"
-          disabled={busy}
-          onClick={() => {
-            setBusy(true);
-            props.client
-              .send("POST", "/api/auth/logout")
-              .then(() => {
-                if (typeof BroadcastChannel !== "undefined") new BroadcastChannel("rr-account").postMessage("logout");
-                window.location.reload();
-              })
-              .catch((e) => {
-                setError(explain(e));
-                setBusy(false);
-              });
-          }}
-        >
-          <SignOut size={17} />
-          Sign out
-        </button>
-      </section>
+      </PageHeader>
       {error && <p role="alert">{error}</p>}
       {query.has("restored") && <p role="status">Backup restored.</p>}
       {query.has("login") && <p role="alert">Could not connect with LINE. Please try again.</p>}
-      <Notifications {...props} />
-      <Backups {...props} />
+      <div className="account-overview">
+        <Notifications {...props} />
+        <BriefPreview key={props.data.today.day + "-" + props.data.revision} data={props.data} />
+        <Backups {...props} />
+      </div>
     </>
   );
 }

@@ -68,5 +68,27 @@ describe("daily briefs", () => {
     expect(JSON.stringify(message)).toContain("Empty Resin");
     expect(JSON.stringify(message)).toContain("https://app.test/?review=plan");
     expect(JSON.stringify(message)).toContain("a.png");
+    expect(message.contents.footer.contents).toMatchObject([
+      { layout: "horizontal", alignItems: "center", contents: [
+        { action: { type: "postback", label: "Empty Resin", data: "empty" } },
+        { action: { type: "uri", label: "Mark plan as done", uri: "https://app.test/?review=plan" } },
+      ] },
+      { layout: "horizontal", alignItems: "center", contents: [
+        { action: { type: "uri", uri: "https://app.test/inventory" } },
+        { action: { type: "uri", uri: "https://app.test/" } },
+      ] },
+    ]);
+  });
+  it("keeps the LINE card usable on days with no queue or Resin actions", () => {
+    const brief = morningBrief({
+      today: { day: "2026-03-01", spent: 180, budget: 180, resinEmpty: false, tasks: [] },
+      queue: [], settings: { serverTimeZone: "Asia/Bangkok" },
+    });
+    const card = flexMessage(brief, "https://app.test", { icons: [], portraits: [], actions: [], resinAction: null });
+    expect(card.contents.footer.contents).toHaveLength(1);
+    expect(JSON.stringify(card.contents)).not.toContain("Mark plan as done");
+    expect(JSON.stringify(card.contents)).not.toContain("postback");
+    expect(JSON.stringify(card.contents)).toContain("No active plans");
+    expect(JSON.stringify(card.contents)).toContain("Open Dashboard");
   });
 });

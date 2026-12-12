@@ -1,4 +1,4 @@
-import type { ApiDailyTask, BootstrapResponse } from "./api";
+import type { ApiDailyTask, ApiQueueItem, BootstrapResponse } from "./api";
 import { resinLeftToday } from "./daily-resin";
 import { activityName, calendarDate, planStatusLabels } from "./activity";
 
@@ -24,7 +24,7 @@ export function taskRow(t: ApiDailyTask, index: number) {
   return {
     id: t.id, planId: t.planId, index, checked: t.checked,
     button: t.checked ? "Undo task" : "Mark task done",
-    material: t.materialName, icon: t.imageUrl, activity: activityName(t),
+    materialId: t.materialId, material: t.materialName, icon: t.imageUrl, activity: activityName(t),
     runs: `${t.runs} ${t.runs === 1 ? "run" : "runs"}`,
     resin: `${t.resin} Resin`, discounted: !!t.discounts,
   };
@@ -34,7 +34,8 @@ export function morningBrief({
   today,
   queue,
   settings,
-}: Pick<BootstrapResponse, "today" | "queue"> & {
+}: Pick<BootstrapResponse, "today"> & {
+  queue: readonly Pick<ApiQueueItem, "id" | "name" | "imageUrl" | "status">[];
   settings: Pick<BootstrapResponse["settings"], "serverTimeZone">;
 }, recentTask?: string) {
   const pending = today.tasks.filter((t) => !t.checked);
@@ -58,11 +59,13 @@ export function morningBrief({
       rows: rows.filter((r) => r.planId === id),
     };
   });
-  const empty = today.resinEmpty ? "Resin marked empty until the 04:00 reset." : !queue.length
-    ? "No active plans. Add a character to start farming."
-    : today.tasks.length
-      ? "All of today’s tasks are checked off."
-      : "No farming available today. Check your schedule and blockers.";
+  const [emptyTitle, emptyHint] = today.resinEmpty ? ["Resin marked empty", "Your budget resets at 04:00."]
+    : !queue.length ? ["No active plans", "Add a character to start farming."]
+    : today.tasks.length ? ["All of today’s tasks are checked off", "Record drops in Inventory."]
+    : ["No farming today", "Check your schedule and blockers."];
+  const emptyLink = today.resinEmpty || today.tasks.length ? null : queue.length
+    ? { label: "Review in Planner", path: "/planner" }
+    : { label: "Browse characters", path: "/characters" };
   return {
     date: today.day,
     day: calendarDate(today.day, true),
@@ -70,7 +73,8 @@ export function morningBrief({
     metrics: [tasks, resin],
     rows,
     groups,
-    empty,
+    emptyTitle, emptyHint, emptyLink,
+    empty: emptyTitle + ". " + emptyHint,
     showEmpty: !pending.length,
     hasPlans: !!queue.length,
     resinButton: today.resinEmpty ? "Restore Resin" : resin.value ? "Empty Resin" : null,
@@ -87,12 +91,13 @@ export type BriefAssets = {
   resinAction: string | null;
 };
 export function flexMessage(brief: Brief, origin: string, assets: BriefAssets, feedback?: string) {
-  const navy = "#123251",
-    ink = "#1C324C",
-    paper = "#FFFDF8",
-    gold = "#E3BF78",
-    gray = "#4C6076",
-    border = "#E5D6BD";
+  const navy = "#101F3B",
+    ink = "#15243E",
+    paper = "#FFFFFF",
+    gold = "#F6C66C",
+    mint = "#83E5C7",
+    gray = "#536781",
+    border = "#E0E6EF";
   const text = (value: string, size: string, color = ink, bold = false) => ({
     type: "text",
     text: value.slice(0, 180) || "—",
@@ -111,7 +116,7 @@ export function flexMessage(brief: Brief, origin: string, assets: BriefAssets, f
   });
   const image = (url: string, size: string) => ({ type: "image", url, size, flex: 0, aspectMode: "fit" });
   const postback = (label: string, data: string) => ({ type: "postback", label, data });
-  const gauges = brief.metrics.map((m) => ({
+  const gauges = brief.metrics.map((m, index) => ({
     ...stack(
       [
         text(m.label, "xs", paper, true),
@@ -123,10 +128,10 @@ export function flexMessage(brief: Brief, origin: string, assets: BriefAssets, f
           ],
         },
         {
-          ...stack(m.percent ? [{ ...stack([]), backgroundColor: gold, width: m.percent + "%", height: "5px" }] : []),
+          ...stack(m.percent ? [{ ...stack([]), backgroundColor: index ? gold : mint, width: m.percent + "%", height: "5px" }] : []),
           height: "5px",
           cornerRadius: "3px",
-          backgroundColor: "#47647F",
+          backgroundColor: "#42526C",
         },
       ],
       "sm",
@@ -179,11 +184,7 @@ export function flexMessage(brief: Brief, origin: string, assets: BriefAssets, f
                   : text(row.material, "sm", ink, true),
                 text(row.activity, "xs", gray),
                 ...(row.discounted ? [text("Discounted", "xs", "#804F0A")] : []),
-                {
-                  ...stack([{ ...text(row.button, "sm", row.checked ? "#195D48" : paper, true), align: "center" }]),
-                  backgroundColor: row.checked ? "#E1F2E7" : "#195D48",
-                  paddingAll: "8px", cornerRadius: "7px", margin: "sm",
-                },
+                { ...text(row.button, "sm", row.checked ? "#275696" : "#137555", true), margin: "sm" },
               ],
               "xs",
             ),
@@ -211,6 +212,16 @@ export function flexMessage(brief: Brief, origin: string, assets: BriefAssets, f
   });
   const separator = { type: "separator", color: border };
   const uri = (label: string, path: string) => ({ type: "uri", label, uri: origin + path });
+  // Wrapping labels stay readable on compact LINE bubbles and the whole box is a tap target.
+  const control = (action: ReturnType<typeof uri | typeof postback>, color: string, backgroundColor: string) => ({
+    ...stack([{ ...text(action.label, "sm", color, true), align: "center" }]),
+    action, flex: 1, paddingAll: "11px", cornerRadius: "9px", backgroundColor, justifyContent: "center",
+  });
+  const quickActions = [
+    ...(brief.resinButton && assets.resinAction
+      ? [control(postback(brief.resinButton, assets.resinAction), "#275696", "#EAF1FC")] : []),
+    ...(brief.hasPlans ? [control(uri("Mark plan as done", planReviewPath), "#137555", "#E6F6EE")] : []),
+  ];
   return {
     type: "flex",
     altText: "Resin Runway · " + (feedback ?? "Morning Brief") + " · " + (blocks.length ? brief.summary : brief.empty),
@@ -226,11 +237,18 @@ export function flexMessage(brief: Brief, origin: string, assets: BriefAssets, f
               ...line(
                 [
                   gauges[0],
-                  { ...stack([]), height: "60px", width: "1px", flex: 0, backgroundColor: "#47647F" },
+                  { ...stack([]), height: "60px", width: "1px", flex: 0, backgroundColor: "#42526C" },
                   gauges[1],
                 ],
                 "lg",
               ),
+              margin: "lg",
+            },
+            {
+              ...line([
+                { ...text("Game day · " + brief.day, "xs", "#C7D5ED"), flex: 2 },
+                { ...text(brief.reset, "xs", "#C7D5ED"), flex: 3, align: "end" },
+              ]),
               margin: "lg",
             },
           ],
@@ -240,14 +258,20 @@ export function flexMessage(brief: Brief, origin: string, assets: BriefAssets, f
       },
       body: {
         ...stack([
-          {
-            ...stack([text("Game day · " + brief.day, "xs", gray, true), text(brief.reset, "xs", gray)], "xs"),
-            backgroundColor: "#F7F1E4",
-            paddingAll: "12px",
-          },
-          ...(feedback ? [{ ...stack([text(feedback, "sm", ink, true)]), paddingAll: "12px" }] : []),
+          ...(feedback ? [{
+            ...stack([text(feedback, "sm", ink, true)]), paddingAll: "12px", backgroundColor: "#FFF5E1",
+          }] : []),
           ...blocks.flatMap((block) => [separator, block]),
-          ...(brief.showEmpty ? [{ ...stack([text(brief.empty, "sm", gray)]), paddingAll: "16px" }] : []),
+          ...(brief.showEmpty ? [{
+            ...stack([
+              text(brief.emptyTitle, "md", ink, true),
+              brief.emptyLink ? {
+                ...text(brief.emptyLink.label, "sm", "#275696", true),
+                action: uri(brief.emptyLink.label, brief.emptyLink.path),
+              } : text(brief.emptyHint, "sm", gray),
+            ], "xs"),
+            paddingAll: "16px",
+          }] : []),
           ...(brief.more
             ? [{ ...stack([text(`+${brief.more} more on Dashboard`, "xs", gray)]), paddingAll: "12px" }]
             : []),
@@ -257,33 +281,13 @@ export function flexMessage(brief: Brief, origin: string, assets: BriefAssets, f
         backgroundColor: paper,
       },
       footer: {
-        ...stack(
-          [
-            ...(brief.resinButton && assets.resinAction ? [{
-              type: "button", style: "secondary", height: "sm", color: "#E8EEF5",
-              action: postback(brief.resinButton, assets.resinAction),
-            }] : []),
-            ...(brief.hasPlans ? [{
-              type: "button", style: "primary", height: "sm", color: "#8D601F",
-              action: uri("Mark plan as done", planReviewPath),
-            }] : []),
-            {
-              ...text("Record drops in Inventory", "sm", "#79531B", true),
-              decoration: "underline",
-              margin: "lg",
-              action: uri("Inventory", "/inventory"),
-            },
-            {
-              type: "button",
-              style: "primary",
-              color: navy,
-              height: "sm",
-              margin: "lg",
-              action: uri("Open Dashboard", "/"),
-            },
-          ],
-          "sm",
-        ),
+        ...stack([
+          ...(quickActions.length ? [line(quickActions)] : []),
+          line([
+            control(uri("Inventory", "/inventory"), "#3B4D67", "#F6F8FC"),
+            control(uri("Open Dashboard", "/"), paper, "#193766"),
+          ]),
+        ], "sm"),
         backgroundColor: paper,
         paddingAll: "14px",
       },

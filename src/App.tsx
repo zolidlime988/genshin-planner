@@ -2,7 +2,8 @@ import { CraftingBreakdown, MaterialAssetImage, PageHeader, PortraitImage } from
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, NavigationType, useLocation, useMatches, useNavigate, useNavigationType } from "react-router-dom";
 import {
-  ArrowRight, CalendarBlank, Check, Compass, List, SidebarSimple, Trash, WarningCircle,
+  ArrowRight, CalendarBlank, Check, Compass, Drop, FloppyDisk, GlobeHemisphereEast, List,
+  SidebarSimple, SlidersHorizontal, Trash, UserCircle, WarningCircle,
 } from "@phosphor-icons/react";
 
 import type { ApiInventoryItem, ApiQueueItem, BootstrapResponse, CatalogResponse, PlanAction, PlanStatus } from "./shared/api";
@@ -555,6 +556,27 @@ function SettingsPage({ data, client, setNotice, refresh }: DataPageProps) {
   const { settings } = data;
   const [saving, setSaving] = useState(false);
   const otherProviders = data.dataStatus.providers.filter((p) => p.provider !== "lunaris");
+  const zones = useMemo(() => {
+    if (!Intl.supportedValuesOf) return [];
+    // Keep older saved aliases selectable even when the browser only lists a newer name.
+    const names = new Set(["UTC", settings.serverTimeZone, settings.displayTimeZone, ...Intl.supportedValuesOf("timeZone")]);
+    return [...names].map((value) => ({ value, label: value, keywords: value.replaceAll("_", " ") }));
+  }, [settings.serverTimeZone, settings.displayTimeZone]);
+  const zoneField = (name: "displayTimeZone" | "serverTimeZone", label: string) => zones.length
+    ? <div className="field-control">
+        <span className="field-label">{label}</span>
+        <Dropdown key={settings[name]} name={name} ariaLabel={label} defaultValue={settings[name]} options={zones}
+          disabled={saving} menuMinWidth={250} searchable searchPlaceholder="Find a city or timezone" />
+      </div>
+    : <label>{label}<input name={name} required defaultValue={settings[name]} /></label>;
+  const sourceTime = (iso: string | null) => {
+    if (!iso) return "No successful check yet";
+    const time = new Date(iso);
+    if (Number.isNaN(time.valueOf())) return iso;
+    return new Intl.DateTimeFormat("en-GB", {
+      timeZone: settings.displayTimeZone, dateStyle: "medium", timeStyle: "short",
+    }).format(time);
+  };
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (saving) return;
@@ -572,37 +594,57 @@ function SettingsPage({ data, client, setNotice, refresh }: DataPageProps) {
     catch (error) { setNotice({ tone: "error", message: error instanceof Error ? error.message : "Settings could not be saved." }); }
     finally { setSaving(false); }
   };
-  return <div className="data-page">
-    <PageHeader title="Settings" />
+  return <div className="data-page settings-page">
     <AccountPanel data={data} client={client}/>
-    {data.user.role === "admin" && <MasterSyncPanel client={client} zone={settings.displayTimeZone} onUpdated={refresh} />}
-    <h2 className="settings-subtitle">Forecast configuration</h2>
-    <form className="settings-form" onSubmit={(event) => { void save(event); }}>
-      <label>Adventure Rank<input name="adventureRank" type="number" min="1" max="60" defaultValue={settings.adventureRank} /></label>
-      <div className="field-control">
-        <span className="field-label">World Level</span>
-        <Dropdown name="worldLevel" ariaLabel="World Level" defaultValue={String(settings.worldLevel)} options={settingsWorldLevelOptions} disabled={saving} />
-      </div>
-      <div className="field-control">
-        <span className="field-label">Server region</span>
-        <Dropdown name="serverRegion" ariaLabel="Server region" defaultValue={settings.serverRegion} options={serverRegionOptions} disabled={saving} />
-      </div>
-      <label>Server timezone<input name="serverTimeZone" defaultValue={settings.serverTimeZone} /></label>
-      <label>Display timezone<input name="displayTimeZone" defaultValue={settings.displayTimeZone} /></label>
-      <label>Resin budget / day<input name="resinPerDay" type="number" min="0" max="360" defaultValue={settings.resinPerDay} /></label>
-      <label>Resin cap<input name="resinCap" type="number" min="160" max="200" defaultValue={settings.resinCap} /></label>
-      <label>Weekly discounted claims<input name="weeklyDiscountedClaims" type="number" min="0" max="3" defaultValue={settings.weeklyDiscountedClaims} /></label>
-      <label>Discounts remaining<input name="remainingDiscountedClaims" type="number" min="0" max="3" defaultValue={settings.remainingDiscountedClaims} /></label>
-      <label>Enka UID<input name="enkaUid" inputMode="numeric" defaultValue={settings.enkaUid ?? ""} /></label>
+    <form className="settings-form" aria-labelledby="forecast-title" onSubmit={(event) => { void save(event); }}>
+      <header className="account-title">
+        <span className="setting-icon"><SlidersHorizontal weight="duotone" size={23} aria-hidden /></span>
+        <h2 id="forecast-title">Forecast configuration</h2>
+      </header>
+      <section className="forecast-row" aria-labelledby="forecast-profile">
+        <h3 id="forecast-profile"><UserCircle weight="duotone" aria-hidden />Game profile</h3>
+        <div className="forecast-fields">
+          <label>Adventure Rank<input name="adventureRank" type="number" required min="1" max="60" defaultValue={settings.adventureRank} /></label>
+          <div className="field-control">
+            <span className="field-label">World Level</span>
+            <Dropdown key={settings.worldLevel} name="worldLevel" ariaLabel="World Level" defaultValue={String(settings.worldLevel)}
+              options={settingsWorldLevelOptions} disabled={saving} menuMinWidth={220} />
+          </div>
+          <label className="forecast-uid">Enka UID<input name="enkaUid" inputMode="numeric" pattern="[0-9]+" placeholder="Optional" defaultValue={settings.enkaUid ?? ""} /></label>
+        </div>
+      </section>
+      <section className="forecast-row" aria-labelledby="forecast-server">
+        <h3 id="forecast-server"><GlobeHemisphereEast weight="duotone" aria-hidden />Server &amp; time</h3>
+        <div className="forecast-fields forecast-zones">
+          <div className="field-control">
+            <span className="field-label">Server region</span>
+            <Dropdown name="serverRegion" ariaLabel="Server region" defaultValue={settings.serverRegion} options={serverRegionOptions} disabled={saving} />
+          </div>
+          {zoneField("serverTimeZone", "Server timezone")}
+          {zoneField("displayTimeZone", "Display timezone")}
+        </div>
+      </section>
+      <section className="forecast-row" aria-labelledby="forecast-resin">
+        <h3 id="forecast-resin"><Drop weight="duotone" aria-hidden />Resin &amp; claims</h3>
+        <div className="forecast-fields forecast-resin">
+          <label>Resin budget / day<input name="resinPerDay" type="number" required min="0" max="360" defaultValue={settings.resinPerDay} /></label>
+          <label>Resin cap<input name="resinCap" type="number" required min="160" max="200" defaultValue={settings.resinCap} /></label>
+          <label>Weekly discounted claims<input name="weeklyDiscountedClaims" type="number" required min="0" max="3" defaultValue={settings.weeklyDiscountedClaims} /></label>
+          <label>Discounts remaining<input name="remainingDiscountedClaims" type="number" required min="0" max="3" defaultValue={settings.remainingDiscountedClaims} /></label>
+        </div>
+      </section>
       <button className="primary" disabled={saving} aria-busy={saving || undefined}>
-        {saving && <Spinner size={16} />}
+        {saving ? <Spinner size={16} /> : <FloppyDisk aria-hidden />}
         {saving ? "Saving settings…" : "Save settings"}
       </button>
     </form>
+    {data.user.role === "admin" && <MasterSyncPanel client={client} zone={settings.displayTimeZone} onUpdated={refresh} />}
     {otherProviders.length > 0 && <section className="data-status"><h2>Other data sources</h2>
-      {otherProviders.map((p) => <p key={p.provider}>
-        <strong>{p.provider === "lunaris-character-list" ? "Character discovery" : p.provider}</strong> · {p.lastSuccessAt ?? "No successful check yet"}{p.lastError && ` · ${p.lastError}`}
-      </p>)}
+      {otherProviders.map((p) => <div key={p.provider}>
+        <strong>{p.provider === "lunaris-character-list" ? "Character discovery" : p.provider}</strong>
+        <span>{sourceTime(p.lastSuccessAt)}</span>
+        {p.lastError && <p>{p.lastError}</p>}
+      </div>)}
     </section>}
   </div>;
 }
