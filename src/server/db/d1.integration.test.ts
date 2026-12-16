@@ -88,6 +88,37 @@ it("persists Empty Resin for one account until Undo or the 04:00 server reset", 
   } finally { vi.useRealTimers(); await proxy.dispose(); }
 }, 30000);
 
+it("hides empty surplus inventory after completion and shows it again on undo", async () => {
+  const proxy = await getPlatformProxy<Env>({ persist: { path: resolve(await fixture(), "v3") } });
+  try {
+    const db = proxy.env.RESIN_DB;
+    const user = { id: "dev:demo@resin.runway", displayName: "Demo", provider: "DEV" as const, role: "user" as const };
+    const store = createD1Store(db);
+    const load = async () => await store.bootstrap(user) as BootstrapResponse;
+    await store.putInventory(user, "weekly-shogun", [0]);
+    await store.putInventory(user, "prosperity", [0, 0, 0]);
+    await store.putInventory(user, "104141", [0, 0, 0, 1]);
+    const before = await load();
+    expect(before.inventory["weekly-shogun"]).toEqual([0]);
+    expect(before.inventory.prosperity).toEqual([0, 0, 0]);
+    expect(before.inventoryItems.find(item => item.materialId === "weekly-shogun")?.needed[0]).toBeGreaterThan(0);
+
+    const ids = ["demo-shenhe"];
+    await store.planAction(user, { action: "complete", ids, revision: before.revision });
+    const completed = await load();
+    expect(completed.inventoryItems.map(item => item.materialId)).not.toContain("weekly-shogun");
+    expect(completed.inventoryItems.map(item => item.materialId)).not.toContain("prosperity");
+    expect(completed.inventory).not.toHaveProperty("weekly-shogun");
+    expect(completed.inventory).not.toHaveProperty("prosperity");
+    expect(completed.inventory["104141"]).toEqual([0, 0, 0, 1]);
+
+    await store.planAction(user, { action: "undo", ids, revision: completed.revision });
+    const restored = await load();
+    expect(restored.inventory).toEqual(before.inventory);
+    expect(restored.estimates).toEqual(before.estimates);
+  } finally { await proxy.dispose(); }
+}, 30000);
+
 it("checks tasks, completes and restores actual weapon instances without changing inventory in local D1", async () => {
   const root = await fixture();
   const proxy = await getPlatformProxy<Env>({ persist: { path: resolve(root, "v3") } });

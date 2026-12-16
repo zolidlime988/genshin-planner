@@ -1216,6 +1216,24 @@ describe("Resin Runway UI", () => {
     expect(sent).toContainEqual({ method: "PUT", path: "/api/inventory/prosperity", body: { amounts: [1, 7, 3] } });
   });
 
+  it("waits until focus leaves a cleared surplus card before removing it", async () => {
+    const user = userEvent.setup();
+    const gem = { ...dashboard.inventoryItems[0]!, materialId: "104151", name: "Vayuda Turquoise Sliver",
+      kind: "gem", owned: [0, 0, 0, 1], needed: [] };
+    const initial = { ...dashboard, inventory: { "104151": gem.owned }, inventoryItems: [gem] };
+    const cleared = { ...initial, inventory: {}, inventoryItems: [] };
+    render(<App initialData={initial} client={{ ...client, getBootstrap: async () => cleared }} />);
+    await user.click(within(screen.getByRole("navigation", { name: "Primary navigation" })).getByRole("link", { name: "Inventory" }));
+    await user.click(screen.getByLabelText("Vayuda Turquoise Sliver tier 4 owned"));
+    await user.keyboard("0{Tab}");
+    await screen.findByText("Vayuda Turquoise Sliver inventory saved.");
+    expect(sent).toContainEqual({ method: "PUT", path: "/api/inventory/104151", body: { amounts: [0, 0, 0, 0] } });
+    expect(screen.getByLabelText("Vayuda Turquoise Sliver tier 3 owned")).toHaveFocus();
+    await user.click(screen.getByRole("searchbox", { name: "Search inventory" }));
+    expect(screen.queryByText("Vayuda Turquoise Sliver")).not.toBeInTheDocument();
+    expect(screen.getByText("No matching results")).toBeVisible();
+  });
+
   it("keeps focus and typed values across tiers when saving updates Still needed order", async () => {
     const user = userEvent.setup();
     const gem = {

@@ -446,7 +446,12 @@ type DataPageProps = {
 
 function InventoryPage({ data, client, setNotice, refresh }: DataPageProps) {
   const inventoryGrid = useListMotion<HTMLDivElement>();
-  const [pinnedOrderIds, setPinnedOrderIds] = useState<ReadonlyArray<string> | null>(null);
+  const [pinned, setPinned] = useState<{ item: ApiInventoryItem; order: string[] } | null>(null);
+  const inventoryItems = useMemo(() => {
+    if (!pinned || data.inventoryItems.some(item => item.materialId === pinned.item.materialId)) return data.inventoryItems;
+    // Saving the last unit as zero can remove a card while the user is editing another tier.
+    return [...data.inventoryItems, { ...pinned.item, owned: pinned.item.owned.map(() => 0), needed: [] }];
+  }, [data.inventoryItems, pinned]);
   const sortOptions: ReadonlyArray<CollectionSortOption<ApiInventoryItem>> = [
     { value: "needed-desc", label: "Still needed · Highest", compare: (left, right) => tierOneEquivalent(right.needed) - tierOneEquivalent(left.needed) || compareText(materialName(left), materialName(right)) },
     { value: "needed-asc", label: "Still needed · Lowest", compare: (left, right) => tierOneEquivalent(left.needed) - tierOneEquivalent(right.needed) || compareText(materialName(left), materialName(right)) },
@@ -455,15 +460,14 @@ function InventoryPage({ data, client, setNotice, refresh }: DataPageProps) {
     { value: "owned-desc", label: "Owned · Highest", compare: (left, right) => sum(right.owned) - sum(left.owned) || compareText(materialName(left), materialName(right)) },
     { value: "owned-asc", label: "Owned · Lowest", compare: (left, right) => sum(left.owned) - sum(right.owned) || compareText(materialName(left), materialName(right)) },
   ];
-  const kinds = [...new Set(data.inventoryItems.map((item) => materialKindLabel(item.kind)))].sort(compareText);
+  const kinds = [...new Set(inventoryItems.map((item) => materialKindLabel(item.kind)))].sort(compareText);
   const filterOptions: ReadonlyArray<CollectionFilterOption<ApiInventoryItem>> = kinds.map((label) => ({ value: `kind:${label}`, label, group: "Material type", matches: (item) => materialKindLabel(item.kind) === label }));
-  const collection = useCollection(data.inventoryItems, { searchText: (item) => `${materialName(item)} ${materialKindLabel(item.kind)} ${item.kind}`, sortOptions, filterOptions, defaultSort: "needed-desc" });
+  const collection = useCollection(inventoryItems, { searchText: (item) => `${materialName(item)} ${materialKindLabel(item.kind)} ${item.kind}`, sortOptions, filterOptions, defaultSort: "needed-desc" });
   const displayedItems = useMemo(() => {
-    if (!pinnedOrderIds) return collection.items;
-    const byId = new Map(data.inventoryItems.map((entry) => [entry.materialId, entry]));
-    const pinned = pinnedOrderIds.map((id) => byId.get(id)).filter((entry): entry is ApiInventoryItem => entry !== undefined);
-    return pinned.length > 0 ? pinned : collection.items;
-  }, [collection.items, data.inventoryItems, pinnedOrderIds]);
+    if (!pinned) return collection.items;
+    const byId = new Map(inventoryItems.map((entry) => [entry.materialId, entry]));
+    return pinned.order.map((id) => byId.get(id)).filter((entry): entry is ApiInventoryItem => entry !== undefined);
+  }, [collection.items, inventoryItems, pinned]);
   const save = async (item: ApiInventoryItem, amounts: readonly number[]): Promise<boolean> => {
     try {
       await client.send("PUT", `/api/inventory/${item.materialId}`, { amounts });
@@ -488,11 +492,11 @@ function InventoryPage({ data, client, setNotice, refresh }: DataPageProps) {
         return <article
           key={item.materialId}
           onFocusCapture={() => {
-            setPinnedOrderIds((current) => current ?? collection.items.map((entry) => entry.materialId));
+            setPinned((current) => current ?? { item, order: collection.items.map((entry) => entry.materialId) });
           }}
           onBlurCapture={(event) => {
             if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
-            setPinnedOrderIds(null);
+            setPinned(null);
           }}
         >
           <MaterialAssetImage src={item.imageUrl} materialId={item.materialId} />

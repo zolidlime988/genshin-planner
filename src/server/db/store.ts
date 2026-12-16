@@ -19,6 +19,7 @@ const now = (): string => new Date().toISOString();
 const id = (): string => crypto.randomUUID();
 const json = (value: unknown): string => JSON.stringify(value);
 const parse = <T>(value: string): T => JSON.parse(value) as T;
+const hasQuantity = (amounts: readonly number[] | undefined) => amounts?.some(amount => amount > 0) ?? false;
 
 type Row = Record<string, unknown>;
 const all = async <T extends Row>(statement: D1PreparedStatement): Promise<T[]> => (await statement.all<T>()).results;
@@ -75,7 +76,7 @@ export function createD1Store(database: D1Database): ApiStore {
       all<{ version: string; source: string; capturedAt: string; immutable: number; id: string }>(database.prepare("SELECT id, version, source, captured_at AS capturedAt, immutable FROM captured_rate_sets ORDER BY captured_at DESC")),
     ]);
     const order: QueueOrder = queue?.mode === "manual" ? { mode: "manual", ids: parse<string[]>(queue.itemIds) } : { mode: "automatic" };
-    const inventory = Object.fromEntries(inventoryRows.map((row) => [row.materialId, parse<number[]>(row.amounts)]));
+    const inventoryByMaterial = new Map(inventoryRows.map((row) => [row.materialId, parse<number[]>(row.amounts)]));
     const [rows, weaponRows] = await Promise.all([
       all<{ entityId: string; requirements: string; releaseState: "released" | "prerelease"; metadata: string }>(database.prepare("SELECT requirements.entity_id AS entityId, requirements.requirements, characters.release_state AS releaseState, characters.metadata FROM requirement_sets AS requirements JOIN characters ON characters.id = requirements.entity_id WHERE requirements.entity_kind = 'character' AND requirements.active = 1")),
       all<{ entityId: string; requirements: string }>(database.prepare("SELECT entity_id AS entityId, requirements FROM requirement_sets WHERE entity_kind = 'weapon' AND active = 1")),
@@ -110,7 +111,7 @@ export function createD1Store(database: D1Database): ApiStore {
       checks: checks.map((row) => parse<DailyTask>(row.task)),
       resinEmptyToday: parse<{ emptyResinDay?: string }>(settings?.preferences ?? "{}").emptyResinDay === day,
       asOf, settings: { worldLevel: settings?.worldLevel ?? 8, adventureRank: settings?.adventureRank ?? 60, serverRegion: settings?.serverRegion ?? "Asia", serverTimeZone: settings?.serverTimeZone ?? "Asia/Bangkok", resinPerDay: settings?.resinPerDay ?? 180, resinCap: settings?.resinCap ?? 200, weeklyDiscountedClaims: settings?.weeklyDiscountedClaims ?? 3, remainingDiscountedClaims: settings?.remainingDiscountedClaims ?? 3, resetHour: 4 },
-      queue: order, inventory,
+      queue: order, inventory: Object.fromEntries(inventoryByMaterial),
       plans: resolvedPlans.filter((p) => active(p.status)).map((p) => ({
         id: p.id, characterId: p.characterId, priority: p.priority, orderIndex: p.orderIndex,
         current: p.current, target: p.target, ...(p.weapon ? { weapon: { owned: p.weapon } } : {}),
@@ -123,12 +124,13 @@ export function createD1Store(database: D1Database): ApiStore {
     const estimateById = new Map(estimate.plans.map((plan) => [plan.id, plan]));
     const enrichedPlans = alignRowsToOrder(resolvedPlans, estimate.queue.ids)
       .map((plan) => ({ ...plan, estimate: estimateById.get(plan.id) }));
-    const inventoryByMaterial = new Map(inventoryRows.map((row) => [row.materialId, parse<number[]>(row.amounts)]));
     const normalizedSettings = settings === undefined ? { worldLevel: 8, adventureRank: 60, serverRegion: "Asia", serverTimeZone: "Asia/Bangkok", displayTimeZone: "Asia/Bangkok", resinPerDay: 180, resinCap: 200, weeklyDiscountedClaims: 3, remainingDiscountedClaims: 3, enkaUid: null } : { worldLevel: settings.worldLevel, adventureRank: settings.adventureRank, serverRegion: settings.serverRegion, serverTimeZone: settings.serverTimeZone, displayTimeZone: settings.displayTimeZone, resinPerDay: settings.resinPerDay, resinCap: settings.resinCap, weeklyDiscountedClaims: settings.weeklyDiscountedClaims, remainingDiscountedClaims: settings.remainingDiscountedClaims, enkaUid: settings.enkaUid };
     const totalNeeded = estimate.plans.reduce<Record<string, number[]>>((result, plan) => { for (const [materialId, amounts] of Object.entries(plan.allocation.missing)) { const current = result[materialId] ?? []; result[materialId] = Array.from({ length: Math.max(current.length, amounts.length) }, (_, index) => (current[index] ?? 0) + (amounts[index] ?? 0)); } return result; }, {});
     const totalCrafted = estimate.plans.reduce<Record<string, number[]>>((result, plan) => { for (const [materialId, amounts] of Object.entries(plan.allocation.crafted ?? {})) { if (!amounts.some((amount) => amount > 0)) continue; const current = result[materialId] ?? []; result[materialId] = Array.from({ length: Math.max(current.length, amounts.length) }, (_, index) => (current[index] ?? 0) + (amounts[index] ?? 0)); } return result; }, {});
     const totalRequired = estimate.plans.reduce<Record<string, number[]>>((result, plan) => { for (const [materialId, amounts] of Object.entries(plan.requirements)) { const current = result[materialId] ?? []; result[materialId] = Array.from({ length: Math.max(current.length, amounts.length) }, (_, index) => (current[index] ?? 0) + (amounts[index] ?? 0)); } return result; }, {});
-    const inventoryItems = materials.filter((material) => inventoryByMaterial.has(material.materialId) || totalNeeded[material.materialId]?.some((amount) => amount > 0) || totalRequired[material.materialId]?.some((amount) => amount > 0)).map((material) => {
+    const inventoryItems = materials.filter(({ materialId }) =>
+      hasQuantity(inventoryByMaterial.get(materialId)) || hasQuantity(totalNeeded[materialId]) || hasQuantity(totalRequired[materialId])
+    ).map((material) => {
       const crafted = totalCrafted[material.materialId];
       return { materialId: material.materialId, name: material.name, kind: material.kind, imageUrl: materialLocalAssetUrl(material.imageUrl, material.materialId), owned: inventoryByMaterial.get(material.materialId) ?? [], needed: totalNeeded[material.materialId] ?? [], ...(crafted ? { crafted } : {}), source: { provider: null, channel: null, version: material.sourceStamp, sourceUrl: material.sourceUrl, fetchedAt: null, etag: null, lastModified: null, verification: null, placeholder: null } };
     });
