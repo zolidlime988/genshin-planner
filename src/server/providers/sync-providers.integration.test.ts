@@ -4,6 +4,70 @@ import { claimRun, syncHistory } from "../master-sync/runs";
 import { runMasterSync } from "../master-sync/runner";
 
 describe("full Lunaris master synchronization", () => {
+  it("revalidates old imports once, even when the upstream manifest has not changed", async () => {
+    const { db, sqlite } = syncTestDB(), feed = lunarisFeed();
+    const sync = async () => {
+      const { run } = await claimRun(db,"scheduled","cron");
+      await runMasterSync(db,run.id,{ fetcher:feed.fetcher });
+    };
+    await sync();
+    sqlite.exec(`UPDATE provider_snapshots SET verification='prerelease-progression-v1; old' WHERE channel='prerelease';
+      UPDATE characters SET metadata=json_set(metadata,'$.placeholder',1) WHERE id='10000001';
+      UPDATE requirement_sets SET active=0 WHERE entity_id='10000001'`);
+    feed.requests.length = 0;
+    await sync();
+    expect(feed.validators.at(-1)).toBe("");
+    expect(feed.requests).toContain("/data/7.0.0/charlist.json");
+    expect(sqlite.prepare("SELECT active FROM requirement_sets WHERE entity_id='10000001'").get()).toEqual({active:1});
+    expect(sqlite.prepare("SELECT metadata->>'placeholder' p FROM characters WHERE id='10000001'").get()).toEqual({p:0});
+    feed.requests.length = 0;
+    await sync();
+    expect(feed.requests).toEqual(["/data/version.json"]);
+    sqlite.close();
+  });
+
+  it("keeps both channels on a catalog 404 and retries the announced patch when the lists appear", async () => {
+    const { db, sqlite } = syncTestDB(), feed = lunarisFeed();
+    let missing = false;
+    const sync = async () => {
+      const {run} = await claimRun(db,"scheduled","cron");
+      await runMasterSync(db,run.id,{ fetcher: (url,init) =>
+        missing && typeof url === "string" && url.endsWith("list.json") ? Promise.resolve(new Response(null,{status:404})) : feed.fetcher(url,init) });
+    };
+    await sync();
+    const active = () => sqlite.prepare("SELECT entity_id,source_snapshot_id FROM requirement_sets WHERE active=1 ORDER BY entity_id").all();
+    const before = active();
+    Object.assign(feed.state,{version:"7.1.50",stamp:"two",promoted:true});
+    missing = true;
+    await expect(sync()).rejects.toThrow(/7\.1\.0 catalog unavailable for characters and weapons \(404\)/);
+    expect((await syncHistory(db)).runs[0]).toMatchObject({status:"failed",error:expect.stringContaining("next sync will retry")});
+    expect(active()).toEqual(before);
+    missing = false;
+    await sync();
+    expect(active()).toContainEqual({entity_id:"10000999",source_snapshot_id:"lunaris:7.1.0:two"});
+    expect((await syncHistory(db)).runs[0]?.summary).not.toContainEqual(expect.objectContaining({action:"deactivated"}));
+    sqlite.close();
+  });
+
+  it.each([200,404,503])("requires exact live grades when genshin-db returns no character (HTTP %i)", async (status) => {
+    const { db, sqlite } = syncTestDB(), feed = lunarisFeed();
+    feed.state.secondHero = true;
+    const { run } = await claimRun(db,"manual","settings");
+    await runMasterSync(db,run.id,{ fetcher: async (url,init) => {
+      if (typeof url !== "string") throw new Error("Expected a provider URL");
+      if (url.includes("/characters?")) return new Response(null,{status});
+      const response = await feed.fetcher(url,init);
+      if (!url.endsWith("/char/10000002.json")) return response;
+      const detail: { skills: { leveling: { books: Record<string,number> } } } = await response.json();
+      detail.skills.leveling.books = {110:63,111:9,112:114};
+      return Response.json(detail);
+    } });
+    expect(sqlite.prepare("SELECT entity_id FROM requirement_sets WHERE entity_kind='character' AND active=1 ORDER BY entity_id").all())
+      .toEqual([{entity_id:"10000001"},{entity_id:"10000999"}]);
+    expect(sqlite.prepare("SELECT metadata->>'placeholder' p FROM characters WHERE id='10000002'").get()).toEqual({p:1});
+    sqlite.close();
+  });
+
   it("flags material changes across snapshots and preserves them on a retry", async () => {
     const { db, sqlite } = syncTestDB(), feed = lunarisFeed();
     const sync = async () => {

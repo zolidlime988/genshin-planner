@@ -1,4 +1,4 @@
-// First playable patches by character ID, through version 7.2.
+// Historical debuts through 7.3. Later promotions are recorded at sync time.
 // Release history: https://senseos.gg/wiki/genshin-impact/characters/#release-order
 // Aloy first appeared on PlayStation in 2.1: https://genshin.hoyoverse.com/en/news/detail/104025
 // Miliastra Wonderland opened in Luna II: https://genshin.hoyoverse.com/en/news/detail/160456
@@ -198,8 +198,18 @@ const releaseVersions = new Map<string, string>([
 
   ["10000136", "7.2"], // Mitya
   ["10000137", "7.2"], // Valeriy
+
+  // New IDs between Lunaris /data/7.2.0/charlist.json and /data/7.3.0/charlist.json.
+  ["10000149", "7.3"], // Anastasya
+  ["10000147", "7.3"], // Danica
 ]);
 
-export function characterReleaseVersion(characterId: string, releaseState: string): string | null {
-  return releaseState === "released" ? releaseVersions.get(characterId) ?? null : null;
+export function characterReleaseVersion(characterId: string, releaseState: string, firstLiveVersion?: string | null): string | null {
+  if (releaseState !== "released") return null;
+  return releaseVersions.get(characterId) ?? /^(\d+\.\d+)(?:\.0)?$/.exec(firstLiveVersion ?? "")?.[1] ?? null;
+}
+
+/** Only a stable catalog can establish a new debut. Keep historical IDs pinned. */
+export function debutMetadata(characterId: string, liveVersion: string) {
+  return releaseVersions.has(characterId) ? {} : { firstLiveVersion: liveVersion };
 }

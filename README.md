@@ -38,7 +38,9 @@ Run `bun run sync:providers:local` to load the catalog and verified requirement 
 
 **Settings → Master data → Sync now** checks both Lunaris channels in a background workflow. Runs continue after leaving the page. Scheduled checks use the same importer every six hours at minute 17 UTC (01:17, 07:17, 13:17 and 19:17 in Bangkok). Vite dispatches these checks while the local dev server is running. After Worker deployment, Cloudflare Cron Triggers own the schedule; GitHub Actions remains manual-only.
 
-Sync history records the trigger, start time, duration, status, versions, result and committed changes by category, with example names. An unchanged manifest skips catalog downloads. A failed import keeps the previous verified snapshot, inventory and plans. Removed prerelease entries are archived and unverified costs stay unavailable. CLI runs share this history, except read-only dry runs. Lightweight character discovery is independent.
+Sync history records the trigger, start time, duration, status, versions, result and committed changes by category, with example names. An unchanged manifest skips catalog downloads once the snapshot uses the current progression rules. If Lunaris announces a patch before its catalogs are available, scheduled runs retry the catalog step. A failed import keeps the previous verified snapshot, inventory and plans. Removed prerelease entries are archived and unverified costs stay unavailable. CLI runs share this history, except read-only dry runs. Lightweight character discovery is independent.
+
+When a character moves to the live catalog, the importer checks the live Lunaris material quantities by grade against the canonical progression tables. The optional genshin-db character lookup can lag behind a release. The Planner can use verified live costs even while that lookup is empty. Characters and Planner share historical debut patches through 7.3. For later characters, both discovery and full sync preserve the first observed live patch across updates.
 
 ## Production checklist
 

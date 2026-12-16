@@ -4,7 +4,7 @@ import { activate, stageRows, unchanged } from "./activation";
 import { syncAssetsForStage, syncAssetsFromDb } from "./assets";
 import { type MasterDB, sql } from "./db";
 import { failRun, progress } from "./runs";
-import { inline, manifestUrl, prepareSnapshot, prereleaseCostRevision, timedFetch, type Checkpoint } from "./source";
+import { inline, manifestUrl, prepareSnapshot, progressionRevision, timedFetch, type Checkpoint } from "./source";
 
 export type RunOptions = { fetcher?: FetchLike; step?: Checkpoint; url?: string; force?: boolean; assets?: AssetStore };
 export async function runMasterSync(db: MasterDB, id: string, options: RunOptions = {}) {
@@ -18,7 +18,7 @@ export async function runMasterSync(db: MasterDB, id: string, options: RunOption
         JOIN provider_snapshots b ON b.provider=p.provider AND b.channel='prerelease' AND b.state='active'
         WHERE p.provider='lunaris' AND s.source_url=? AND b.verification LIKE ?
           AND NOT EXISTS (SELECT 1 FROM characters c WHERE c.source_snapshot_id IN (s.id,b.id)
-            AND c.release_state!='archived' AND c.material_guide IS NULL)`, url, `${prereleaseCostRevision};%`));
+            AND c.release_state!='archived' AND c.material_guide IS NULL)`, url, `${progressionRevision};%`));
       const previous = !options.force && state ? { ...(state.etag ? { etag: state.etag } : {}), ...(state.lastModified ? { lastModified: state.lastModified } : {}) } : undefined;
       const result = await fetchLunarisManifest(fetcher, url, previous);
       if (result.status === "unchanged" && !previous?.etag && !previous?.lastModified) throw new Error("Unexpected HTTP 304 without an active master snapshot");
@@ -48,7 +48,7 @@ export async function runMasterSync(db: MasterDB, id: string, options: RunOption
     });
   } catch (error) {
     const reason = error instanceof Error ? error.message : "";
-    const detail = /^(Lunaris (?:manifest|detail|catalog list|material list) request failed|genshin-db (?:character|material) request failed|No released character requirements passed verification|A Lunaris catalog is empty|Invalid Lunaris version)/.test(reason)
+    const detail = /^(Lunaris [\d.]+ catalog unavailable|Lunaris (?:manifest|detail|catalog list|material list) request failed|genshin-db (?:character|material) request failed|No released character requirements passed verification|A Lunaris catalog is empty|Invalid Lunaris version)/.test(reason)
       ? reason.slice(0,160) : "The provider data could not be fetched, verified, or saved.";
     await step("Recording sync failure", async () => { await failRun(db,id,detail); return false; });
     throw error;

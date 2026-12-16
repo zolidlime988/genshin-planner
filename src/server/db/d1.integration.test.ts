@@ -23,7 +23,7 @@ import { getCharacterMaterialGuide } from "./character-material-guide";
 import { d1MasterDB } from "../master-sync/db";
 import { claimRun, syncHistory } from "../master-sync/runs";
 import { runMasterSync } from "../master-sync/runner";
-import type { BootstrapResponse, PlanAction } from "../../shared/api";
+import type { BootstrapResponse, CatalogResponse, PlanAction } from "../../shared/api";
 
 const run = promisify(execFile);
 const roots: string[] = [];
@@ -227,6 +227,14 @@ it("discovers new prerelease characters without creating plans or replacing veri
     await db.prepare("UPDATE provider_sync_states SET last_success_at='2000', updated_at='2000' WHERE provider='lunaris-character-list'").run();
     expect(await discoverCharacters(db, async () => new Response("", { status: 503 }))).toEqual({ changed: false, offline: true });
     expect(await rows()).toEqual(prerelease);
+    for (const version of ["7.3.50", "7.4.50"]) {
+      await db.prepare("UPDATE provider_sync_states SET last_success_at='2000', updated_at='2000' WHERE provider='lunaris-character-list'").run();
+      await discoverCharacters(db, async (url) => Response.json(typeof url === "string" && url.endsWith("version.json")
+        ? { version, timestamp: "2", versions: [version] } : { "99990001": { name: "Anastasya" } }));
+      const updated = (await store.bootstrap(user) as BootstrapResponse).queue.find((p) => p.id === wish.id)!;
+      expect(updated).toMatchObject({ releaseVersion: "7.3", releaseState: "released", source: { placeholder: true } });
+      expect(updated.estimate.expectedResin).toBe(0);
+    }
     await db.prepare("UPDATE characters SET release_state='archived' WHERE id='99990002'").run();
     expect(await getCharacterMaterialGuide(db, "99990002")).toBeNull();
   } finally { await proxy.dispose(); }
@@ -284,6 +292,28 @@ it("publishes a full master and its change report together under actual D1 restr
     const second=await claimRun(db,"scheduled","cron");
     await runMasterSync(db,second.run.id,{fetcher:feed.fetcher});
     expect((await syncHistory(db)).runs[0]).toMatchObject({result:"unchanged",trigger:"scheduled",summary:[]});
+    // On release the auxiliary name lookup returns HTTP 200 with an empty body.
+    // The live cost set and newly available boss still belong to the existing plan.
+    await store.updatePlan(user,planId,{ target });
+    const saved = await workerDb.prepare("SELECT * FROM character_plans WHERE id=?").bind(planId).first();
+    const stock = await workerDb.prepare("SELECT * FROM inventory ORDER BY user_id,material_id").all();
+    for (const version of ["7.1.50", "7.2.50"]) {
+      Object.assign(feed.state, { version, stamp: version, unchanged: false, promoted: true });
+      const { run } = await claimRun(db,"scheduled","cron");
+      await runMasterSync(db,run.id,{fetcher:feed.fetcher});
+      const next = await store.bootstrap(user) as BootstrapResponse;
+      const plan = next.queue.find((p) => p.id === planId)!;
+      expect(plan).toMatchObject({ releaseState:"released", releaseVersion:"7.1", source:{placeholder:false},
+        current, target, estimate:{ allocationMissing:{"113095":[18]}, moraRequired:7_050_030 } });
+      expect(plan.estimate.expectedResin).toBeGreaterThan(0);
+      expect(plan.estimate.blockers.join(" ")).not.toMatch(/missing-canonical|boss-schedule-pending/);
+      expect(next.today.tasks.some((task) => task.materialId === "113095")).toBe(true);
+      expect(await getCharacterMaterialGuide(workerDb,"10000999")).toMatchObject({status:"verified",state:"released"});
+      const catalog = await store.catalogs() as CatalogResponse;
+      expect(catalog.characters.find((c) => c.id === "10000999")).toMatchObject({ releaseVersion:"7.1", releaseState:"released" });
+      expect(await workerDb.prepare("SELECT * FROM character_plans WHERE id=?").bind(planId).first()).toEqual(saved);
+      expect((await workerDb.prepare("SELECT * FROM inventory ORDER BY user_id,material_id").all()).results).toEqual(stock.results);
+    }
   } finally { await proxy.dispose(); }
 },25_000);
 

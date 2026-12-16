@@ -79,7 +79,13 @@ export function normalizeLunarisCatalogList(input: unknown, version: string, kin
 export async function fetchLunarisCatalogLists(fetcher: FetchLike, baseUrl: string, version: string): Promise<LunarisCatalogLists> {
   const root = `${baseUrl.replace(/\/$/, "")}/data/${version}`;
   const [characters, weapons] = await Promise.all([fetcher(`${root}/charlist.json`), fetcher(`${root}/weaponlist.json`)]);
-  if (!characters.ok || !weapons.ok) throw new Error(`Lunaris catalog list request failed (${characters.status}/${weapons.status})`);
+  if (!characters.ok || !weapons.ok) {
+    const missing = [characters.status === 404 && "characters", weapons.status === 404 && "weapons"].filter(Boolean);
+    if (missing.length && [characters, weapons].every((r) => r.ok || r.status === 404)) {
+      throw new Error(`Lunaris ${version} catalog unavailable for ${missing.join(" and ")} (404). The next sync will retry.`);
+    }
+    throw new Error(`Lunaris catalog list request failed for ${version} (characters ${characters.status}, weapons ${weapons.status})`);
+  }
   return { characters: normalizeLunarisCatalogList(await characters.json(), version, "character"), weapons: normalizeLunarisCatalogList(await weapons.json(), version, "weapon") };
 }
 
@@ -153,8 +159,8 @@ export function verifyLunarisProgressionTotals(costs: LunarisCharacterCosts, opt
     && costs.crown === talents.crown;
 }
 
-/** Rebuilds the prerelease material totals from canonical steps, including each grade separately. */
-export function reconstructLunarisPrereleaseCosts(costs: LunarisCharacterCosts) {
+/** Check each grade against the canonical progression, including Mora for previews. */
+export function reconstructLunarisCharacterCosts(costs: LunarisCharacterCosts, options: { ignoreMora?: boolean } = {}) {
   const families = { gem: costs.gem, boss: costs.boss, specialty: costs.specialty, enemy: costs.enemy,
     talentEnemy: costs.talentEnemy ?? {}, books: costs.books, weekly: costs.weekly };
   const widths = { gem: 4, boss: 1, specialty: 1, enemy: 3, talentEnemy: 3, books: 3, weekly: 1 };
@@ -168,14 +174,15 @@ export function reconstructLunarisPrereleaseCosts(costs: LunarisCharacterCosts) 
   })) return null;
   const counts = (family: Family, amounts: readonly number[], multiplier = 1) =>
     Object.fromEntries(ids(families[family]).map((id, index) => [`${family}:${id}`, amounts[index]! * multiplier]));
-  const aggregate = { mora: costs.mora, crown: costs.crown,
+  const mora = (amount: number) => options.ignoreMora ? {} : { mora: amount };
+  const aggregate = { ...mora(costs.mora), crown: costs.crown,
     ...Object.fromEntries(entries.flatMap(([family, group]) => Object.entries(group).map(([id, amount]) => [`${family}:${id}`, amount]))) };
   const xp = calculateCharacterRequirements({ level: 1, ascension: 0 }, { level: 90, ascension: 0 });
   const levels = [
-    { mora: xp.mora - lunarisLevel90MoraAdjustment },
-    ...CHARACTER_ASCENSION_V1.map((step) => ({ mora: step.mora, ...counts("gem", step.gem),
+    mora(xp.mora - lunarisLevel90MoraAdjustment),
+    ...CHARACTER_ASCENSION_V1.map((step) => ({ ...mora(step.mora), ...counts("gem", step.gem),
       ...counts("boss", [step.bossMaterial]), ...counts("specialty", [step.localSpecialty]), ...counts("enemy", step.enemyDrop) })),
-    ...TALENT_REQUIREMENTS_V1.map((step) => ({ mora: step.mora * 3, crown: step.crown * 3,
+    ...TALENT_REQUIREMENTS_V1.map((step) => ({ ...mora(step.mora * 3), crown: step.crown * 3,
       ...counts("books", step.talentBook, 3), ...counts("talentEnemy", step.enemyDrop, 3), ...counts("weekly", [step.weeklyMaterial], 3) })),
   ];
   const proof = { aggregate, levels };

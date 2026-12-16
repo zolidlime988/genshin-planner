@@ -7,7 +7,7 @@ import {
   normalizeLunarisManifest,
   normalizeLunarisMaterialList,
   parseLunarisVersionManifest,
-  reconstructLunarisPrereleaseCosts,
+  reconstructLunarisCharacterCosts,
   verifyLunarisProgressionTotals,
   verifyLunarisWeaponProgressionTotals,
 } from "./lunaris";
@@ -60,9 +60,9 @@ it("reconstructs the Lunaris Anastasya preview total and rejects the same sum wi
     speciality: {101273:168}, worldmonster: {112149:18,112150:30,112151:36},
   }, skills: { leveling: { books: {104365:9,104366:63,104367:114}, weekly: {113095:18},
     worldmonster: {112149:18,112150:66,112151:93}, crown: {104319:3} } } })!;
-  expect(reconstructLunarisPrereleaseCosts(costs)?.aggregate).toMatchObject({ "boss:113093":46, "weekly:113095":18, "books:104367":114 });
-  expect(reconstructLunarisPrereleaseCosts({ ...costs, books: {104365:63,104366:9,104367:114} })).toBeNull();
-  expect(reconstructLunarisPrereleaseCosts({ ...costs, books: {104365:9,104366:63,104369:114} })).toBeNull();
+  expect(reconstructLunarisCharacterCosts(costs)?.aggregate).toMatchObject({ "boss:113093":46, "weekly:113095":18, "books:104367":114 });
+  expect(reconstructLunarisCharacterCosts({ ...costs, books: {104365:63,104366:9,104367:114} })).toBeNull();
+  expect(reconstructLunarisCharacterCosts({ ...costs, books: {104365:9,104366:63,104369:114} })).toBeNull();
 });
 
 it("uses real list-map numeric keys as stable ids", () => {

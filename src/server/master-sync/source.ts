@@ -1,17 +1,20 @@
 import { fetchGenshinDbCharacter, fetchGenshinDbMaterial } from "../providers/genshin-db";
 import { buildMaterialGuide, readGuideParts } from "../providers/character-material-guide";
+import { debutMetadata } from "../providers/character-release-versions";
 import { releasedDomainWeekdays } from "../providers/domain-schedule-master";
 import { buildCharacterProgressionRecord, buildWeaponProgressionRecord, type ProviderMaterialRecord } from "../providers/progression-records";
 import {
   extractLunarisCharacterCosts, extractLunarisWeaponCosts, fetchLunarisCatalogLists, fetchLunarisMaterialList,
-  reconstructLunarisPrereleaseCosts, verifyLunarisProgressionTotals,
+  reconstructLunarisCharacterCosts, verifyLunarisProgressionTotals,
   type FetchLike, type LunarisCatalogListItem, type LunarisManifest,
 } from "../providers/lunaris";
-import { CRYO_TRAVELER_CHARACTER_ID, CRYO_TRAVELER_TALENT_BOOK_FAMILY_IDS, parseTravelerProfileId } from "../../shared/traveler";
+import { CRYO_TRAVELER_CHARACTER_ID, CRYO_TRAVELER_TALENT_BOOK_FAMILY_IDS, isGenericTravelerId, parseTravelerProfileId } from "../../shared/traveler";
 
 export const root = "https://api.lunaris.moe";
 export const manifestUrl = root + "/data/version.json";
-export const prereleaseCostRevision = "prerelease-progression-v1";
+// Invalidate the manifest cache once when the rules for building a snapshot change.
+export const progressionRevision = "character-progression-v2";
+export const catalogStep = "Reading released and prerelease catalogs";
 export type Checkpoint = <T>(name: string, work: () => Promise<T>) => Promise<T>;
 export const inline: Checkpoint = (_, work) => work();
 export const timedFetch: FetchLike = (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(15_000) });
@@ -49,26 +52,28 @@ async function inspect(fetcher: FetchLike, candidate: Candidate, version: string
   if (detail && kind === "character") {
     if (traveler) enrichment = { provider: "lunaris", travelerElement: traveler.label };
     else if (channel === "stable") {
-      try { enrichment = await fetchGenshinDbCharacter(fetcher, entry.name); }
-      catch (error) {
-        // Missing released-only enrichment is expected for newly published characters.
-        if (!(error instanceof Error && (error.message.endsWith("with 404") || error.name === "ZodError" || error instanceof SyntaxError))) throw error;
-      }
+      // Name lookups can be empty, stale or unavailable during patch rollout.
+      // Only Lunaris supplies the versioned material IDs and quantities.
+      const match = await fetchGenshinDbCharacter(fetcher, entry.name).catch(() => null);
+      if (match?.id === entry.stableId) enrichment = match;
     }
   }
-  const char = detail && (enrichment || channel === "prerelease") && kind === "character" && (!traveler || entry.stableId === CRYO_TRAVELER_CHARACTER_ID)
+  const cryoTraveler = entry.stableId === CRYO_TRAVELER_CHARACTER_ID;
+  const char = detail && kind === "character" && !isGenericTravelerId(entry.stableId) && (!traveler || cryoTraveler)
     ? extractLunarisCharacterCosts(detail) : null;
-  const prerelease = char && channel === "prerelease" ? reconstructLunarisPrereleaseCosts(char) : null;
+  const proof = char && !cryoTraveler ? reconstructLunarisCharacterCosts(char, { ignoreMora: channel === "stable" }) : null;
+  const verified = cryoTraveler && char && channel === "stable"
+    ? verifyLunarisProgressionTotals(char, { ignoreMora: true, characterId: entry.stableId })
+    : proof !== null;
   const weaponCosts = detail && kind === "weapon" && entry.rarity ? extractLunarisWeaponCosts(detail, entry.rarity) : null;
   return { ...candidate, guideParts: kind === "character" ? readGuideParts(detail, entry.stableId) : null, detailHash: detail ? hash(detail) : null, enrichmentHash: enrichment ? hash(enrichment) : null,
-    characterCosts: char && (channel === "prerelease" ? prerelease !== null : verifyLunarisProgressionTotals(char, { ignoreMora: true, characterId: entry.stableId })) ? char : null,
-    prerelease, weaponCosts };
+    characterCosts: verified ? char : null, prerelease: channel === "prerelease" ? proof : null, weaponCosts };
 }
 
 export async function prepareSnapshot(manifest: LunarisManifest, fetcher: FetchLike, step: Checkpoint = inline): Promise<Prepared> {
   const { liveVersion, prereleaseVersion } = manifest;
   if (![liveVersion, prereleaseVersion].every((v) => /^\d+\.\d+(?:\.\d+)?$/.test(v))) throw new Error("Invalid Lunaris version");
-  const candidates = await step("Reading released and prerelease catalogs", async () => {
+  const candidates = await step(catalogStep, async () => {
     const stable = await fetchLunarisCatalogLists(fetcher, root, liveVersion);
     const preview = liveVersion === prereleaseVersion ? stable : await fetchLunarisCatalogLists(fetcher, root, prereleaseVersion);
     if (![stable, preview].every((row) => row.characters.length && row.weapons.length)) throw new Error("A Lunaris catalog is empty");
@@ -133,10 +138,11 @@ export async function prepareSnapshot(manifest: LunarisManifest, fetcher: FetchL
     const catalog = channel === "stable" ? materials : prereleaseMaterials;
     const record = characterCosts ? buildCharacterProgressionRecord(characterCosts, catalog, days, { characterId: id }) :
       weaponCosts ? buildWeaponProgressionRecord(weaponCosts, catalog, days) : null;
-    const metadata = { detailHash, placeholder: !record, channel, ...(kind === "character"
-      ? { enrichmentHash, changeDetection: "stable-id+detail-hash", ...(traveler ? { travelerElement: traveler.label, travelerAvatarId: traveler.avatarId } : {}) }
-      : { changeDetection: "stable-numeric-id+detail-hash", rarityVerified: entry.rarity !== null }) };
     const releaseState = channel === "stable" ? "released" : "prerelease";
+    const metadata = { detailHash, placeholder: !record, channel, ...(kind === "character"
+      ? { enrichmentHash, changeDetection: "stable-id+detail-hash", ...(channel === "stable" ? debutMetadata(id, liveVersion) : {}),
+        ...(traveler ? { travelerElement: traveler.label, travelerAvatarId: traveler.avatarId } : {}) }
+      : { changeDetection: "stable-numeric-id+detail-hash", rarityVerified: entry.rarity !== null }) };
     const guide = guideParts ? buildMaterialGuide({characterId:id, name, state:releaseState, portraitUrl:assetUrl,
       version:channel === "stable" ? liveVersion : prereleaseVersion}, guideParts, channel === "stable" ? materials : previewMaterials, !!record) : null;
     rows.push({ kind, id, name, data: { channel, version, assetUrl, releaseState, ...(guide ? {guide} : {}), rarity: entry.rarity ?? 0, weaponType: entry.weaponType ?? "unknown", metadata } });
@@ -164,5 +170,5 @@ export async function prepareSnapshot(manifest: LunarisManifest, fetcher: FetchL
   }
   const total = (kind: Candidate["kind"]) => candidates.filter((c) => c.kind === kind && c.channel === "stable").length;
   return { rows, stableVerification: `lists+requirements:characters ${characters}/${total("character")}; weapons ${weapons}/${total("weapon")}`,
-    prereleaseVerification: `${prereleaseCostRevision}; details:${previewDetails}/${candidates.filter((c) => c.channel === "prerelease").length}; requirements:characters ${previewCharacters}; weapons ${previewWeapons}` };
+    prereleaseVerification: `${progressionRevision}; details:${previewDetails}/${candidates.filter((c) => c.channel === "prerelease").length}; requirements:characters ${previewCharacters}; weapons ${previewWeapons}` };
 }

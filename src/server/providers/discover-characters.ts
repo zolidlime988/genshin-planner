@@ -1,4 +1,5 @@
 import { fetchLunarisManifest, normalizeLunarisCatalogList } from "./lunaris";
+import { debutMetadata } from "./character-release-versions";
 
 const root = "https://api.lunaris.moe/data";
 const provider = "lunaris-character-list";
@@ -32,8 +33,8 @@ export async function discoverCharacters(db: D1Database, fetcher: typeof fetch =
     const [stable, preview] = await Promise.all([list(liveVersion), list(prereleaseVersion)]);
     const ids = new Set(stable.map((row) => row.stableId));
     const rows = [
-      ...stable.map((row) => ({ ...row, state: "released" })),
-      ...preview.filter((row) => !ids.has(row.stableId)).map((row) => ({ ...row, state: "prerelease" })),
+      ...stable.map((row) => ({ ...row, state: "released", metadata: { placeholder: true, ...debutMetadata(row.stableId, liveVersion) } })),
+      ...preview.filter((row) => !ids.has(row.stableId)).map((row) => ({ ...row, state: "prerelease", metadata: { placeholder: true } })),
     ];
     // Do not replace verified snapshots, touch plans, or infer costs from a name and portrait.
     const [write] = await db.batch([
@@ -41,8 +42,9 @@ export async function discoverCharacters(db: D1Database, fetcher: typeof fetch =
           source_url, metadata, created_at, updated_at)
         SELECT json_extract(value,'$.stableId'), json_extract(value,'$.name'), json_extract(value,'$.state'),
           json_extract(value,'$.version'), json_extract(value,'$.assetUrl'), ?2,
-          json_extract(value,'$.url'), '{"placeholder":true}', ?3, ?3 FROM json_each(?1) WHERE true
+          json_extract(value,'$.url'), value->'metadata', ?3, ?3 FROM json_each(?1) WHERE true
         ON CONFLICT(id) DO UPDATE SET name=excluded.name, release_state=excluded.release_state,
+          metadata=json_patch(excluded.metadata,characters.metadata),
           version=excluded.version, asset_url=excluded.asset_url, source_url=excluded.source_url, updated_at=excluded.updated_at
         WHERE characters.source_stamp = ?2 AND characters.source_snapshot_id IS NULL
           AND (characters.release_state != 'released' OR excluded.release_state = 'released')`)

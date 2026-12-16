@@ -38,7 +38,7 @@ const lostCost = `EXISTS (SELECT 1 FROM ${stage} s WHERE s.run_id=?1 AND s.kind=
 // D1 limits compound SELECT terms. Summarize each delta independently in
 // the same transaction, before any live records change.
 const deltas = [
-  catalogDelta("Characters", "character", "characters", [["old.asset_url","assetUrl"],["old.release_state","releaseState"],meta("detailHash"),meta("enrichmentHash"),meta("placeholder")],
+  catalogDelta("Characters", "character", "characters", [["old.asset_url","assetUrl"],["old.release_state","releaseState"],meta("detailHash"),meta("enrichmentHash"),meta("placeholder"),meta("firstLiveVersion")],
     "json_remove(old.material_guide,'$.sourceUrl','$.version') IS NOT json_remove(s.data->'guide','$.sourceUrl','$.version')"),
   catalogDelta("Weapons", "weapon", "weapons", [["old.asset_url","assetUrl"],["old.rarity","rarity"],["old.weapon_type","weaponType"],meta("channel"),meta("detailHash"),meta("placeholder"),meta("rarityVerified")]),
   catalogDelta("Materials", "material", "materials", [["old.kind","kind"],meta("imageUrl"),
@@ -80,7 +80,15 @@ export async function activate(
 ) {
   const now = stamp(), { manifest, etag, lastModified } = update;
   const stable = `lunaris:${manifest.liveVersion}:${manifest.timestamp}`, preview = `lunaris:${manifest.prereleaseVersion}:${manifest.timestamp}:prerelease`;
-  const commands = [guard(id), ...deltas.map((delta) => summarize(delta,id))];
+  const commands = [
+    guard(id),
+    // Carry the debut across later snapshots before comparing and publishing.
+    // The catalog version itself advances every patch for all characters.
+    sql(`UPDATE ${stage} AS s SET data=json_set(s.data,'$.metadata.firstLiveVersion',c.metadata->>'firstLiveVersion')
+      FROM characters c WHERE s.run_id=?1 AND s.kind='character' AND s.entity_id=c.id
+      AND c.metadata->>'firstLiveVersion' IS NOT NULL`, id),
+    ...deltas.map((delta) => summarize(delta,id)),
+  ];
   if (assetChange) {
     commands.push(sql(`UPDATE master_sync_runs SET summary=(SELECT json_group_array(json(item)) FROM (
       SELECT value AS item FROM json_each(master_sync_runs.summary) UNION ALL SELECT ?2)) WHERE id=?1`, id, JSON.stringify(assetChange)));
