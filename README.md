@@ -42,6 +42,8 @@ Run `bun run sync:providers:local` to load the catalog and verified requirement 
 
 Sync history records the trigger, start time, duration, status, versions, result and committed changes by category, with example names. An unchanged manifest skips catalog downloads once the snapshot uses the current progression rules. If Lunaris announces a patch before its catalogs are available, scheduled runs retry the catalog step. A failed import keeps the previous verified snapshot, inventory and plans. Removed prerelease entries are archived and unverified costs stay unavailable. CLI runs share this history, except read-only dry runs. Lightweight character discovery is independent.
 
+**Weekly Bosses** uses the live [Lunaris monster catalog](https://lunaris.moe/monster/29170101). Master sync matches weekly talent materials to monster reward IDs, falling back to an exact challenge name when reward IDs are missing. Phases with the same name and icon share one claim. New encounters appear in **All bosses** even before a plan needs them. Incomplete matches are retried and retain any previously confirmed source. Sync also backfills original monster icons into R2. Bundled icons cover the first 15 bosses while older saves wait for their first sync.
+
 When a character moves to the live catalog, the importer checks the live Lunaris material quantities by grade against the canonical progression tables. The optional genshin-db character lookup can lag behind a release. The Planner can use verified live costs even while that lookup is empty. Characters and Planner share historical debut patches through 7.3. For later characters, both discovery and full sync preserve the first observed live patch across updates.
 
 ## Production checklist

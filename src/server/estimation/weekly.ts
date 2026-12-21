@@ -16,11 +16,13 @@ export function weeklyOverview(day: string, settings: ApiSettings, checks: reado
     if (row.checked && row.kind === "weeklyBoss") claims.set(row.sourceId, row);
   }
   const grouped = new Map<string, Drop[]>();
+  const monsters = new Map<string, { name: string; icon: string }>();
   // Only real farming sources are claimable. A prerelease drop alone isn't a boss.
   for (const source of sources) {
     if (source.kind !== "weeklyBoss") continue;
     const materialId = source.weeklyMaterialId;
     const id = weeklySource(source.sourceId, materialId);
+    if (source.monster) monsters.set(id, source.monster);
     const material = materials.find((m) => m.materialId === materialId);
     if (!material) continue;
     const drops = grouped.get(id) ?? [];
@@ -31,9 +33,11 @@ export function weeklyOverview(day: string, settings: ApiSettings, checks: reado
   for (const id of claims.keys()) if (!grouped.has(id)) grouped.set(id, []);
   const bosses = Array.from(grouped, ([sourceId, drops]) => {
     const receipt = claims.get(sourceId);
-    const name = /^\d+$/.test(sourceId) ? drops[0]?.name ?? "Weekly boss" : sourceId;
+    const monster = monsters.get(sourceId);
+    const name = sourceId.startsWith("monster:") ? monster?.name ?? "Weekly boss"
+      : /^\d+$/.test(sourceId) ? drops[0]?.name ?? "Weekly boss" : sourceId;
     return {
-      sourceId, name, artwork: weeklyArtwork(sourceId), drops,
+      sourceId, name, artwork: weeklyArtwork(sourceId, monster?.icon), drops,
       ...(receipt && { claim: { id: receipt.id, day: receipt.day, resin: receipt.resin } }),
     };
   });

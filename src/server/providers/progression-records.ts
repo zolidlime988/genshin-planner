@@ -63,7 +63,7 @@ export function buildCharacterProgressionRecord(
       providerMaterial(catalog, enemyDrop, "enemy-drop", { kind: "nonResin", materialId: enemyDrop }),
       providerMaterial(catalog, talentEnemyDrop, "enemy-drop", { kind: "nonResin", materialId: talentEnemyDrop }),
       ...talentBookRows,
-      providerMaterial(catalog, weeklyMaterial, "weekly-drop", { kind: "weeklyBoss", sourceId: weeklyMaterial, weeklyMaterialId: weeklyMaterial, adventureRank: 55 }),
+      providerMaterial(catalog, weeklyMaterial, "weekly-drop"),
     ];
     if (materialRows.some((row) => row === null)) return null;
     const mora = catalog.get("202"); const crown = catalog.get("104319");
@@ -88,7 +88,7 @@ export function buildCharacterProgressionRecord(
     providerMaterial(catalog, enemyDrop, "enemy-drop", { kind: "nonResin", materialId: enemyDrop }),
     ...(talentEnemyDrop === enemyDrop ? [] : [providerMaterial(catalog, talentEnemyDrop, "enemy-drop", { kind: "nonResin", materialId: talentEnemyDrop })]),
     providerMaterial(catalog, talentBook, "talent-book", weekdays === null ? undefined : { kind: "mastery", materialId: talentBook, difficulty: 45, weekdays }),
-    providerMaterial(catalog, weeklyMaterial, "weekly-drop", { kind: "weeklyBoss", sourceId: weeklyMaterial, weeklyMaterialId: weeklyMaterial, adventureRank: 55 }),
+    providerMaterial(catalog, weeklyMaterial, "weekly-drop"),
   ];
   if (materialRows.some((row) => row === null)) return null;
   const mora = catalog.get("202"); const crown = catalog.get("104319");

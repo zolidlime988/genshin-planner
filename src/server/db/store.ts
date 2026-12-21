@@ -94,8 +94,19 @@ export function createD1Store(database: D1Database): ApiStore {
     const characterRequirements = rows.flatMap((row) => {
       try { const value = parse<{ mappings: EstimateBootstrapInput["characterRequirements"][number]["mappings"]; prerelease?: EstimateBootstrapInput["characterRequirements"][number]["prerelease"] }>(row.requirements); return [{ characterId: row.entityId, releaseState: row.releaseState, mappings: value.mappings, ...(value.prerelease === undefined ? {} : { prerelease: value.prerelease }) }]; } catch { return []; }
     });
+    const bossByDrop = new Map<string, string>();
     const sources = sourceRows.flatMap((row) => {
-      try { const source = parse<{ source?: EstimateBootstrapInput["sources"][number] | null }>(row.metadata).source; return source == null ? [] : [source]; } catch { return []; }
+      try {
+        const { source } = parse<{ source?: EstimateBootstrapInput["sources"][number] | null }>(row.metadata);
+        if (!source) return [];
+        if (source.kind === "weeklyBoss") {
+          const boss = weeklySource(source.sourceId, source.weeklyMaterialId);
+          // Old snapshots used the drop ID as a source. Unresolved drops cannot each get a claim.
+          if (boss === source.weeklyMaterialId && /^\d+$/.test(boss)) return [];
+          bossByDrop.set(source.weeklyMaterialId, boss);
+        }
+        return [source];
+      } catch { return []; }
     });
     const weaponRequirements = weaponRows.flatMap((row) => { try { return [{ weaponId: row.entityId, mappings: parse<{ mappings: EstimateBootstrapInput["weaponRequirements"][number]["mappings"] }>(row.requirements).mappings }]; } catch { return []; } });
     const asOf = now();
@@ -104,7 +115,9 @@ export function createD1Store(database: D1Database): ApiStore {
     const checks = await all<{ task: string }>(database.prepare("SELECT task FROM daily_task_checks WHERE user_id = ? AND game_day BETWEEN ? AND ? ORDER BY game_day, task_id").bind(user.id, week, day));
     const weekChecks = checks.map((row) => {
       const task = parse<DailyTask>(row.task);
-      return task.kind === "weeklyBoss" ? { ...task, sourceId: weeklySource(task.sourceId, task.materialId) } : task;
+      return task.kind === "weeklyBoss"
+        ? { ...task, sourceId: bossByDrop.get(task.materialId) ?? weeklySource(task.sourceId, task.materialId) }
+        : task;
     });
     const preferences = parse<{ emptyResinDay?: string; discountSetAt?: string }>(settings?.preferences ?? "{}");
     const limit = settings?.weeklyDiscountedClaims ?? 3;
@@ -199,11 +212,12 @@ export function createD1Store(database: D1Database): ApiStore {
     const weekly = weeklyOverview(day, normalizedSettings, weekChecks, sources, materials);
     const today = { ...estimate.today, tasks: estimate.today.tasks.map((task) => {
       const material = materials.find((row) => row.materialId === task.materialId);
-      if (!material && task.kind === "weeklyBoss" && task.sourceId === task.materialId) {
-        const boss = weekly.bosses.find((row) => row.sourceId === task.sourceId);
-        return { ...task, materialName: boss?.name ?? task.sourceId, imageUrl: boss?.drops[0]?.imageUrl ?? null };
+      const boss = task.kind === "weeklyBoss" && weekly.bosses.find((row) => row.sourceId === task.sourceId);
+      if (boss && !material && task.sourceId === task.materialId) {
+        return { ...task, sourceName: boss.name, materialName: boss.name, imageUrl: boss.drops[0]?.imageUrl ?? null };
       }
-      return { ...task, materialName: material?.name ?? task.materialId, imageUrl: materialLocalAssetUrl(material?.imageUrl, task.materialId) };
+      return { ...task, ...(boss && { sourceName: boss.name }),
+        materialName: material?.name ?? task.materialId, imageUrl: materialLocalAssetUrl(material?.imageUrl, task.materialId) };
     }) };
     const state: BootstrapResponse = {
       revision, today, weekly, user, settings: normalizedSettings,

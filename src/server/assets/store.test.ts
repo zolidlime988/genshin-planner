@@ -1,8 +1,10 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { assetKeyFromUrl, materialLocalAssetUrl, remoteCandidatesForAsset, toLocalAssetUrl } from "../../shared/assets";
 import { lunarisFeed, syncTestDB } from "../../test/master-sync-fixtures";
 import { claimRun, syncHistory } from "../master-sync/runs";
 import { runMasterSync } from "../master-sync/runner";
+import { weeklyArtwork, weeklyMonsterIds, weeklySource } from "../providers/weekly-sources";
 import { memoryAssetStore, serveAssetResponse } from "./store";
 
 describe("same-origin asset mapping and serving", () => {
@@ -28,6 +30,38 @@ describe("same-origin asset mapping and serving", () => {
       "https://enka.network/ui/UI_ItemIcon_202.png",
       "https://static.nanoka.cc/assets/gi/UI_ItemIcon_202.webp",
     ]);
+  });
+
+  it("pairs weekly rewards with the correct Lunaris monster, keeping the two Doctors distinct", () => {
+    expect(weeklyArtwork(weeklySource("113095", "113095"))).toBe("/api/assets/monster/UI_MonsterIcon_Metatron");
+    expect(weeklyArtwork(weeklySource("113082", "113082"))).toBe("/api/assets/monster/UI_MonsterIcon_Dotorre_Moon");
+    expect(weeklyArtwork(weeklySource("113088", "113088"))).toBe("/api/assets/monster/UI_MonsterIcon_DrData");
+    expect(weeklyMonsterIds.get("UI_MonsterIcon_Ptahur_Devourer")).toBe(29090101);
+    expect(weeklyArtwork("Unknown")).toBeNull();
+  });
+
+  it("serves the bundled game icons before the first sync and uses R2 once populated", async () => {
+    const store = memoryAssetStore();
+    expect(weeklyMonsterIds.size).toBe(15);
+    for (const [icon, id] of weeklyMonsterIds) {
+      const key = `monster/${icon}`;
+      const upstream = `https://api.lunaris.moe/data/assets/monstericon/${icon}.webp`;
+      expect(remoteCandidatesForAsset(key)).toEqual([upstream]);
+      expect(assetKeyFromUrl(upstream)).toBe(key);
+      expect(toLocalAssetUrl(upstream)).toBe(`/api/assets/${key}`);
+      const request = new Request(`https://app.test/api/assets/${key}`);
+      const response = await serveAssetResponse(request, store, "monster", icon);
+      expect(response.status).toBe(302);
+      expect(response.headers.get("location")).toBe(`/assets/weekly/${id}.webp`);
+      const file = readFileSync(`public/assets/weekly/${id}.webp`);
+      expect(String.fromCharCode(...file.subarray(8, 12))).toBe("WEBP");
+      await store.put(key, Uint8Array.from(file).buffer, "image/webp");
+      const synced = await serveAssetResponse(request, store, "monster", icon);
+      expect(synced.status).toBe(200);
+      expect(synced.headers.get("content-type")).toBe("image/webp");
+    }
+    const missing = await serveAssetResponse(new Request("https://app.test"), store, "monster", "Unknown");
+    expect(missing.status).toBe(404);
   });
 
   it("serves stored assets with immutable cache headers, ETag revalidation, and strict key validation", async () => {
@@ -111,6 +145,8 @@ describe("master sync artwork mirroring", () => {
     expect(storedKeys.has("avatar/UI_AvatarIcon_Stable")).toBe(true);
     expect(storedKeys.has("splash/UI_Gacha_AvatarImg_Stable")).toBe(true);
     expect(storedKeys.has("weapon/UI_EquipIcon_Sword_Stable")).toBe(true);
+    expect([...storedKeys].filter((key) => key.startsWith("monster/"))).toHaveLength(15);
+    expect(storedKeys.has("monster/UI_MonsterIcon_Metatron")).toBe(true);
     expect(storedKeys.has("item/UI_ItemIcon_202")).toBe(true);
     expect(storedKeys.has("item/UI_ItemIcon_104003")).toBe(true);
     expect((await assets.get("item/UI_ItemIcon_202"))?.contentType).toBe("image/png");

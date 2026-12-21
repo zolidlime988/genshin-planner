@@ -3,6 +3,7 @@ import type { SyncChange } from "../../shared/master-sync";
 import type { CharacterMaterialGuide } from "../../shared/material-guide";
 import type { AssetStore } from "../assets/store";
 import type { FetchLike } from "../providers/lunaris";
+import { weeklyMonsterIds } from "../providers/weekly-sources";
 import { type MasterDB, sql } from "./db";
 import { inline, type Checkpoint, type StageRow } from "./source";
 
@@ -46,15 +47,18 @@ function registerGuideAssets(target: AssetCandidateMap, guide: CharacterMaterial
   }
 }
 
-function registerVirtualAssets(target: AssetCandidateMap): void {
+function registerFixedAssets(target: AssetCandidateMap): void {
   for (const icon of VIRTUAL_MATERIAL_ICONS.values()) {
     registerAssetUrl(target, `/api/assets/item/${icon}`);
+  }
+  for (const icon of weeklyMonsterIds.keys()) {
+    registerAssetUrl(target, `/api/assets/monster/${icon}`);
   }
 }
 
 export async function collectAssetsFromDb(db: MasterDB): Promise<AssetCandidateMap> {
   const assets: AssetCandidateMap = new Map();
-  registerVirtualAssets(assets);
+  registerFixedAssets(assets);
 
   const [characters, weapons, materials] = await Promise.all([
     db.rows<{ assetUrl: string | null; guide: string | null }>(
@@ -63,8 +67,9 @@ export async function collectAssetsFromDb(db: MasterDB): Promise<AssetCandidateM
     db.rows<{ assetUrl: string | null }>(
       sql("SELECT asset_url AS assetUrl FROM weapons WHERE COALESCE(json_extract(metadata, '$.channel'), '') != 'archived'"),
     ),
-    db.rows<{ id: string; imageUrl: string | null }>(
-      sql("SELECT id, json_extract(metadata, '$.imageUrl') AS imageUrl FROM materials WHERE active = 1"),
+    db.rows<{ id: string; imageUrl: string | null; monsterIcon: string | null }>(
+      sql(`SELECT id, json_extract(metadata, '$.imageUrl') AS imageUrl,
+        json_extract(metadata, '$.source.monster.icon') AS monsterIcon FROM materials WHERE active = 1`),
     ),
   ]);
 
@@ -82,6 +87,7 @@ export async function collectAssetsFromDb(db: MasterDB): Promise<AssetCandidateM
     registerAssetUrl(assets, row.assetUrl);
   }
   for (const row of materials) {
+    if (row.monsterIcon) registerAssetUrl(assets, `/api/assets/monster/${row.monsterIcon}`);
     registerAssetUrl(assets, row.imageUrl);
     if (!row.imageUrl && /^\d{1,12}$/.test(row.id)) {
       registerAssetUrl(assets, `/api/assets/item/UI_ItemIcon_${row.id}`);
@@ -92,7 +98,7 @@ export async function collectAssetsFromDb(db: MasterDB): Promise<AssetCandidateM
 
 export function collectAssetsFromStageRows(rows: readonly StageRow[]): AssetCandidateMap {
   const assets: AssetCandidateMap = new Map();
-  registerVirtualAssets(assets);
+  registerFixedAssets(assets);
   for (const row of rows) {
     if (row.kind === "character") {
       if (typeof row.data.assetUrl === "string") registerAssetUrl(assets, row.data.assetUrl);
@@ -100,7 +106,9 @@ export function collectAssetsFromStageRows(rows: readonly StageRow[]): AssetCand
     } else if (row.kind === "weapon") {
       if (typeof row.data.assetUrl === "string") registerAssetUrl(assets, row.data.assetUrl);
     } else if (row.kind === "material") {
-      const metadata = row.data.metadata as { imageUrl?: string | null } | undefined;
+      const metadata = row.data.metadata as { imageUrl?: string | null; source?: { monster?: { icon: string } } } | undefined;
+      const monsterIcon = metadata?.source?.monster?.icon;
+      if (monsterIcon) registerAssetUrl(assets, `/api/assets/monster/${monsterIcon}`);
       registerAssetUrl(assets, metadata?.imageUrl);
       if (!metadata?.imageUrl && /^\d{1,12}$/.test(row.id)) {
         registerAssetUrl(assets, `/api/assets/item/UI_ItemIcon_${row.id}`);

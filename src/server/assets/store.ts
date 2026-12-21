@@ -1,4 +1,5 @@
 import { parseAssetKey } from "../../shared/assets";
+import { weeklyMonsterIds } from "../providers/weekly-sources";
 
 export type StoredAsset = Readonly<{
   body: ReadableStream | ArrayBuffer;
@@ -81,12 +82,19 @@ export async function serveAssetResponse(
   if (!parsed) {
     return Response.json({ error: { code: "INVALID_ASSET", message: "Invalid asset key." } }, { status: 400 });
   }
-  if (!store) {
-    return Response.json({ error: { code: "ASSETS_UNAVAILABLE", message: "Asset storage is not configured." } }, { status: 503 });
-  }
   const key = `${parsed.category}/${parsed.name}`;
-  const asset = await store.get(key);
+  const asset = await store?.get(key);
   if (!asset) {
+    // Newly deployed icons are available before the next scheduled R2 backfill.
+    const monsterId = parsed.category === "monster" && weeklyMonsterIds.get(parsed.name);
+    if (monsterId) {
+      return new Response(null, { status: 302, headers: {
+        Location: `/assets/weekly/${monsterId}.webp`, "Cache-Control": "no-store",
+      } });
+    }
+    if (!store) {
+      return Response.json({ error: { code: "ASSETS_UNAVAILABLE", message: "Asset storage is not configured." } }, { status: 503 });
+    }
     return new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } });
   }
 

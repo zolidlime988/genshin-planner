@@ -93,35 +93,66 @@
 }
 .boss-card:focus { outline: 2px solid var(--focus); outline-offset: 3px; }
 .boss-banner {
+  --boss-tint: #436893;
+  --portrait-size: clamp(82px, 19cqi, 136px);
   isolation: isolate;
   position: relative;
+  overflow: hidden;
   display: flex;
   align-items: center;
-  min-height: 24cqi;
-  background: var(--midnight);
-  padding: 15px 4.5cqi;
+  justify-content: space-between;
+  gap: 4cqi;
+  background: radial-gradient(ellipse 79% 150% at 85% 85%, var(--boss-tint), transparent), var(--midnight);
+  padding: clamp(12px, 2.5cqi, 18px) 6cqi clamp(12px, 2.5cqi, 18px) 4.5cqi;
 }
-.boss-banner img {
+.boss-banner:is([data-source="Signora"], [data-source="The Knave"], [data-source="Childe"]) { --boss-tint: #893848; }
+.boss-banner:is([data-source="Azhdaha"], [data-source="The Game Before the Gate"]) { --boss-tint: #936036; }
+.boss-banner:is([data-source="Shouki no Kami"], [data-source="Guardian of Eternity"], [data-source="Lord of Eroded Primal Fire"]) { --boss-tint: #674693; }
+.boss-banner:is([data-source="Stormterror"], [data-source="Il Dottore"], [data-source="Matrix of Eternally Transcendent Algorithms"]) { --boss-tint: #28757c; }
+.boss-banner[data-source="Guardian of Apep's Oasis"] { --boss-tint: #477043; }
+.boss-portrait {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  flex: 0 0 var(--portrait-size);
+  aspect-ratio: 1;
+  background: #08112866;
+  border-radius: 14%;
+  border: 1px solid #ffe8bca6;
+  box-shadow: 0 3px 14px #050e2040;
+}
+.boss-portrait > svg { color: var(--gold); font-size: calc(var(--portrait-size) * .5); }
+.boss-portrait::before, .boss-portrait::after {
+  content: "";
   position: absolute;
   z-index: -1;
-  inset: 0;
+  inset: -17%;
+  border: 1px solid #ffeac33d;
+  rotate: 45deg;
+}
+.boss-portrait::after {
+  inset: -33%;
+  border-radius: 50%;
+  box-shadow: 0 0 0 6px #ffffff07, 0 0 0 7px #ffeac324;
+}
+.boss-portrait img {
+  display: block;
   width: 100%;
   height: 100%;
-  object-fit: cover;
-  object-position: 70% center;
+  border-radius: inherit;
+  object-fit: contain;
 }
 .boss-banner h2 {
-  max-width: 50%;
-  font-size: clamp(20px, 5.25cqi, 34px);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: clamp(19px, 5cqi, 32px);
   color: white;
-  line-height: 1.07;
+  line-height: 1.12;
   letter-spacing: -.018em;
   font-weight: 680;
-  text-shadow: 0 1px 5px #071a30bb;
   text-wrap: balance;
 }
-.boss-banner h2:where(:not(:only-child)) { overflow-wrap: normal; }
-.boss-card:has(.boss-banner h2:only-child) h2 { max-width: 100%; }
 .boss-needs, .boss-drops {
   flex: 1;
   display: grid;
@@ -185,8 +216,7 @@
 .weekly-page > .infinite-scroll-footer:empty { display: none; }
 
 @container (max-width: 445px) {
-  .boss-banner { min-height: 118px; }
-  .boss-banner h2 { font-size: clamp(17px, 5.2cqi, 24px); max-width: 56%; }
+  .boss-banner h2 { font-size: clamp(17px, 5.2cqi, 23px); }
   .boss-need { grid-template-columns: 30% 1fr; }
   .boss-character { flex-direction: column; text-align: center; gap: 4px; }
   .boss-character .plan-portrait { width: 48px; height: 48px; border-radius: 9px; }
@@ -202,7 +232,6 @@
   .boss-material .material-art { width: 32px; height: 32px; }
   .boss-claimed, .boss-actions > button, .boss-price { font-size: 13px; gap: 4px; }
   .boss-actions > .subtle-button { padding-inline: 8px; }
-  .boss-banner h2 { max-width: 62%; }
 }
 @media (max-width: 850px) {
   .boss-grid { grid-template-columns: minmax(0, 1fr); gap: 16px; }

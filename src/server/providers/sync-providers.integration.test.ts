@@ -4,6 +4,36 @@ import { claimRun, syncHistory } from "../master-sync/runs";
 import { runMasterSync } from "../master-sync/runner";
 
 describe("full Lunaris master synchronization", () => {
+  it("retries missing weekly rewards on the same patch without inventing claims or losing verified ones", async () => {
+    const { db, sqlite } = syncTestDB(), feed = lunarisFeed();
+    let missing = true;
+    const sync = async () => {
+      const { run } = await claimRun(db, "scheduled", "cron");
+      await runMasterSync(db, run.id, { fetcher: (url, init) => {
+        if (missing && typeof url === "string" && url.endsWith("/monster/29030101.json")) {
+          return Promise.resolve(Response.json({ subType: "CODEX_SUBTYPE_BOSS", icon: "UI_MonsterIcon_Tartaglia", rewards: [] }));
+        }
+        return feed.fetcher(url, init);
+      } });
+    };
+    const source = () => sqlite.prepare(`SELECT metadata->>'$.source.sourceId' boss,
+      metadata->>'verification' verification FROM materials WHERE id='113'`).get();
+    await sync();
+    expect(source()).toEqual({ boss: null, verification: "pending-weekly-source" });
+    missing = false;
+    await sync();
+    expect(feed.validators.at(-1)).toBe("");
+    expect(source()).toEqual({ boss: "monster:29030101", verification: "provider-id+canonical-source" });
+    feed.requests.length = 0;
+    await sync();
+    expect(feed.requests).toEqual(["/data/version.json"]);
+    feed.state.stamp = "two";
+    missing = true;
+    await sync();
+    expect(source()).toEqual({ boss: "monster:29030101", verification: "pending-weekly-source" });
+    sqlite.close();
+  });
+
   it("revalidates old imports once, even when the upstream manifest has not changed", async () => {
     const { db, sqlite } = syncTestDB(), feed = lunarisFeed();
     const sync = async () => {

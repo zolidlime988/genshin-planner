@@ -37,6 +37,17 @@ export function lunarisFeed() {
     }
     if (url.pathname.endsWith("charlist.json")) return json({ "10000001": { name: state.hero }, ...(state.secondHero ? { "10000002": { name: "Second Hero" } } : {}), ...((beta && state.preview) || state.promoted ? { "10000999": { name: "Prerelease Hero" } } : {}) });
     if (url.pathname.endsWith("weaponlist.json")) return json({ "11001": { name: "Stable Sword", rarity: 5, weaponType: "sword" }, ...(beta && state.preview ? { "11099": { name: "Prerelease Sword", rarity: 5 } } : {}) });
+    if (url.pathname.endsWith("monsterlist.json")) return json({
+      "29030101": { subType: "CODEX_SUBTYPE_BOSS", enName: "Childe", icon: "UI_MonsterIcon_Tartaglia" },
+      ...(state.promoted && { "29170101": { subType: "CODEX_SUBTYPE_BOSS",
+        enName: "Matrix of Eternally Transcendent Algorithms", icon: "UI_MonsterIcon_Metatron" } }),
+    });
+    if (url.pathname.endsWith("/monster/29030101.json")) return json({
+      subType: "CODEX_SUBTYPE_BOSS", icon: "UI_MonsterIcon_Tartaglia", rewards: [113],
+    });
+    if (url.pathname.endsWith("/monster/29170101.json")) return json({
+      subType: "CODEX_SUBTYPE_BOSS", icon: "UI_MonsterIcon_Metatron", rewards: [113094, 113095, 113096],
+    });
     if (url.pathname.includes("/char/")) {
       if (state.fail) return new Response(null,{status:503});
       return json(state.invalidChar || (state.invalidSecond && url.pathname.endsWith("/10000002.json")) ? {} : { ascension: { "202": 7049900, exp:{104003:418}, elemental: { 101:1,102:9,103:9,104:6 }, elitemonster:{105:46}, speciality:{106:168}, worldmonster:{107:18,108:30,109:36} },

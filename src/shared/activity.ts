@@ -10,9 +10,9 @@ const sourceNames = {
 };
 export function activityName(task: ApiDailyTask) {
   const boss = task.kind === "weeklyBoss" || task.kind === "eliteBoss";
-  const name = /[A-Z]/.test(task.sourceId)
+  const name = task.sourceName ?? (/[A-Z]/.test(task.sourceId)
     ? task.sourceId
-    : task.sourceId.replace(/[-_]/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+    : task.sourceId.replace(/[-_]/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()));
   return sourceNames[task.kind] + (boss && !/^\d+$/.test(name) && name !== task.materialName ? ` · ${name}` : "");
 }
 

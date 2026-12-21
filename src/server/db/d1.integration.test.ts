@@ -15,6 +15,8 @@ import { createHmac } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { getPlatformProxy } from "wrangler";
 import { createD1Store } from "./store";
+import { memoryAssetStore } from "../assets/store";
+import { activityName } from "../../shared/activity";
 import { createApiApp } from "../api/app";
 import worker from "../../worker";
 import { discoverCharacters } from "../providers/discover-characters";
@@ -498,6 +500,100 @@ it("discovers new prerelease characters without creating plans or replacing veri
     expect(await getCharacterMaterialGuide(db, "99990002")).toBeNull();
   } finally { await proxy.dispose(); }
 }, 25_000);
+
+it("discovers a new weekly boss, groups its drops across plans and backfills its real icon without a new manifest", async () => {
+  const proxy = await getPlatformProxy<Env>({ persist: { path: resolve(await fixture(), "v3") } });
+  try {
+    const db = d1MasterDB(proxy.env.RESIN_DB), feed = lunarisFeed();
+    const assets = memoryAssetStore(), store = createD1Store(proxy.env.RESIN_DB);
+    const user = { id: "weekly-discovery", displayName: "Demo", provider: "DEV" as const, role: "user" as const };
+    const load = async () => await store.bootstrap(user) as BootstrapResponse;
+    const sourceId = "monster:29991001", name = "New Challenge", icon = "UI_MonsterIcon_NewChallenge";
+    const monster = { subType: "CODEX_SUBTYPE_BOSS", enName: name, icon };
+    const rewards = [881001, 881002, 881003];
+    const iconUrl = `https://api.lunaris.moe/data/assets/monstericon/${icon}.webp`;
+    const requests: string[] = [];
+    let hasArtwork = false;
+    const fetcher: typeof fetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      requests.push(url);
+      if (/\.(webp|png)$/.test(url)) {
+        if (url === iconUrl && !hasArtwork) return new Response(null, { status: 404 });
+        return new Response(new Uint8Array([1]), { headers: { "content-type": "image/webp" } });
+      }
+      if (!url.includes("/data/7.4.0/")) return feed.fetcher(input, init);
+      if (url.endsWith("monsterlist.json")) return Response.json({
+        "29991001": monster, "29991002": monster,
+        "23070101": { ...monster, subType: "CODEX_SUBTYPE_FATUI", enName: "Normal enemy" },
+      });
+      if (url.includes("/monster/")) return Response.json({
+        ...monster, rewards: url.endsWith("/29991001.json") ? [...rewards, 202, 104319] : [],
+      });
+      const upstream = await feed.fetcher(input, init);
+      if (url.endsWith("materiallist.json")) {
+        const materials = await upstream.json<Record<string, unknown>>();
+        for (const id of rewards) materials[id] = {
+          enName: `Reward ${id}`, icon: `UI_ItemIcon_${id}`, enSources: ["Lv. 70+ New Challenge Challenge Reward"],
+        };
+        return Response.json(materials);
+      }
+      if (url.includes("/char/")) {
+        const hero = await upstream.json<{ skills: { leveling: { weekly: Record<string, number> } } }>();
+        hero.skills.leveling.weekly = { [url.endsWith("10000001.json") ? 881001 : 881002]: 18 };
+        return Response.json(hero);
+      }
+      return upstream;
+    };
+    const sync = async () => {
+      const { run } = await claimRun(db, "scheduled", "cron");
+      await runMasterSync(db, run.id, { fetcher, assets });
+    };
+    Object.assign(feed.state, { preview: false, secondHero: true });
+    await sync();
+    expect((await load()).weekly.bosses.some((b) => b.sourceId === sourceId)).toBe(false);
+    // The previous importer persisted an unconfirmed numeric drop ID as a claim.
+    await proxy.env.RESIN_DB.prepare(`UPDATE materials SET metadata =
+      json_set(json_remove(metadata, '$.source.monster'), '$.source.sourceId', '113') WHERE id = '113'`).run();
+    expect((await load()).weekly.bosses.some((b) => b.sourceId === "113")).toBe(false);
+    Object.assign(feed.state, { stamp: "new-patch", version: "7.4.50" });
+    await sync();
+    expect(requests.some((url) => url.includes("/7.4.50/monster") || url.endsWith("/23070101.json"))).toBe(false);
+    expect(requests.filter((url) => url === iconUrl)).toHaveLength(1);
+    const discovered = (await load()).weekly.bosses.find((b) => b.sourceId === sourceId)!;
+    expect(discovered).toMatchObject({ name, artwork: `/api/assets/monster/${icon}` });
+    expect(discovered.drops.map((d) => d.materialId)).toEqual(rewards.map(String));
+    for (const characterId of ["10000001", "10000002"]) {
+      await store.createPlan(user, { characterId, source: "manual", intentTier: "build", priority: "Next", orderIndex: 0,
+        current: { level: 90, ascension: 6, talents: [6, 1, 1] }, target: { level: 90, ascension: 6, talents: [7, 1, 1] } });
+    }
+    const before = await load();
+    const tasks = before.today.tasks.filter((t) => t.sourceId === sourceId);
+    expect(tasks).toHaveLength(1);
+    expect(activityName(tasks[0]!)).toBe("Weekly boss · New Challenge");
+    await store.taskCheck(user, { day: before.today.day, revision: before.revision, id: tasks[0]!.id, checked: true });
+    requests.length = 0;
+    feed.state.unchanged = true;
+    hasArtwork = true;
+    await sync();
+    expect(await assets.get(`monster/${icon}`)).not.toBeNull();
+    expect(requests).toEqual(["https://api.lunaris.moe/data/version.json", iconUrl]);
+    const after = await load();
+    expect(after.today.tasks.filter((t) => t.sourceId === sourceId)).toMatchObject([{ checked: true }]);
+    expect(after.weekly.bosses.find((b) => b.sourceId === sourceId)?.claim?.id).toBe(tasks[0]!.id);
+    expect(after.weekly.discountsLeft).toBe(2);
+    monster.enName = "Renamed Challenge";
+    Object.assign(feed.state, { unchanged: false, stamp: "renamed" });
+    await sync();
+    const renamed = await load();
+    expect(renamed.weekly.bosses.find((b) => b.sourceId === sourceId)).toMatchObject({
+      name: monster.enName, claim: { id: tasks[0]!.id },
+    });
+    await store.taskCheck(user, { day: renamed.today.day, revision: renamed.revision, sourceId, checked: false });
+    const undone = await load();
+    expect(undone.weekly.discountsLeft).toBe(3);
+    expect(undone.today.tasks.filter((t) => t.sourceId === sourceId)).toMatchObject([{ checked: false }]);
+  } finally { await proxy.dispose(); }
+}, 30000);
 
 it("publishes a full master and its change report together under actual D1 restrictions", async () => {
   const root = await fixture();

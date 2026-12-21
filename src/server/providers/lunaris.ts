@@ -22,6 +22,7 @@ const catalogListSchema = z.record(z.string(), z.object({
 }).passthrough());
 const materialListSchema = z.record(z.string(), z.object({
   enName: z.string().optional(), name: z.string().optional(), icon: z.string().optional(),
+  enSources: z.array(z.string()).optional(),
   type: z.string().optional(), qualityType: z.string().optional(),
 }).passthrough());
 const weaponDetailSchema = z.object({
@@ -37,6 +38,7 @@ export type LunarisMaterialListItem = Readonly<{
   assetUrl: string | null;
   type: string | null;
   qualityType: string | null;
+  weeklyChallenge?: string;
 }>;
 
 export type LunarisCatalogEntry = Readonly<{
@@ -94,6 +96,8 @@ export function normalizeLunarisMaterialList(input: unknown): LunarisMaterialLis
   return Object.entries(materialListSchema.parse(input)).flatMap(([key, value]) => {
     if (!/^\d+$/.test(key)) return [];
     const icon = value.icon ?? null;
+    const challenge = value.enSources?.map((s) => /^Lv\.?\s*70\+\s+(.+?)\s+Challenge Rewards?$/i.exec(s.trim())?.[1])
+      .find(Boolean);
     return [{
       stableId: key,
       name: value.enName ?? value.name ?? key,
@@ -101,6 +105,7 @@ export function normalizeLunarisMaterialList(input: unknown): LunarisMaterialLis
       assetUrl: icon === null ? null : `https://enka.network/ui/${icon}.png`,
       type: value.type ?? null,
       qualityType: value.qualityType ?? null,
+      ...(challenge && { weeklyChallenge: challenge }),
     }];
   });
 }

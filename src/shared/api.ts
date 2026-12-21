@@ -11,7 +11,7 @@ export type NotificationSettings = Readonly<{
 export type ApiSettings = Readonly<{ worldLevel: number; adventureRank: number; serverRegion: string; serverTimeZone: string; displayTimeZone: string; resinPerDay: number; resinCap: number; weeklyDiscountedClaims: number; remainingDiscountedClaims: number; enkaUid: string | null }>;
 export type PlanStatus = "wishlist" | "queued" | "in-progress" | "done";
 export type PlanAction = "start" | "complete" | "complete-ready" | "undo" | "reopen";
-export type ApiDailyTask = DailyTask & Readonly<{ materialName: string; imageUrl: string | null }>;
+export type ApiDailyTask = DailyTask & Readonly<{ materialName: string; imageUrl: string | null; sourceName?: string }>;
 export type WeeklyBoss = Readonly<{
   sourceId: string;
   name: string;

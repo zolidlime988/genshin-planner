@@ -2,6 +2,7 @@ import { fetchGenshinDbCharacter, fetchGenshinDbMaterial } from "../providers/ge
 import { buildMaterialGuide, readGuideParts } from "../providers/character-material-guide";
 import { debutMetadata } from "../providers/character-release-versions";
 import { releasedDomainWeekdays } from "../providers/domain-schedule-master";
+import { fetchWeeklyMonsters, fetchWeeklyRewards, weeklyMaterials } from "../providers/weekly-monsters";
 import { buildCharacterProgressionRecord, buildWeaponProgressionRecord, type ProviderMaterialRecord } from "../providers/progression-records";
 import {
   extractLunarisCharacterCosts, extractLunarisWeaponCosts, fetchLunarisCatalogLists, fetchLunarisMaterialList,
@@ -13,7 +14,7 @@ import { CRYO_TRAVELER_CHARACTER_ID, CRYO_TRAVELER_TALENT_BOOK_FAMILY_IDS, isGen
 export const root = "https://api.lunaris.moe";
 export const manifestUrl = root + "/data/version.json";
 // Invalidate the manifest cache once when the rules for building a snapshot change.
-export const progressionRevision = "character-progression-v2";
+export const progressionRevision = "character-progression-v3";
 export const catalogStep = "Reading released and prerelease catalogs";
 export type Checkpoint = <T>(name: string, work: () => Promise<T>) => Promise<T>;
 export const inline: Checkpoint = (_, work) => work();
@@ -96,7 +97,9 @@ export async function prepareSnapshot(manifest: LunarisManifest, fetcher: FetchL
     }
   }
   const scheduled = new Set<string>();
+  const talentDrops = new Set<string>();
   for (const { entry, channel, characterCosts, weaponCosts } of details) {
+    if (characterCosts) for (const id of Object.keys(characterCosts.weekly)) talentDrops.add(id);
     for (const group of Object.values(characterCosts ?? weaponCosts ?? {})) {
       if (group && typeof group === "object") for (const id of Object.keys(group)) {
         materialIds.add(id);
@@ -110,7 +113,11 @@ export async function prepareSnapshot(manifest: LunarisManifest, fetcher: FetchL
     }
   }
   const materials = new Map((await step("Reading progression materials", async () =>
-    (await fetchLunarisMaterialList(fetcher, root, liveVersion)).filter((m) => materialIds.has(m.stableId)))).map((m) => [m.stableId, m]));
+    (await fetchLunarisMaterialList(fetcher, root, liveVersion)).filter((m) => materialIds.has(m.stableId) || m.weeklyChallenge))).map((m) => [m.stableId, m]));
+  const versionRoot = `${root}/data/${liveVersion}`;
+  const bosses = await step("Reading released weekly bosses", () => fetchWeeklyMonsters(fetcher, versionRoot));
+  const challenges = await inGroups(bosses, "Checking weekly boss rewards", step,
+    (boss) => fetchWeeklyRewards(fetcher, versionRoot, boss));
   // Use preview-only IDs for quantities. Only materials in the live dictionary may generate farming tasks.
   const previewMaterials = previewIds.size ? new Map((await step("Reading prerelease guide materials", async () =>
     (await fetchLunarisMaterialList(fetcher, root, prereleaseVersion)).filter((m) => previewIds.has(m.stableId)))).map((m) => [m.stableId,m])) : materials;
@@ -161,14 +168,22 @@ export async function prepareSnapshot(manifest: LunarisManifest, fetcher: FetchL
     }
   }
   if (!characters) throw new Error("No released character requirements passed verification");
+  // Resolve bosses only from live data. A talent cost identifies a drop, not a claim.
+  for (const drop of weeklyMaterials(challenges, materials, talentDrops)) used.set(drop.id, drop);
+  let pendingWeekly = 0;
   for (const m of used.values()) {
     const previewOnly = previewMaterials.has(m.id) && !materials.has(m.id);
+    // Never create a separate claim per unidentified drop. Omitting the source
+    // preserves a previously verified match on an incomplete provider update.
+    const pending = !previewOnly && m.kind === "weekly-drop" && !m.source;
+    if (pending) pendingWeekly++;
     rows.push({ kind: "material", id: m.id, name: m.name === "???" ? `Material #${m.id}` : m.name, data: { kind: m.kind,
       channel: previewOnly ? "prerelease" : "stable",
       metadata: { imageUrl: m.imageUrl, ...(previewOnly ? { source: null } : m.source ? { source: m.source } : {}),
-        verification: previewOnly ? "prerelease-provider-id" : "provider-id+canonical-source" } } });
+        verification: previewOnly ? "prerelease-provider-id" : pending ? "pending-weekly-source" : "provider-id+canonical-source" } } });
   }
   const total = (kind: Candidate["kind"]) => candidates.filter((c) => c.kind === kind && c.channel === "stable").length;
-  return { rows, stableVerification: `lists+requirements:characters ${characters}/${total("character")}; weapons ${weapons}/${total("weapon")}`,
+  return { rows, stableVerification: `lists+requirements:characters ${characters}/${total("character")}; weapons ${weapons}/${total("weapon")}`
+      + (pendingWeekly ? `; pending weekly sources:${pendingWeekly}` : ""),
     prereleaseVerification: `${progressionRevision}; details:${previewDetails}/${candidates.filter((c) => c.channel === "prerelease").length}; requirements:characters ${previewCharacters}; weapons ${previewWeapons}` };
 }

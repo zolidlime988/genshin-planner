@@ -17,6 +17,7 @@ export async function runMasterSync(db: MasterDB, id: string, options: RunOption
         FROM provider_sync_states p JOIN provider_snapshots s ON s.id=p.active_snapshot_id AND s.state='active'
         JOIN provider_snapshots b ON b.provider=p.provider AND b.channel='prerelease' AND b.state='active'
         WHERE p.provider='lunaris' AND s.source_url=? AND b.verification LIKE ?
+          AND s.verification NOT LIKE '%; pending weekly sources:%'
           AND NOT EXISTS (SELECT 1 FROM characters c WHERE c.source_snapshot_id IN (s.id,b.id)
             AND c.release_state!='archived' AND c.material_guide IS NULL)`, url, `${progressionRevision};%`));
       const previous = !options.force && state ? { ...(state.etag ? { etag: state.etag } : {}), ...(state.lastModified ? { lastModified: state.lastModified } : {}) } : undefined;
@@ -48,7 +49,7 @@ export async function runMasterSync(db: MasterDB, id: string, options: RunOption
     });
   } catch (error) {
     const reason = error instanceof Error ? error.message : "";
-    const detail = /^(Lunaris [\d.]+ catalog unavailable|Lunaris (?:manifest|detail|catalog list|material list) request failed|genshin-db (?:character|material) request failed|No released character requirements passed verification|A Lunaris catalog is empty|Invalid Lunaris version)/.test(reason)
+    const detail = /^(Lunaris [\d.]+ catalog unavailable|Lunaris monster (?:detail|list)|Lunaris (?:manifest|detail|catalog list|material list) request failed|genshin-db (?:character|material) request failed|No released character requirements passed verification|A Lunaris catalog is empty|Invalid Lunaris version)/.test(reason)
       ? reason.slice(0,160) : "The provider data could not be fetched, verified, or saved.";
     await step("Recording sync failure", async () => { await failRun(db,id,detail); return false; });
     throw error;

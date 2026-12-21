@@ -100,6 +100,14 @@ function BossFooter({ boss, data, client, controls }: ScreenProps & { boss: Week
 
 type BossEntry = { boss: WeeklyBoss; needs: Need[] };
 
+function BossPortrait({ src }: { src: string }) {
+  const [unavailable, setUnavailable] = useState(false);
+  return <span className="boss-portrait" aria-hidden="true">
+    {unavailable ? <CalendarStar weight="duotone" /> :
+      <img src={src} alt="" loading="lazy" width={256} height={256} onError={() => setUnavailable(true)} />}
+  </span>;
+}
+
 // A synced drop can coexist with the old demo ID. Keep both IDs for plan
 // allocations, but show its canonical icon only once in the rewards list.
 function possibleRewards(boss: WeeklyBoss) {
@@ -127,9 +135,9 @@ function BossGrid({ entries, focus, ...props }: ScreenProps & { entries: BossEnt
     <div ref={list} className="boss-grid" id={model.scrollId}>
       {model.items.map(({ boss, needs }) => <article key={boss.sourceId} tabIndex={-1}
         id={`boss-${boss.sourceId}`} className="paper boss-card" aria-label={boss.name}>
-        <header className="boss-banner">
-          {boss.artwork && <img src={boss.artwork} alt="" loading="lazy" width={1120} height={276} />}
+        <header className="boss-banner" data-source={boss.sourceId}>
           <h2>{boss.name}</h2>
+          {boss.artwork && <BossPortrait key={boss.artwork} src={boss.artwork} />}
         </header>
         {needs.length > 0
           ? <ul className="boss-needs">{needs.map((need) =>

@@ -1,8 +1,15 @@
 export const ASSET_ROUTE_PREFIX = "/api/assets";
 
-export type AssetCategory = "avatar" | "splash" | "weapon" | "item";
+const LUNARIS_FOLDERS = {
+  avatar: "avataricon",
+  splash: "gachaimg",
+  weapon: "weaponicon",
+  item: "items",
+  monster: "monstericon",
+} as const;
+export type AssetCategory = keyof typeof LUNARIS_FOLDERS;
 
-const VALID_CATEGORIES = new Set<string>(["avatar", "splash", "weapon", "item"]);
+const VALID_CATEGORIES = new Set(Object.keys(LUNARIS_FOLDERS));
 const ASSET_NAME_PATTERN = /^[A-Za-z0-9_-]{1,120}$/;
 
 /** The planner stores XP/Mora/Crown under virtual IDs; map them to canonical item icons. */
@@ -32,8 +39,11 @@ export function assetKeyFromUrl(url: string | null | undefined): string | null {
   const trimmed = url.trim();
   if (!trimmed) return null;
 
-  const localMatch = /^\/api\/assets\/(avatar|splash|weapon|item)\/([A-Za-z0-9_-]+)(?:\.(?:webp|png|jpe?g|avif))?(?:[?#].*)?$/i.exec(trimmed);
-  if (localMatch) return `${localMatch[1]}/${localMatch[2]}`;
+  if (trimmed.startsWith(`${ASSET_ROUTE_PREFIX}/`)) {
+    const key = trimmed.slice(ASSET_ROUTE_PREFIX.length + 1).split(/[?#]/, 1)[0]!;
+    const local = parseAssetKey(key);
+    return local ? `${local.category}/${local.name}` : null;
+  }
 
   let parsed: URL;
   try {
@@ -48,10 +58,9 @@ export function assetKeyFromUrl(url: string | null | undefined): string | null {
   if (!ASSET_NAME_PATTERN.test(stem)) return null;
 
   if (hostname === "api.lunaris.moe") {
-    if (pathname.startsWith("/data/assets/avataricon/")) return `avatar/${stem}`;
-    if (pathname.startsWith("/data/assets/gachaimg/")) return `splash/${stem}`;
-    if (pathname.startsWith("/data/assets/weaponicon/")) return `weapon/${stem}`;
-    if (pathname.startsWith("/data/assets/items/")) return `item/${stem}`;
+    for (const [category, folder] of Object.entries(LUNARIS_FOLDERS)) {
+      if (pathname.startsWith(`/data/assets/${folder}/`)) return `${category}/${stem}`;
+    }
   }
   if (hostname === "enka.network" && pathname.startsWith("/ui/")) {
     return `item/${stem}`;
@@ -93,17 +102,10 @@ export function remoteCandidatesForAsset(key: string, primaryUrl?: string | null
   const parsed = parseAssetKey(key);
   if (!parsed) return [];
   const { category, name } = parsed;
-  const defaults: string[] = category === "avatar"
-    ? [`https://api.lunaris.moe/data/assets/avataricon/${name}.webp`]
-    : category === "splash"
-      ? [`https://api.lunaris.moe/data/assets/gachaimg/${name}.webp`]
-      : category === "weapon"
-        ? [`https://api.lunaris.moe/data/assets/weaponicon/${name}.webp`]
-        : [
-          `https://api.lunaris.moe/data/assets/items/${name}.webp`,
-          `https://enka.network/ui/${name}.png`,
-          `https://static.nanoka.cc/assets/gi/${name}.webp`,
-        ];
+  const defaults = [`https://api.lunaris.moe/data/assets/${LUNARIS_FOLDERS[category]}/${name}.webp`];
+  if (category === "item") {
+    defaults.push(`https://enka.network/ui/${name}.png`, `https://static.nanoka.cc/assets/gi/${name}.webp`);
+  }
 
   const ordered = [
     ...(primaryUrl && /^https:\/\//.test(primaryUrl) ? [primaryUrl] : []),
