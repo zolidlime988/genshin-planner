@@ -17,7 +17,7 @@ export type WeeklyBoss = Readonly<{
   name: string;
   artwork: string | null;
   drops: readonly Pick<ApiInventoryItem, "materialId" | "name" | "imageUrl">[];
-  claim?: Pick<DailyTask, "id" | "day" | "resin">;
+  claim?: Pick<DailyTask, "id" | "day" | "resin" | "drops">;
 }>;
 export type WeeklyOverview = Readonly<{
   start: string; reset: string; discountsLeft: number;

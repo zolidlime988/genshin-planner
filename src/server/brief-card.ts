@@ -104,19 +104,25 @@ export async function handleBriefPostback(env: BriefEnv, raw: unknown) {
         state = (await store.setDailyResin(user, { ...guard, empty })) as BootstrapResponse;
         feedback = empty ? "Resin marked empty for today." : "Today’s remaining Resin restored.";
       } else {
-        for (const row of state.today.tasks.map(taskRow)) {
+        for (const [index, task] of state.today.tasks.entries()) {
+          const row = taskRow(task, index);
           if (await taskAction(row) !== action) continue;
           const checked = !row.checked;
           const name = state.queue.find((plan) => plan.id === row.planId)?.name
-            ?? state.today.tasks.find((task) => task.id === row.id)?.characterName ?? "Traveler";
+            ?? task.characterName ?? "Traveler";
           state = (await store.taskCheck(user, { ...guard, id: row.id, checked })) as BootstrapResponse;
           recentTask = row.id;
           feedback = `${checked ? "Checked" : "Unchecked"} · ${name} · ${row.material} · ${row.runs}`;
+          if (task.kind === "weeklyBoss") {
+            if (checked) feedback += " · Add drops in Weekly Bosses.";
+            else if (task.drops) feedback += " · Drops removed from Inventory.";
+          }
           break;
         }
       }
     } catch (error) {
       if (!(error instanceof HTTPException && error.status === 409)) throw error;
+      feedback = error.message;
       state = await load();
     }
   }

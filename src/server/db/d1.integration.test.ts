@@ -120,6 +120,17 @@ it("shares one weekly claim across drops, plans and days, with Undo until the se
     expect(task).toMatchObject({ planId: "demo-shenhe", checked: false, resin: 30 });
     expect((await check(before, true, { resin: 1 })).status).toBe(422);
     expect((await check(before, true, { sourceId: "unknown" })).status).toBe(409);
+    const crown = { materialId: "113095", quantity: 2 };
+    const drops = [crown, { materialId: "113096", quantity: 1 }];
+    for (const invalid of [[], [crown, crown], [{ ...crown, quantity: -1 }], [{ ...crown, quantity: 0.5 }],
+      [{ ...crown, materialId: "weekly-shogun" }]]) {
+      expect((await check(before, true, { drops: invalid })).status).toBe(422);
+    }
+    expect((await check(before, false, { drops })).status).toBe(422);
+    const regular = before.today.tasks.find((t) => t.kind !== "weeklyBoss")!;
+    expect((await app.request("/api/daily-tasks", { method: "PUT", body: JSON.stringify({
+      day: task.day, revision: before.revision, id: regular.id, checked: true, drops,
+    }) })).status).toBe(422);
     expect((await app.request("/api/daily-tasks", { method: "PUT", body: JSON.stringify({
       day: task.day, revision: before.revision, id: task.id, checked: true,
     }) })).status).toBe(200);
@@ -144,12 +155,46 @@ it("shares one weekly claim across drops, plans and days, with Undo until the se
     expect(tomorrow.today.spent).toBe(0);
     expect(tomorrow.today.tasks.some((t) => t.sourceId === sourceId)).toBe(false);
     expect(matrix(tomorrow).claim).toEqual(matrix(marked).claim);
-    expect((await check(tomorrow, false)).status).toBe(200);
+    // Add the actual rewards to yesterday's LINE/legacy claim without a second charge.
+    expect((await check(tomorrow, true, { drops })).status).toBe(200);
+    expect((await check(tomorrow, true, { drops: [...drops].reverse() })).status).toBe(200);
+    const credited = await load();
+    expect(credited.today.spent).toBe(0);
+    expect(credited.weekly.discountsLeft).toBe(2);
+    expect(credited.revision).toBe(tomorrow.revision + 1);
+    expect(matrix(credited).claim).toMatchObject({ day: task.day, drops });
+    expect(credited.inventory).toMatchObject({ "113095": [3], "113096": [1] });
+    expect((await load({ ...user, id: "other" })).inventory["113095"]).toBeUndefined();
+    expect((await check(credited, true, { drops: [crown] })).status).toBe(409);
+    await store.putInventory(user, "113095", [7]);
+    await store.putInventory(user, "113096", [0]);
+    const spent = await load();
+    expect((await check(spent, false)).status).toBe(409);
+    const unchanged = await load();
+    expect(unchanged.inventory).toEqual(spent.inventory);
+    expect(unchanged.revision).toBe(spent.revision);
+    expect(matrix(unchanged).claim).toEqual(matrix(credited).claim);
+    await store.putInventory(user, "113096", [1]);
+    expect((await check(await load(), false)).status).toBe(200);
     const restored = await load();
+    expect(restored.inventory["113095"]).toEqual([5]);
+    expect(restored.inventory["113096"]).toEqual([0]);
     expect(restored.weekly.discountsLeft).toBe(3);
     expect(restored.today.tasks.find((t) => t.sourceId === sourceId)).toMatchObject({ planId: "demo-zhongli", materialId: "113096" });
-    expect((await check(restored, true)).status).toBe(200);
-    expect((await load()).today.tasks.find((t) => t.sourceId === sourceId)).toMatchObject({ checked: true, resin: 30 });
+    expect((await check(restored, true, { drops })).status).toBe(200);
+    const claimed = await load();
+    expect(claimed.inventory).toMatchObject({ "113095": [7], "113096": [1] });
+    const receipt = claimed.today.tasks.find((t) => t.sourceId === sourceId)!;
+    expect(receipt).toMatchObject({ checked: true, resin: 30, drops });
+    const undo = () => app.request("/api/daily-tasks", { method: "PUT", body: JSON.stringify({
+      day: receipt.day, revision: claimed.revision, id: receipt.id, checked: false,
+    }) });
+    expect((await undo()).status).toBe(200);
+    expect((await undo()).status).toBe(200);
+    const unchecked = await load();
+    expect(unchecked.inventory).toEqual(restored.inventory);
+    expect(unchecked.today.spent).toBe(0);
+    expect((await check(unchecked, true, { drops })).status).toBe(200);
     vi.setSystemTime(new Date("2026-12-28T03:59:59+07:00"));
     const sunday = await load();
     expect(matrix(sunday).claim?.day).toBe("2026-12-22");
@@ -158,6 +203,7 @@ it("shares one weekly claim across drops, plans and days, with Undo until the se
     const monday = await load();
     expect(monday.weekly).toMatchObject({ start: "2026-12-28", reset: "2027-01-04", discountsLeft: 3 });
     expect(matrix(monday).claim).toBeUndefined();
+    expect(monday.inventory).toEqual(claimed.inventory);
     expect(monday.today.tasks.find((t) => t.sourceId === sourceId)?.checked).toBe(false);
   } finally { vi.useRealTimers(); await proxy.dispose(); }
 }, 30000);
@@ -570,7 +616,8 @@ it("discovers a new weekly boss, groups its drops across plans and backfills its
     const tasks = before.today.tasks.filter((t) => t.sourceId === sourceId);
     expect(tasks).toHaveLength(1);
     expect(activityName(tasks[0]!)).toBe("Weekly boss · New Challenge");
-    await store.taskCheck(user, { day: before.today.day, revision: before.revision, id: tasks[0]!.id, checked: true });
+    const drops = [{ materialId: "881001", quantity: 1 }, { materialId: "881003", quantity: 2 }];
+    await store.taskCheck(user, { day: before.today.day, revision: before.revision, id: tasks[0]!.id, checked: true, drops });
     requests.length = 0;
     feed.state.unchanged = true;
     hasArtwork = true;
@@ -578,7 +625,9 @@ it("discovers a new weekly boss, groups its drops across plans and backfills its
     expect(await assets.get(`monster/${icon}`)).not.toBeNull();
     expect(requests).toEqual(["https://api.lunaris.moe/data/version.json", iconUrl]);
     const after = await load();
-    expect(after.today.tasks.filter((t) => t.sourceId === sourceId)).toMatchObject([{ checked: true }]);
+    expect(after.today.tasks.filter((t) => t.sourceId === sourceId)).toMatchObject([{ checked: true, drops }]);
+    expect(after.inventory).toMatchObject({ "881001": [1], "881003": [2] });
+    expect(after.queue.find((p) => p.characterId === "10000001")!.estimate.allocationMissing["881001"]?.[0] ?? 0).toBe(0);
     expect(after.weekly.bosses.find((b) => b.sourceId === sourceId)?.claim?.id).toBe(tasks[0]!.id);
     expect(after.weekly.discountsLeft).toBe(2);
     monster.enName = "Renamed Challenge";
@@ -590,6 +639,8 @@ it("discovers a new weekly boss, groups its drops across plans and backfills its
     });
     await store.taskCheck(user, { day: renamed.today.day, revision: renamed.revision, sourceId, checked: false });
     const undone = await load();
+    expect(undone.inventory["881001"]).toEqual([0]);
+    expect(undone.inventory["881003"]).toBeUndefined();
     expect(undone.weekly.discountsLeft).toBe(3);
     expect(undone.today.tasks.filter((t) => t.sourceId === sourceId)).toMatchObject([{ checked: false }]);
   } finally { await proxy.dispose(); }
@@ -828,8 +879,9 @@ it("restores cross-account including Undo and daily checks, rejects stale review
     const b={...a,id:"line:other",provider:"LINE" as const,role:"user" as const,displayName:"B"};
     const read = async (u:typeof a|typeof b) => await store.bootstrap(u) as BootstrapResponse;
     const original = await read(a);
-    const check = original.today.tasks[0]!;
-    await store.taskCheck(a,{id:check.id,day:check.day,checked:true,revision:original.revision});
+    const check = original.today.tasks.find(t=>t.kind==="weeklyBoss")!;
+    const drops = [{ materialId: check.materialId, quantity: 2 }];
+    await store.taskCheck(a,{id:check.id,day:check.day,checked:true,revision:original.revision,drops});
     await store.planAction(a,{revision:(await read(a)).revision,action:"complete",ids:["demo-shenhe"]});
     await read(b);
     await db.prepare("INSERT INTO line_accounts(subject,user_id,display_name,friend,enabled,brief_time) VALUES ('B',?,'B',1,1,'09:30')").bind(b.id).run();
@@ -859,11 +911,17 @@ it("restores cross-account including Undo and daily checks, rejects stale review
     expect(done.id).not.toBe("demo-shenhe");
     expect(result.today.spent).toBe(check.resin);
     expect(result.today.tasks.find(t=>t.checked)?.id).not.toBe(check.id);
+    expect(result.today.tasks.find(t=>t.checked)?.drops).toEqual(drops);
     expect((await exportBackup(db,b)).inventory).toEqual(file.inventory);
     expect((await exportBackup(db,b)).notifications.preferences).toMatchObject({enabled:1,brief_time:"09:30"});
     await store.planAction(b,{revision:result.revision,action:"undo",ids:[done.id]});
     expect((await read(b)).queue.find(p=>p.id===done.id)?.weapon?.currentLevel)
       .toBe(original.queue.find(p=>p.id==="demo-shenhe")?.weapon?.currentLevel);
+    const restored = await read(b);
+    await store.taskCheck(b,{sourceId:check.sourceId,day:check.day,checked:false,revision:restored.revision});
+    const baseline = original.inventory[check.materialId]?.[0] ?? 0;
+    expect((await read(b)).inventory[check.materialId]?.[0] ?? 0).toBe(baseline);
+    expect((await read(a)).inventory[check.materialId]?.[0]).toBe(baseline + 2);
     expect((await exportBackup(db,a)).plans).toEqual(file.plans);
   } finally { await proxy.dispose(); }
 },30000);

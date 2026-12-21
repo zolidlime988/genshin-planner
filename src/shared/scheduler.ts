@@ -17,11 +17,17 @@ export const scheduledTaskInputSchema = z.object({
 export type Availability = z.infer<typeof availabilitySchema>;
 export type ScheduledTaskInput = z.infer<typeof scheduledTaskInputSchema>;
 
+export const weeklyDropsSchema = z.array(z.strictObject({
+  materialId: z.string().min(1), quantity: z.number().int().positive(),
+})).min(1).refine((drops) => new Set(drops.map((drop) => drop.materialId)).size === drops.length);
+export type WeeklyDrops = z.infer<typeof weeklyDropsSchema>;
+
 export const dailyTaskSchema = z.object({
   id: z.string(), day: z.string(), planId: z.string(), sourceId: z.string(), materialId: z.string(),
   kind: z.enum(["mastery", "forgery", "weeklyBoss", "eliteBoss", "experienceLey", "moraLey"]),
   runs: z.number().int().positive(), resin: z.number().int().positive(),
   discounts: z.number().int().nonnegative(), checked: z.boolean(),
   characterName: z.string().optional(),
+  drops: weeklyDropsSchema.optional(),
 });
 export type DailyTask = z.infer<typeof dailyTaskSchema>;

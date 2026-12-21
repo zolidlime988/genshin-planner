@@ -1,7 +1,7 @@
 import { calendarDate, planStatusLabels } from "./shared/activity";
 import { BlockerSummary } from "./BlockerSummary";
 import { CharacterSplash, CraftingBreakdown, ClosePlanButton, MaterialAssetImage, PageHeader, Portrait, Status } from "./PresentationParts";
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   Trash, ArrowDown, ArrowRight, ArrowUp, ArrowUpRight, ArrowCounterClockwise, Backpack,
@@ -10,7 +10,7 @@ import {
   Sword, UsersThree, WarningCircle, type Icon,
 } from "@phosphor-icons/react";
 import type { Api } from "./App";
-import type { ApiInventoryItem, ApiQueueItem, BootstrapResponse, PlanAction, PlanStatus } from "./shared/api";
+import type { ApiInventoryItem, ApiQueueItem, BootstrapResponse, PlanAction, PlanStatus, WeeklyBoss } from "./shared/api";
 import { toLocalAssetUrl } from "./shared/assets";
 import { CollectionRegion } from "./CollectionControls";
 import { MaterialGuide } from "./MaterialGuide";
@@ -18,6 +18,7 @@ import { guidePath, isPlainClick, pagePaths, statuses, type PlanView } from "./n
 import { useListMotion } from "./ui/motion";
 import { Collapsible } from "./ui/Collapsible";
 import { CharacterGridSkeleton, PlanRowsSkeleton, Spinner } from "./ui/Loading";
+import { StatusTabs, StatusPanel } from "./ui/StatusTabs";
 import { Tooltip } from "./ui/Tooltip";
 import { useCollection, type CollectionSnapshot, type CollectionSortOption } from "./useCollection";
 import {
@@ -238,6 +239,7 @@ export type PlanControls = {
   add: () => void;
   edit: (plan: ApiQueueItem) => void;
   useMaterials: (plan: ApiQueueItem) => void;
+  recordDrops: (boss: WeeklyBoss, taskId?: string) => void;
   undoMaterials: (id: string) => void;
   remove: (plan: ApiQueueItem) => void;
   import: () => void;
@@ -415,51 +417,6 @@ export function Planner(props: ScreenProps & { view: PlanView }) {
   const { data, controls, view } = props;
   const all = allPlans(data);
   const readyCount = data.queue.filter((p) => p.ready).length;
-  const tabsRef = useRef<HTMLDivElement>(null);
-  const [pillStyle, setPillStyle] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
-  const [tabMotion, setTabMotion] = useState<{ current: PlanView; slide: "from-right" | "from-left" | "none" }>({
-    current: view,
-    slide: "none",
-  });
-
-  if (tabMotion.current !== view) {
-    const previousIndex = planViewOrder.indexOf(tabMotion.current);
-    const nextIndex = planViewOrder.indexOf(view);
-    setTabMotion({
-      current: view,
-      slide: nextIndex > previousIndex ? "from-right" : nextIndex < previousIndex ? "from-left" : "none",
-    });
-  }
-
-  useLayoutEffect(() => {
-    const container = tabsRef.current;
-    if (!container) return;
-    const measure = () => {
-      const activeButton = container.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
-      if (!activeButton || activeButton.offsetWidth === 0) return;
-      setPillStyle({
-        x: activeButton.offsetLeft,
-        y: activeButton.offsetTop,
-        w: activeButton.offsetWidth,
-        h: activeButton.offsetHeight,
-      });
-    };
-    measure();
-    if (typeof ResizeObserver !== "function") return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(container);
-    return () => observer.disconnect();
-  }, [view, data.queue.length, data.inactivePlans.length]);
-
-  const tabBarStyle: CSSProperties | undefined = pillStyle
-    ? ({
-      "--tab-pill-x": `${pillStyle.x}px`,
-      "--tab-pill-y": `${pillStyle.y}px`,
-      "--tab-pill-w": `${pillStyle.w}px`,
-      "--tab-pill-h": `${pillStyle.h}px`,
-    } as CSSProperties)
-    : undefined;
-
   return <div className="workspace-view planner-page">
     <PageHeader title="Character plans">
       <div className="heading-actions">
@@ -468,27 +425,19 @@ export function Planner(props: ScreenProps & { view: PlanView }) {
       </div>
     </PageHeader>
     <div className="plan-bar">
-      <div
-        ref={tabsRef}
-        className={`status-tabs${pillStyle ? " has-pill" : ""}`}
-        style={tabBarStyle}
-        role="group"
-        aria-label="Plan views"
-      >
+      <StatusTabs active={view} label="Plan views">
         {planViewOrder.map((key) => <button key={key} aria-pressed={view === key} onClick={() => controls.navigate(key)}>
           {key === "queue" ? "Active queue" : planStatusLabels[key]}
           <span>{key === "queue" ? data.queue.length : all.filter((p) => p.status === key).length}</span>
         </button>)}
-      </div>
+      </StatusTabs>
       <button className="subtle-button close-plan" disabled={!readyCount} onClick={() => controls.review(undefined, true)}>
         <Checks /> Mark ready plans as done ({readyCount})
       </button>
     </div>
-    <div className="status-tab-stage">
-      <div key={view} className="status-tab-panel" data-slide={tabMotion.slide}>
-        <PlanCollection {...props} />
-      </div>
-    </div>
+    <StatusPanel index={planViewOrder.indexOf(view)}>
+      <PlanCollection {...props} />
+    </StatusPanel>
   </div>;
 }
 

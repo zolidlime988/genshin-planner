@@ -35,7 +35,12 @@ function TaskGroups({ data, client, controls }: ScreenProps) {
             disabled={controls.busy && !isPending} aria-disabled={isPending || undefined} onChange={(event) => {
               if (controls.busy) return;
               const checked = event.target.checked;
-              void controls.mutate(() => client.send("PUT", "/api/daily-tasks", { day: today.day, id: task.id, checked, revision: data.revision }), "", `task:${task.id}`);
+              if (checked && task.kind === "weeklyBoss") {
+                const boss = data.weekly.bosses.find((row) => row.sourceId === task.sourceId);
+                if (boss) return controls.recordDrops(boss, task.id);
+              }
+              void controls.mutate(() => client.send("PUT", "/api/daily-tasks", { day: today.day, id: task.id, checked, revision: data.revision }),
+                !checked && task.drops ? "Weekly claim undone. Recorded drops removed from Inventory." : "", `task:${task.id}`);
             }} />
           <MaterialAssetImage src={task.imageUrl} materialId={task.materialId} />
           <div>
@@ -169,7 +174,10 @@ export function Dashboard(props: ScreenProps) {
               {today.tasks.length > 0 ? <>
                 <TaskGroups {...props} />
                 <div className="panel-note">{today.resinEmpty ? <strong>Resin marked empty until reset. </strong> : today.tasks.every((task) => task.checked) && <strong>All tasks checked today. </strong>}
-                  {!today.resinEmpty && "Check off runs here. "}Record drops in <button className="text-button" onClick={controls.inventory}>Inventory</button> to update your forecast.
+                  {today.tasks.some((task) => task.kind === "weeklyBoss")
+                    ? "Enter weekly boss drops when checking a task. Record other drops in "
+                    : `${today.resinEmpty ? "" : "Check off runs here. "}Record drops in `}
+                  <button className="text-button" onClick={controls.inventory}>Inventory</button> to update your forecast.
                 </div>
               </> : <div className="quiet-day" key={today.resinEmpty ? "empty" : "quiet"}>
                 <img src="/assets/travel-journal.webp" width="144" height="96" alt="" />

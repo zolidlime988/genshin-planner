@@ -10,6 +10,7 @@ import { applyEnkaPreview } from "../providers/enka";
 import { prioritySchema, queueOrderSchema } from "../../shared/planning";
 import { characterPlanSchema, characterProgressSchema, progressionPointSchema } from "../../shared/progression";
 import type { MaterialInventory } from "../../shared/inventory";
+import { weeklyDropsSchema } from "../../shared/scheduler";
 import { isTravelerProfileId } from "../../shared/traveler";
 
 const characterIdSchema = z.string().refine((value) => /^\d+$/.test(value) || isTravelerProfileId(value), "Character ID must be numeric or a known Traveler element profile");
@@ -51,8 +52,9 @@ const planActionSchema = z.object({
   ids: z.array(z.string().min(1)).min(1).max(500),
 }).refine(({ ids, action }) => new Set(ids).size === ids.length
   && (ids.length === 1 || action === "complete-ready" || action === "undo"));
-const taskCheckSchema = z.object({ revision, day: z.iso.date(), id: z.string().min(1), checked: z.boolean() });
-const weeklyCheckSchema = z.strictObject({ revision, day: z.iso.date(), sourceId: z.string().min(1), checked: z.boolean() });
+const checkFields = { revision, day: z.iso.date(), checked: z.boolean(), drops: weeklyDropsSchema.optional() };
+const taskCheckSchema = z.object({ ...checkFields, id: z.string().min(1) });
+const weeklyCheckSchema = z.strictObject({ ...checkFields, sourceId: z.string().min(1) });
 const dailyResinSchema = z.strictObject({ revision, day: z.iso.date(), empty: z.boolean() });
 const materialUseSchema = z.union([
   z.strictObject({

@@ -210,6 +210,7 @@ async function validate(db: D1Database, file: Backup) {
     }
     requireValid(
       t.checked &&
+        (!t.drops || t.kind === "weeklyBoss") &&
         t.id === check.task_id &&
         t.day === check.game_day &&
         Array.isArray(key) &&

@@ -12,3 +12,13 @@ export function weeklyNeeds(boss: WeeklyBoss, queue: readonly ApiQueueItem[]) {
 
 export const nextClaimCost = (week: WeeklyOverview) =>
   week.discountsLeft > 0 ? week.discountedCost : week.standardCost;
+
+// A synced drop can coexist with the old demo ID. Keep both IDs for plan
+// allocations, but show its canonical icon only once in the rewards list.
+export function possibleRewards(boss: WeeklyBoss) {
+  const drops = new Map<string, WeeklyBoss["drops"][number]>();
+  for (const drop of boss.drops) {
+    if (!drops.has(drop.name) || /^\d+$/.test(drop.materialId)) drops.set(drop.name, drop);
+  }
+  return Array.from(drops.values());
+}

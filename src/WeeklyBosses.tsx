@@ -1,4 +1,4 @@
-import { ArrowCounterClockwise, CalendarStar, Check, CheckCircle, Clock, Drop, Info, LockSimple } from "@phosphor-icons/react";
+import { ArrowCounterClockwise, CalendarStar, Check, CheckCircle, Clock, Drop, Info, LockSimple, Plus } from "@phosphor-icons/react";
 import { useLayoutEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
 
@@ -9,9 +9,11 @@ import { MaterialAssetImage, Portrait } from "./PresentationParts";
 import { calendarDate } from "./shared/activity";
 import type { BootstrapResponse, WeeklyBoss } from "./shared/api";
 import { resinLeftToday } from "./shared/daily-resin";
-import { nextClaimCost, weeklyNeeds } from "./shared/weekly";
+import { nextClaimCost, possibleRewards, weeklyNeeds } from "./shared/weekly";
 import { Skeleton, Spinner } from "./ui/Loading";
 import { useListMotion } from "./ui/motion";
+import { StatusPanel, StatusTabs } from "./ui/StatusTabs";
+import { BossPortrait } from "./WeeklyDrops";
 import { Tooltip } from "./ui/Tooltip";
 import { useCollection } from "./useCollection";
 import "./weekly-bosses.css";
@@ -23,7 +25,7 @@ function WeekHeader({ data }: { data: BootstrapResponse }) {
   const { start, reset, discountsLeft, discountedCost, standardCost } = weekly;
   const limit = settings.weeklyDiscountedClaims;
   return <>
-    <header className="weekly-heading">
+    <header className="page-header weekly-heading">
       <h1>This week <span>{monthDay.formatRange(new Date(start), new Date(addDays(reset, -1)))}</span></h1>
       <span title={settings.serverTimeZone}><CalendarStar aria-hidden="true" />Resets {calendarDate(reset, true)} · 04:00</span>
     </header>
@@ -38,8 +40,8 @@ function WeekHeader({ data }: { data: BootstrapResponse }) {
       </div>}
       <strong aria-live="polite">{limit ? `${discountsLeft} of ${limit} discounts left` : "No weekly discounts"}</strong>
       <Tooltip label="How weekly discounts work" heading="Weekly rewards"
-        content={`One reward per boss each week. Discounts apply in claim order across all bosses (${discountedCost} instead of ${standardCost} Resin). Resets Monday at 04:00 in ${settings.serverTimeZone}. Record actual drops in Inventory.`}>
-        <Info size={21} />
+        content={`One reward per boss each week. Discounts apply in claim order across all bosses (${discountedCost} instead of ${standardCost} Resin). Resets Monday at 04:00 in ${settings.serverTimeZone}.`}>
+        <Info size={16} />
       </Tooltip>
       <span className="discount-price"><Drop weight="duotone" aria-hidden="true" /><b>{nextClaimCost(weekly)}</b> Resin per run</span>
     </div>
@@ -74,49 +76,43 @@ function BossFooter({ boss, data, client, controls }: ScreenProps & { boss: Week
   const scheduled = today.tasks.find((task) => task.kind === "weeklyBoss" && task.sourceId === sourceId);
   const plannedCost = scheduled?.resin ?? cost;
   const blocked = !claim && resinLeftToday(today) < cost;
-  const message = claim ? "Weekly claim undone." : `Claim recorded · ${cost} Resin. Record drops in Inventory.`;
-  return <footer className="boss-actions">
-    {claim ? <>
-      <strong className="boss-claimed"><CheckCircle weight="fill" />Claimed this week</strong>
-      <span className="boss-next"><Clock />Next · {monthDay.format(new Date(weekly.reset))}</span>
-    </> : <span className="boss-price">
+  if (claim) return <footer className="plan-actions boss-actions">
+    {claim.drops ? <div className="boss-receipt" role="group" aria-label="Added to Inventory">
+      {claim.drops.map(({ materialId, quantity }) => {
+        const drop = boss.drops.find((item) => item.materialId === materialId);
+        const name = drop?.name ?? materialId;
+        return <Tooltip key={materialId} label={`${name} × ${quantity}`} content={`${name} × ${quantity} added to Inventory. Undo removes this amount.`}>
+          <MaterialAssetImage materialId={materialId} src={drop?.imageUrl ?? null} />×{quantity}
+        </Tooltip>;
+      })}
+    </div> : boss.drops.length > 0 && <button className="subtle-button" disabled={controls.busy}
+      aria-label={`Add drops · ${boss.name}`} onClick={() => controls.recordDrops(boss)}>
+      <Plus /> Add drops
+    </button>}
+    <button type="button" className="text-button" aria-busy={saving}
+      aria-label={`Undo · ${boss.name}`} aria-disabled={saving || undefined} disabled={controls.busy && !saving}
+      onClick={() => void controls.mutate(() => client.send("PUT", "/api/weekly-bosses", {
+        revision, day: today.day, sourceId, checked: false,
+      }), claim.drops ? "Weekly claim undone. Recorded drops removed from Inventory." : "Weekly claim undone.", key)}>
+      {saving ? <Spinner /> : <ArrowCounterClockwise />} Undo
+    </button>
+  </footer>;
+  return <footer className="plan-actions boss-actions">
+    <span className="boss-price">
       <Drop weight="duotone" />{plannedCost} Resin
       {plannedCost !== cost && <Tooltip label="Resin cost in queue order"
         content={`Planned cost in queue order. Claim this boss next to use a discount and spend ${cost} Resin.`}>
-        <Info size={17} />
+        <Info size={16} />
       </Tooltip>}
-    </span>}
-    <button type="button" className={claim ? "text-button" : "subtle-button"} aria-busy={saving}
-      aria-label={`${claim ? "Undo" : "Mark task done"} · ${boss.name}`} aria-disabled={saving || undefined}
-      disabled={blocked || (controls.busy && !saving)}
-      onClick={() => void controls.mutate(() => client.send("PUT", "/api/weekly-bosses", {
-        revision, day: today.day, sourceId, checked: !claim,
-      }), message, key)}>
-      {saving ? <Spinner /> : claim ? <ArrowCounterClockwise /> : blocked ? <LockSimple /> : <CheckCircle />}
-      {claim ? "Undo" : blocked ? "Not enough Resin" : "Mark task done"}
+    </span>
+    <button type="button" className="subtle-button close-plan" aria-label={`Mark task done · ${boss.name}`}
+      disabled={blocked || controls.busy} onClick={() => controls.recordDrops(boss)}>
+      {blocked ? <LockSimple /> : <CheckCircle />} {blocked ? "Not enough Resin" : "Mark task done"}
     </button>
   </footer>;
 }
 
 type BossEntry = { boss: WeeklyBoss; needs: Need[] };
-
-function BossPortrait({ src }: { src: string }) {
-  const [unavailable, setUnavailable] = useState(false);
-  return <span className="boss-portrait" aria-hidden="true">
-    {unavailable ? <CalendarStar weight="duotone" /> :
-      <img src={src} alt="" loading="lazy" width={256} height={256} onError={() => setUnavailable(true)} />}
-  </span>;
-}
-
-// A synced drop can coexist with the old demo ID. Keep both IDs for plan
-// allocations, but show its canonical icon only once in the rewards list.
-function possibleRewards(boss: WeeklyBoss) {
-  const drops = new Map<string, WeeklyBoss["drops"][number]>();
-  for (const drop of boss.drops) {
-    if (!drops.has(drop.name) || /^\d+$/.test(drop.materialId)) drops.set(drop.name, drop);
-  }
-  return Array.from(drops.values());
-}
 
 function BossGrid({ entries, focus, ...props }: ScreenProps & { entries: BossEntry[]; focus: string }) {
   const list = useListMotion<HTMLDivElement>();
@@ -135,9 +131,15 @@ function BossGrid({ entries, focus, ...props }: ScreenProps & { entries: BossEnt
     <div ref={list} className="boss-grid" id={model.scrollId}>
       {model.items.map(({ boss, needs }) => <article key={boss.sourceId} tabIndex={-1}
         id={`boss-${boss.sourceId}`} className="paper boss-card" aria-label={boss.name}>
-        <header className="boss-banner" data-source={boss.sourceId}>
-          <h2>{boss.name}</h2>
+        <header className="boss-banner">
           {boss.artwork && <BossPortrait key={boss.artwork} src={boss.artwork} />}
+          <div>
+            <h2>{boss.name}</h2>
+            {boss.claim && <div className="boss-status">
+              <strong className="boss-claimed"><CheckCircle weight="fill" />Claimed this week</strong>
+              <span className="boss-next"><Clock />Next · {monthDay.format(new Date(props.data.weekly.reset))}</span>
+            </div>}
+          </div>
         </header>
         {needs.length > 0
           ? <ul className="boss-needs">{needs.map((need) =>
@@ -151,7 +153,7 @@ function BossGrid({ entries, focus, ...props }: ScreenProps & { entries: BossEnt
       </article>)}
     </div>
     <InfiniteScrollFooter model={model} label="Weekly bosses" surface="weekly"
-      loadingSkeleton={<div className="boss-grid"><Skeleton height={300} radius={16} /><Skeleton height={300} radius={16} /></div>} />
+      loadingSkeleton={<div className="boss-grid"><Skeleton height={200} radius={16} /><Skeleton height={200} radius={16} /></div>} />
   </>;
 }
 
@@ -161,21 +163,29 @@ export function WeeklyBosses(props: ScreenProps) {
   const [all, setAll] = useState(false);
   const entries = data.weekly.bosses.map((boss) => ({ boss, needs: weeklyNeeds(boss, data.queue) }));
   const priority = ({ needs }: BossEntry) => needs[0] ? data.queue.indexOf(needs[0].plan) : Infinity;
-  const visible = entries.filter(({ needs }) => all || needs.length)
+  const planned = entries.filter(({ needs }) => needs.length);
+  const visible = (all ? entries : planned)
     .sort((a, b) => priority(a) - priority(b) || a.boss.name.localeCompare(b.boss.name, "en"));
   return <div className="workspace-view weekly-page">
     <WeekHeader data={data} />
-    <div className="weekly-tabs" role="group" aria-label="Show weekly bosses">
-      <button type="button" aria-pressed={!all} onClick={() => setAll(false)}>In my plans</button>
-      <button type="button" aria-pressed={all} onClick={() => setAll(true)}>All bosses</button>
+    <div className="weekly-switch">
+      <StatusTabs label="Show weekly bosses" active={all ? "all" : "plans"}>
+        <button type="button" aria-pressed={!all} aria-description={String(planned.length)} onClick={() => setAll(false)}>
+          In my plans <span aria-hidden="true">{planned.length}</span>
+        </button>
+        <button type="button" aria-pressed={all} aria-description={String(entries.length)} onClick={() => setAll(true)}>
+          All bosses <span aria-hidden="true">{entries.length}</span>
+        </button>
+      </StatusTabs>
     </div>
-    {visible.length ? <BossGrid key={String(all)} {...props} entries={visible}
-      focus={!all && typeof state === "string" ? state : ""} />
-      : <div className="paper weekly-empty">
-        <CalendarStar size={36} weight="duotone" />
-        <h2>{all ? "No weekly bosses available" : "No weekly bosses in your plans"}</h2>
-        {all ? <p>Weekly challenges will appear when their rewards are confirmed.</p>
-          : <button className="subtle-button" onClick={() => setAll(true)}>Show all bosses</button>}
-      </div>}
+    <StatusPanel index={Number(all)}>
+      {visible.length ? <BossGrid {...props} entries={visible} focus={!all && typeof state === "string" ? state : ""} />
+        : <div className="paper weekly-empty">
+          <CalendarStar size={36} weight="duotone" />
+          <h2>{all ? "No weekly bosses available" : "No weekly bosses in your plans"}</h2>
+          {all ? <p>Weekly challenges will appear when their rewards are confirmed.</p>
+            : <button className="subtle-button" onClick={() => setAll(true)}>Show all bosses</button>}
+        </div>}
+    </StatusPanel>
   </div>;
 }

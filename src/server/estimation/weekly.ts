@@ -38,7 +38,8 @@ export function weeklyOverview(day: string, settings: ApiSettings, checks: reado
       : /^\d+$/.test(sourceId) ? drops[0]?.name ?? "Weekly boss" : sourceId;
     return {
       sourceId, name, artwork: weeklyArtwork(sourceId, monster?.icon), drops,
-      ...(receipt && { claim: { id: receipt.id, day: receipt.day, resin: receipt.resin } }),
+      ...(receipt && { claim: { id: receipt.id, day: receipt.day, resin: receipt.resin,
+        ...(receipt.drops && { drops: receipt.drops }) } }),
     };
   });
   // Claim costs are identical across AR tiers. The drop estimates still use each source's tier.

@@ -141,6 +141,7 @@ describe("Weekly Bosses", () => {
   ] };
   const initial = {
     ...dashboard, weekly: { ...dashboard.weekly, bosses: [boss, other] },
+    inventory: { "113095": [1], "113096": [1] },
     queue: [shenhe, zhongli].map((plan, i) => ({
       ...plan, estimate: { ...plan.estimate, allocationRequired: { [drops[i]!.materialId]: [6] },
         allocationMissing: { [drops[i]!.materialId]: [5] } },
@@ -162,7 +163,10 @@ describe("Weekly Bosses", () => {
     expect(within(card).getAllByRole("progressbar")).toHaveLength(2);
     expect(screen.queryByRole("article", { name: "Signora" })).toBeNull();
     fireEvent.click(within(card).getByRole("button", { name: "Mark task done · Matrix" }));
+    expect(send).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Mark done only" }));
     expect(await screen.findByText("2 of 3 discounts left")).toBeVisible();
+    await waitFor(() => expect(screen.queryByRole("dialog", { hidden: true })).toBeNull());
     expect(send).toHaveBeenCalledWith("PUT", "/api/weekly-bosses", {
       day: initial.today.day, revision: 1, checked: true, sourceId: "matrix",
     });
@@ -182,6 +186,78 @@ describe("Weekly Bosses", () => {
       day: initial.today.day, revision: 2, checked: false, sourceId: "matrix",
     });
     expect(screen.getByRole("button", { name: "Mark task done · Matrix" })).toBeEnabled();
+  });
+
+  it("previews and records only entered quantities and shows exactly what Undo will remove", async () => {
+    const received = [{ materialId: "113095", quantity: 2 }, { materialId: "113096", quantity: 1 }];
+    const send = vi.fn().mockResolvedValueOnce({ ...claimed, inventory: { "113095": [3], "113096": [2] },
+      weekly: { ...claimed.weekly, bosses: [{ ...boss, claim: { id: "task", day: initial.today.day, resin: 30, drops: received } }, other] } });
+    render(<App initialData={initial} client={{ ...client, send }} />, "/weekly-bosses");
+    fireEvent.click(screen.getByRole("button", { name: "Mark task done · Matrix" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Record weekly drops" }));
+    const input = dialog.getByLabelText("Effulgent Illusion's Crown received");
+    expect(input).toHaveValue("0");
+    fireEvent.change(input, { target: { value: "1.5" } });
+    expect(dialog.getByRole("alert")).toHaveTextContent("whole number");
+    expect(dialog.getByRole("button", { name: "Mark done only" })).toBeDisabled();
+    fireEvent.change(input, { target: { value: "2" } });
+    expect(dialog.getByText("3")).toBeVisible();
+    fireEvent.click(dialog.getByRole("button", { name: "Increase Essence received" }));
+    expect(dialog.getByLabelText("Essence received")).toHaveValue("1");
+    expect(send).not.toHaveBeenCalled();
+    fireEvent.click(dialog.getByRole("button", { name: "Add to Inventory" }));
+    expect(send).toHaveBeenCalledWith("PUT", "/api/weekly-bosses", {
+      day: initial.today.day, revision: 1, sourceId: "matrix", checked: true, drops: received,
+    });
+    const receipt = within(await screen.findByRole("group", { name: "Added to Inventory" }));
+    expect(receipt.getByRole("button", { name: "Effulgent Illusion's Crown × 2" })).toBeVisible();
+    expect(receipt.getByRole("button", { name: "Essence × 1" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Add drops · Matrix" })).toBeNull();
+  });
+
+  it("lets the player add missing drops once, even on an earlier claim with no Resin left", async () => {
+    const send = vi.fn().mockResolvedValue(claimed);
+    render(<App initialData={{ ...claimed, today: { ...claimed.today, resinEmpty: true } }} client={{ ...client, send }} />, "/weekly-bosses");
+    fireEvent.click(screen.getByRole("button", { name: "Add drops · Matrix" }));
+    expect(screen.getByText(/No extra Resin/)).toBeVisible();
+    const save = screen.getByRole("button", { name: "Add to Inventory" });
+    expect(save).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Increase Essence received" }));
+    fireEvent.click(save);
+    expect(send).toHaveBeenCalledWith("PUT", "/api/weekly-bosses", {
+      day: initial.today.day, revision: 2, sourceId: "matrix", checked: true, drops: [{ materialId: "113096", quantity: 1 }],
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog", { hidden: true })).toBeNull());
+  });
+
+  it("opens the same flow from Dashboard, leaves canceled runs unchecked and sends the daily task ID", async () => {
+    const task = { planId: shenhe.id, id: "task", sourceId: "matrix", materialId: "113095", materialName: "Crown",
+      kind: "weeklyBoss" as const, imageUrl: null, day: initial.today.day, checked: false, resin: 30, discounts: 1, runs: 1 };
+    const received = [{ materialId: "113096", quantity: 1 }];
+    const start = { ...initial, today: { ...initial.today, tasks: [task] } };
+    const send = vi.fn().mockResolvedValueOnce({ ...claimed, today: { ...initial.today, spent: 30,
+      tasks: [{ ...task, checked: true, drops: received }] } }).mockResolvedValueOnce({ ...start, revision: 3 });
+    render(<App initialData={start} client={{ ...client, send }} />);
+    const checkbox = () => screen.getByRole("checkbox", { name: /Done today · Shenhe/ });
+    fireEvent.click(checkbox());
+    fireEvent.click(screen.getByRole("button", { name: "Increase Essence received" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { hidden: true })).toBeNull());
+    expect(checkbox()).not.toBeChecked();
+    expect(send).not.toHaveBeenCalled();
+    fireEvent.click(checkbox());
+    expect(screen.getByLabelText("Essence received")).toHaveValue("0");
+    fireEvent.click(screen.getByRole("button", { name: "Increase Essence received" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add to Inventory" }));
+    expect(send).toHaveBeenCalledWith("PUT", "/api/daily-tasks", {
+      day: task.day, revision: 1, id: task.id, checked: true, drops: received,
+    });
+    await waitFor(() => expect(checkbox()).toBeChecked());
+    fireEvent.click(checkbox());
+    expect(send).toHaveBeenLastCalledWith("PUT", "/api/daily-tasks", {
+      day: task.day, revision: 2, id: task.id, checked: false,
+    });
+    await waitFor(() => expect(checkbox()).not.toBeChecked());
   });
 
   it("keeps Undo available when Resin is empty and lists a synced reward only once in All bosses", () => {

@@ -6,7 +6,7 @@ import {
   SidebarSimple, SlidersHorizontal, Trash, UserCircle, WarningCircle,
 } from "@phosphor-icons/react";
 
-import type { ApiInventoryItem, ApiQueueItem, BootstrapResponse, CatalogResponse, PlanAction, PlanStatus } from "./shared/api";
+import type { ApiInventoryItem, ApiQueueItem, BootstrapResponse, CatalogResponse, PlanAction, PlanStatus, WeeklyBoss } from "./shared/api";
 import { planReviewPath } from "./shared/brief";
 import { materialUsePath } from "./shared/material-use";
 import { isGenericTravelerId, parseTravelerProfileId } from "./shared/traveler";
@@ -17,6 +17,7 @@ import { catalogCharacters, catalogFilters, catalogSort, compareText, formatNumb
 import { RatesPage } from "./RateTables";
 import { Dashboard } from "./Dashboard";
 import { WeeklyBosses } from "./WeeklyBosses";
+import { WeeklyDropsForm } from "./WeeklyDrops";
 import { CharactersPage, Planner, CompletionReview, type CatalogPosition, type PlanControls } from "./PlanViews";
 import { UseMaterials } from "./UseMaterials";
 import { WorkspaceNav } from "./WorkspaceNav";
@@ -43,6 +44,7 @@ import { useListMotion, usePresence } from "./ui/motion";
 
 
 type OpenDialog =
+  | { kind: "weekly"; boss: WeeklyBoss; day: string; revision: number; taskId?: string }
   | { kind: "materials"; plan: ApiQueueItem; revision: number }
   | { kind: "review"; mode: "single" | "ready"; plans: readonly ApiQueueItem[]; revision: number }
   | { kind: "add" }
@@ -52,6 +54,7 @@ type DialogState = OpenDialog | { kind: "none" };
 
 function dialogTitle(dialog: OpenDialog) {
   switch (dialog.kind) {
+    case "weekly": return "Record weekly drops";
     case "materials": return "Use Materials";
     case "add": return "Add character";
     case "enka": return "Import Enka showcase";
@@ -329,6 +332,10 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
     remove: (plan) => openDialog({ kind: "remove", plan }),
     edit: (plan) => openDialog({ kind: "plan", plan }),
     useMaterials: (plan) => openDialog({ kind: "materials", plan, revision: data.revision }),
+    recordDrops: (boss, taskId) => {
+      setNotice(null);
+      openDialog({ kind: "weekly", boss, revision: data.revision, day: data.today.day, ...(taskId && { taskId }) });
+    },
     undoMaterials: (id) => void mutate(
       () => client.send("POST", materialUsePath(id), { action: "undo", revision: data.revision }),
       "Upgrade undone. Progress and inventory restored.", `materials:undo:${id}`,
@@ -430,9 +437,24 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
   {activeDialog && <Dialog
     title={dialogTitle(activeDialog)}
     variant={activeDialog.kind === "plan" || activeDialog.kind === "materials" ? "wide" : activeDialog.kind === "remove" ? "compact" : "standard"}
-    locked={(activeDialog.kind === "remove" || activeDialog.kind === "materials") && busy}
+    locked={(activeDialog.kind === "remove" || activeDialog.kind === "materials" || activeDialog.kind === "weekly") && busy}
     state={dialogPresence.state}
     onClose={closeDialog}>
+    {activeDialog.kind === "weekly" && <WeeklyDropsForm boss={activeDialog.boss} data={data} busy={busy}
+      stale={dialogOpen && (data.revision !== activeDialog.revision || data.today.day !== activeDialog.day)}
+      error={notice?.tone === "error" ? notice.message : ""} onClose={closeDialog}
+      onSave={async (drops) => {
+        const { boss, taskId, revision, day } = activeDialog;
+        const saved = await mutate(
+          () => client.send("PUT", taskId ? "/api/daily-tasks" : "/api/weekly-bosses", {
+            revision, day, checked: true, ...(taskId ? { id: taskId } : { sourceId: boss.sourceId }),
+            ...(drops.length > 0 && { drops }),
+          }),
+          drops.length ? "Weekly drops added to Inventory." : "Weekly claim recorded. You can add drops in Weekly Bosses.",
+          taskId ? `task:${taskId}` : `weekly:${boss.sourceId}`,
+        );
+        if (saved && currentEntry.current === location.key) closeDialog();
+      }} />}
     {activeDialog.kind === "remove" && <>
       <p>This deletes the saved goals and progress for {activeDialog.plan.name}. Your shared inventory stays the same.
         {activeDialog.plan.status !== "wishlist" && " To keep the plan, mark it as done instead."}</p>
