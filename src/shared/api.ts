@@ -28,6 +28,7 @@ export type ApiQueueItem = Readonly<{
 export type ApiInventoryItem = Readonly<{ materialId: string; name: string; kind: string; imageUrl: string | null; owned: ReadonlyArray<number>; needed: ReadonlyArray<number>; crafted?: ReadonlyArray<number>; source: ApiSourceMetadata }>;
 export type BootstrapResponse = Readonly<{
   revision: number;
+  undoMaterialPlanId?: string;
   inactivePlans: ReadonlyArray<ApiQueueItem>;
   today: Readonly<{ day: string; spent: number; budget: number; resinEmpty: boolean; tasks: ReadonlyArray<ApiDailyTask> }>;
   user: Account; settings: ApiSettings; queueMode: "manual" | "automatic"; queue: ReadonlyArray<ApiQueueItem>; inventory: Readonly<Record<string, ReadonlyArray<number>>>; inventoryItems: ReadonlyArray<ApiInventoryItem>; estimates: Readonly<{ expectedResin: number; blockers: ReadonlyArray<string>; schedule: ReadonlyArray<Readonly<{ id: string; completionDate: string; resin: number }> > }>; dataStatus: DataStatusResponse; capturedRates: ReadonlyArray<Readonly<{ version: string; source: string; capturedAt: string; immutable: boolean; rows: ReadonlyArray<Readonly<{ family: string; key: string; payload: string }>> }>> }>;

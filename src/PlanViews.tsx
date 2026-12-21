@@ -230,6 +230,8 @@ export type PlanControls = {
   navigate: (view: PlanView) => void;
   add: () => void;
   edit: (plan: ApiQueueItem) => void;
+  useMaterials: (plan: ApiQueueItem) => void;
+  undoMaterials: (id: string) => void;
   remove: (plan: ApiQueueItem) => void;
   import: () => void;
   inventory: () => void;
@@ -277,6 +279,9 @@ function PlanRow({ data, controls, plan, move, index }: ScreenProps & {
   const isReopening = pendingKey === `action:reopen:${plan.id}`;
   const isMoving = pendingKey === `plan:move:${plan.id}`;
   const isDeleting = pendingKey === `plan:delete:${plan.id}`;
+  const canUpgrade = plan.current.level < plan.target.level || plan.current.ascension < plan.target.ascension
+    || plan.current.talents.some((n, i) => n < plan.target.talents[i]!)
+    || (plan.weapon && (plan.weapon.currentLevel < plan.weapon.targetLevel || plan.weapon.currentAscension < plan.weapon.targetAscension));
 
   const active = index >= 0;
   return <article className={`paper plan-row${isMoving || isDeleting ? " is-pending" : ""}`} aria-label={`${plan.name} plan`}>
@@ -335,6 +340,12 @@ function PlanRow({ data, controls, plan, move, index }: ScreenProps & {
           <button className="subtle-button" onClick={() => controls.edit(plan)}><PencilSimple />{status === "wishlist" ? "Set goal" : "Edit plan"}</button>
           {status === "queued" && !plan.ready && <button className="subtle-button" disabled={controls.busy} aria-busy={isStarting || undefined} onClick={() => void controls.action("start", [plan.id])}>
             {isStarting ? <Spinner size={14} /> : <Play />} Start
+          </button>}
+          {active && data.undoMaterialPlanId === plan.id && <button className="subtle-button" disabled={controls.busy} onClick={() => controls.undoMaterials(plan.id)}>
+            {pendingKey === `materials:undo:${plan.id}` ? <Spinner size={14} /> : <ArrowCounterClockwise />} Undo upgrade
+          </button>}
+          {active && canUpgrade && <button className="subtle-button use-materials-button" disabled={controls.busy} onClick={() => controls.useMaterials(plan)}>
+            <Backpack /> Use Materials
           </button>}
           {active && <ClosePlanButton controls={controls} plan={plan} />}
           <button className="text-button remove-plan" aria-label={`Remove plan for ${plan.name}`} title="Remove plan" disabled={controls.busy} aria-busy={isDeleting || undefined} onClick={() => controls.remove(plan)}>
@@ -512,7 +523,7 @@ export function CompletionReview({ plans, bulk, controls, revision, inventory }:
         </label>;
       })}
     </div>
-    <p className="review-note"><Backpack /> Current will match Target. Inventory stays unchanged. Update any materials you used so the next plan gets an accurate estimate.</p>
+    <p className="review-note"><Backpack /> Current will match Target. Inventory stays unchanged. To deduct upgrade costs, choose Use Materials in Planner first.</p>
     <div className="dialog-actions"><button className="primary" disabled={submitting || !selected.length} aria-busy={submitting || undefined}
       onClick={() => void controls.action(bulk ? "complete-ready" : "complete", selected, revision)}>
       {submitting ? <Spinner size={16} /> : <Check />}

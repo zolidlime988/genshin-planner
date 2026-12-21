@@ -8,7 +8,7 @@ import { serveAssetResponse, type AssetStore } from "../assets/store";
 import type { AuthenticatedUser } from "../auth";
 import { applyEnkaPreview } from "../providers/enka";
 import { prioritySchema, queueOrderSchema } from "../../shared/planning";
-import { characterPlanSchema, characterProgressSchema } from "../../shared/progression";
+import { characterPlanSchema, characterProgressSchema, progressionPointSchema } from "../../shared/progression";
 import type { MaterialInventory } from "../../shared/inventory";
 import { isTravelerProfileId } from "../../shared/traveler";
 
@@ -53,6 +53,13 @@ const planActionSchema = z.object({
   && (ids.length === 1 || action === "complete-ready" || action === "undo"));
 const taskCheckSchema = z.object({ revision, day: z.iso.date(), id: z.string().min(1), checked: z.boolean() });
 const dailyResinSchema = z.strictObject({ revision, day: z.iso.date(), empty: z.boolean() });
+const materialUseSchema = z.union([
+  z.strictObject({
+    action: z.enum(["preview", "apply"]), revision,
+    character: characterProgressSchema.strict(), weapon: progressionPointSchema.strict().optional(),
+  }),
+  z.strictObject({ action: z.literal("undo"), revision }),
+]);
 
 export type ApiStore = Readonly<{
   bootstrap(user: AuthenticatedUser): Promise<unknown>;
@@ -60,6 +67,7 @@ export type ApiStore = Readonly<{
   materialGuide(id: string): Promise<CharacterMaterialGuide | null>;
   discoverCharacters(): Promise<unknown>;
   planAction(user: AuthenticatedUser, command: z.infer<typeof planActionSchema>): Promise<unknown>;
+  useMaterials(user: AuthenticatedUser, id: string, command: z.infer<typeof materialUseSchema>): Promise<unknown>;
   taskCheck(user: AuthenticatedUser, check: z.infer<typeof taskCheckSchema>): Promise<unknown>;
   setDailyResin(user: AuthenticatedUser, input: z.infer<typeof dailyResinSchema>): Promise<unknown>;
   createPlan(user: AuthenticatedUser, plan: z.infer<typeof planSchema>): Promise<unknown>;
@@ -151,6 +159,10 @@ export function createApiApp(options: Readonly<{ store: ApiStore; identity: Iden
   app.post("/api/character-plans/actions", async (context) => {
     const command = await parseBody(context.req.raw, planActionSchema);
     return command instanceof Response ? command : context.json(await options.store.planAction(context.get("user"), command));
+  });
+  app.post("/api/character-plans/:id/materials", async (context) => {
+    const command = await parseBody(context.req.raw, materialUseSchema);
+    return command instanceof Response ? command : context.json(await options.store.useMaterials(context.get("user"), context.req.param("id"), command));
   });
   app.put("/api/daily-tasks", async (context) => {
     const check = await parseBody(context.req.raw, taskCheckSchema);

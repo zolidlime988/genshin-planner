@@ -1,0 +1,144 @@
+.plan-actions .use-materials-button { background: var(--blue-soft); border-color: #c6d8f2; color: var(--link); }
+.plan-actions .use-materials-button:hover:enabled { background: #e1ecfe; border-color: #8dafe2; }
+.material-upgrade {
+  --amount-col: 86px;
+  --grade-col: 31px;
+  --pad: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.upgrade-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); gap: 16px; }
+.upgrade-choices { display: grid; align-content: start; gap: 14px; }
+.upgrade-choices section, .upgrade-preview {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  min-width: 0;
+  overflow: clip;
+  background: var(--surface);
+}
+.upgrade-heading {
+  min-height: 61px;
+  padding: 10px var(--pad);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--surface-alt);
+  color: var(--link);
+  border-bottom: 1px solid var(--line);
+}
+.upgrade-heading > :is(div, h3) { flex: 1; }
+.upgrade-heading small { display: block; color: var(--muted); font-size: 11px; font-weight: 550; margin-bottom: 2px; }
+.upgrade-heading img { width: 40px; height: 40px; object-fit: cover; background: var(--navy); border-radius: var(--radius-control); }
+.upgrade-columns, .upgrade-step {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 15% 8% 26% 16%;
+  align-items: center;
+  text-align: center;
+  padding-inline: var(--pad);
+}
+.upgrade-columns, .cost-columns { padding-block: 10px; color: var(--muted); font-size: 12px; font-weight: 600; }
+.upgrade-columns :first-child, .upgrade-step > span:first-child, .cost-columns :first-child { text-align: left; }
+.upgrade-step {
+  padding-block: 5px;
+  border-top: 1px solid var(--line);
+  color: var(--body);
+  font-size: 14px;
+  font-weight: 550;
+  transition: background-color var(--motion-fast);
+}
+.upgrade-step > svg { margin: auto; color: var(--muted); }
+.upgrade-step > span:last-child { color: var(--muted); }
+.upgrade-step .rr-dropdown-trigger { min-height: 36px; }
+.upgrade-step .rr-dropdown-trigger:disabled { opacity: 1; color: var(--muted); background: var(--surface-alt); border-color: var(--line); }
+.upgrade-step[data-changed=true] { background: #f5f9ff; }
+.upgrade-step[data-changed=true] .rr-dropdown-trigger { border-color: #9bb9e6; color: var(--link); }
+.upgrade-step[data-changed=true] > svg { color: var(--link); }
+.upgrade-hint { margin: 0; padding: 9px var(--pad); font-size: 12px; border-top: 1px solid var(--line); }
+.upgrade-checking { display: grid; gap: 14px; padding: 18px; }
+.upgrade-checking > span:first-child, .upgrade-heading > span, .cost-craft > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 550;
+}
+.upgrade-empty {
+  min-height: 170px;
+  height: calc(100% - 61px);
+  padding: 20px;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 8px;
+  text-align: center;
+  color: var(--link);
+}
+.upgrade-empty p { max-width: 275px; margin: 0; font-size: 13px; }
+.upgrade-empty p[role=alert] { color: var(--alert); }
+.upgrade-heading > span { padding: 4px 8px; border-radius: 6px; }
+.upgrade-heading > span svg { font-size: 16px; }
+.cost-short { background: var(--alert-soft); color: var(--alert); }
+.cost-ready { background: var(--success-soft); color: var(--success); }
+.cost-columns, .cost-amounts { display: grid; grid-template-columns: 1fr repeat(2, var(--amount-col)); text-align: right; }
+.cost-columns { padding-inline: var(--pad); position: sticky; top: 50px; background: var(--surface); }
+.upgrade-cost {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) calc(var(--grade-col) + 2 * var(--amount-col));
+  align-items: center;
+  gap: 7px 10px;
+  padding: 11px var(--pad);
+  border-top: 1px solid var(--line);
+}
+.upgrade-cost .material-art { width: 36px; height: 36px; border-radius: 8px; background: linear-gradient(145deg, #405777, #1d3453); object-fit: contain; }
+.upgrade-cost strong { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.cost-grades { display: grid; row-gap: 6px; }
+.cost-amounts { align-items: center; font-size: 13px; color: var(--body); }
+.cost-amounts > span:first-child:not(:empty) { font-size: 11px; font-weight: 600; padding: 3px; background: var(--surface-alt); border-radius: 5px; text-align: center; }
+.cost-amounts > b { font-weight: 650; color: var(--success); }
+.cost-amounts[data-short=true] b, .cost-amounts small { color: var(--alert); }
+.cost-amounts small { font-size: 12px; font-weight: 600; grid-column: 2 / -1; }
+.cost-craft { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 2px 12px; color: var(--muted); }
+.cost-craft > span { font-size: 12px; }
+.cost-craft span:first-child { color: var(--link); }
+.upgrade-footer {
+  margin: 16px -19px -19px;
+  padding: 14px 19px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+.upgrade-footer > span { flex: 1; color: var(--muted); font-size: 13px; line-height: 1.5; }
+@media (max-width: 920px) {
+  .upgrade-body { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .dialog-wide:has(.material-upgrade) { width: min(620px, 100%); }
+  .upgrade-footer { flex-wrap: wrap; }
+  .upgrade-footer > span { flex-basis: 100%; }
+  .upgrade-footer .primary { flex: 1; }
+}
+@media (max-width: 640px) {
+  .plan-actions:has(.use-materials-button) { position: relative; }
+  .plan-actions:has(.use-materials-button) .plan-level { margin-right: 38px; }
+  .plan-actions:has(.use-materials-button) .row-buttons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .plan-actions:has(.use-materials-button) .remove-plan { position: absolute; right: 0; top: 11px; }
+  .row-buttons:has(.use-materials-button) .close-plan:nth-child(3) { grid-column: 1 / -1; }
+  .plan-actions:has(.use-materials-button) .subtle-button { padding-inline: 4px; gap: 5px; }
+}
+@media (max-width: 560px) {
+  .material-upgrade { --pad: 10px; --amount-col: 76px; --grade-col: 24px; }
+  .upgrade-heading { min-height: 52px; padding-block: 7px; }
+  .upgrade-heading img { width: 36px; height: 36px; }
+  .upgrade-columns { font-size: 11px; }
+  .upgrade-step { font-size: 13px; }
+  .upgrade-step .rr-dropdown-trigger { min-height: 40px; padding-inline: 7px; gap: 3px; }
+  .upgrade-cost { gap: 6px; grid-template-columns: 30px minmax(0, 1fr) calc(var(--grade-col) + 2 * var(--amount-col)); }
+  .upgrade-cost .material-art { width: 30px; height: 30px; }
+  .upgrade-cost strong, .cost-amounts { font-size: 12px; }
+  .upgrade-footer { margin: 12px -14px -14px; padding: 12px 14px calc(12px + env(safe-area-inset-bottom)); }
+}
+@media (max-width: 380px) {
+  .material-upgrade { --amount-col: 67px; --grade-col: 19px; --pad: 8px; }
+  .upgrade-columns { font-size: 10px; }
+  .upgrade-cost { grid-template-columns: 28px minmax(0, 1fr) calc(var(--grade-col) + 2 * var(--amount-col)); }
+  .upgrade-step { font-size: 12px; }
+}

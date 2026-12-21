@@ -8,6 +8,7 @@ const store: ApiStore = {
   materialGuide: async () => null,
   discoverCharacters: async () => ({}),
   planAction: async (_, command) => command,
+  useMaterials: async (_, id, command) => ({ id, command }),
   taskCheck: async (_, check) => check,
   setDailyResin: async (_, input) => input,
   bootstrap: async (user) => ({ user, settings: { worldLevel: 8 }, plans: [], inventory: {}, queue: { mode: "automatic", ids: [] }, estimates: { expectedResin: 0 } }),

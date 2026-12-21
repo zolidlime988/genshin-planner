@@ -1,4 +1,5 @@
 import type { FourGradeMaterialVector, MaterialVector, ProgressionPoint, WeaponRarity } from "../shared/progression";
+import { legalProgressionPoint } from "../shared/material-use";
 import { WEAPON_REQUIREMENTS_V1, type WeaponCurve } from "./weapon-master";
 export { WEAPON_REQUIREMENTS_V1 } from "./weapon-master";
 
@@ -157,8 +158,7 @@ const cumulativeWeapon = (curve: WeaponCurve, point: ProgressionPoint): WeaponRe
 };
 
 export function calculateWeaponRequirements(current: ProgressionPoint, target: ProgressionPoint, rarity: WeaponRarity): WeaponRequirements {
-  const legal = (point: ProgressionPoint): boolean => point.level >= [1,20,40,50,60,70,80][point.ascension]! && point.level <= [20,40,50,60,70,80,90][point.ascension]!;
-  if (!legal(current) || !legal(target)) throw new RangeError("Weapon level and ascension must form legal progression points");
+  if (!legalProgressionPoint(current.level, current.ascension) || !legalProgressionPoint(target.level, target.ascension)) throw new RangeError("Weapon level and ascension must form legal progression points");
   if (target.level < current.level || target.ascension < current.ascension) throw new RangeError("Target cannot decrease progress");
   const from = cumulativeWeapon(WEAPON_REQUIREMENTS_V1[rarity], current);
   const to = cumulativeWeapon(WEAPON_REQUIREMENTS_V1[rarity], target);

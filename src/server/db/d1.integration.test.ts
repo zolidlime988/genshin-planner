@@ -119,6 +119,124 @@ it("hides empty surplus inventory after completion and shows it again on undo", 
   } finally { await proxy.dispose(); }
 }, 30000);
 
+it("previews, spends and undoes partial character, talent and weapon upgrades as one account-scoped change", async () => {
+  const proxy = await getPlatformProxy<Env>({ persist: { path: resolve(await fixture(), "v3") } });
+  try {
+    const db = proxy.env.RESIN_DB;
+    const user = { id: "dev:demo@resin.runway", displayName: "Demo", provider: "DEV" as const, role: "user" as const };
+    const store = createD1Store(db);
+    const app = createApiApp({ identity: async () => user, store });
+    const load = async () => await store.bootstrap(user) as BootstrapResponse;
+    const id = "demo-shenhe";
+    const request = (revision: number, action: string, upgrade = {}, planId = id) =>
+      app.request(`/api/character-plans/${planId}/materials`, { method: "POST", body: JSON.stringify({ revision, action, ...upgrade }) });
+    const current = { level: 50, ascension: 2, talents: [1, 2, 1] as [number, number, number] };
+    const weapon = (await load()).queue[0]!.weapon!;
+    await store.updatePlan(user, id, { current, weapon: { ...weapon, currentLevel: 19, currentAscension: 0, refinement: 3 } });
+    const step = { character: { level: 51, ascension: 3, talents: [2, 3, 2] }, weapon: { level: 20, ascension: 1 } };
+    const partial = await load();
+    expect((await request(partial.revision, "preview", step)).status).toBe(200);
+    expect((await request(partial.revision, "apply", step)).status).toBe(422);
+    expect((await load()).revision).toBe(partial.revision);
+
+    const stock = {
+      "character-xp": [80_000], "weapon-xp": [15_000], mora: [140_000], "whopperflower-nectar": [16, 16, 2],
+      dragonheir: [10], qingxin: [22], shivada: [0, 6, 0, 1], prosperity: [12, 0, 0], guyun: [6, 0, 0, 0],
+    };
+    for (const [material, amounts] of Object.entries(stock)) await store.putInventory(user, material, amounts);
+    const before = await load();
+    const revision = before.revision;
+    const preview = await request(revision, "preview", step);
+    expect(await preview.json()).toMatchObject({ canApply: true, materials: expect.arrayContaining([
+      expect.objectContaining({ materialId: "prosperity", required: [6, 2, 0], crafted: [0, 2, 0], spend: [12, 0, 0] }),
+      expect.objectContaining({ materialId: "mora", spend: [128_055] }),
+    ]) });
+    for (const bad of [
+      { character: current }, { character: { ...current, level: 49 } },
+      { character: { ...current, talents: [1, 3, 1] } }, { character: { ...step.character, talents: [1, 10, 1] } },
+      { character: current, weapon: { level: 21, ascension: 0 } }, { ...step, spend: {} },
+    ]) expect((await request(revision, "apply", bad)).status).toBe(422);
+    expect((await load()).inventory).toEqual(before.inventory);
+    expect((await request(revision, "apply", step, "unknown")).status).toBe(404);
+    const other = { ...user, id: "other" };
+    await expect(store.useMaterials(other, id, { action: "apply", revision: 0, character: current })).rejects.toMatchObject({ status: 404 });
+
+    const results = await Promise.all([request(revision, "apply", step), request(revision, "apply", step)]);
+    expect(results.map(r => r.status).sort()).toEqual([200, 409]);
+    const changed = await load();
+    expect(changed.revision).toBe(revision + 1);
+    expect(changed.undoMaterialPlanId).toBe(id);
+    expect(changed.queue[0]).toMatchObject({
+      status: "in-progress", current: step.character, target: before.queue[0]!.target,
+      weapon: { ...before.queue[0]!.weapon, currentLevel: 20, currentAscension: 1 },
+    });
+    expect(changed.queue[0]!.estimate.allocationRequired).not.toEqual(before.queue[0]!.estimate.allocationRequired);
+    expect(changed.inventory).toMatchObject({
+      "character-xp": [9_525], "weapon-xp": [400], mora: [11_945], "whopperflower-nectar": [1, 1, 2],
+      dragonheir: [1], qingxin: [2], shivada: [0, 0, 0, 1], prosperity: [0, 0, 0], guyun: [1, 0, 0, 0],
+    });
+    await expect(store.useMaterials(other, id, { action: "undo", revision: changed.revision })).rejects.toMatchObject({ status: 409 });
+    expect((await request(changed.revision, "undo", {}, "demo-zhongli")).status).toBe(409);
+    expect((await request(changed.revision, "undo")).status).toBe(200);
+    const restored = await load();
+    expect(restored.queue).toEqual(before.queue);
+    expect(restored.inventory).toEqual(before.inventory);
+    expect(restored.undoMaterialPlanId).toBeUndefined();
+    expect((await request(changed.revision, "undo")).status).toBe(409);
+
+    const weaponOnly = { character: current, weapon: { level: 20, ascension: 0 } };
+    expect((await request(restored.revision, "apply", weaponOnly)).status).toBe(200);
+    const leveled = await load();
+    expect(leveled.queue[0]).toMatchObject({ current, weapon: { currentLevel: 20, currentAscension: 0 } });
+    expect(leveled.inventory).toEqual({ ...before.inventory, "weapon-xp": [400], mora: [138_540] });
+    expect((await request(leveled.revision, "apply", { character: current, weapon: step.weapon })).status).toBe(200);
+    const ascended = await load();
+    expect(ascended.inventory).toMatchObject({ "weapon-xp": [400], mora: [128_540], guyun: [1, 0, 0, 0] });
+    await store.putInventory(user, "mora", [999]);
+    expect((await request(ascended.revision, "undo")).status).toBe(409);
+    const later = await load();
+    expect(later.inventory.mora).toEqual([999]);
+    expect(later.undoMaterialPlanId).toBeUndefined();
+    expect((await request(later.revision, "undo")).status).toBe(409);
+  } finally { await proxy.dispose(); }
+}, 35_000);
+
+it("protects earlier reservations and verifies talent-only costs without automatically completing the plan", async () => {
+  const proxy = await getPlatformProxy<Env>({ persist: { path: resolve(await fixture(), "v3") } });
+  try {
+    const db = proxy.env.RESIN_DB;
+    const user = { id: "dev:demo@resin.runway", displayName: "Demo", provider: "DEV" as const, role: "user" as const };
+    const store = createD1Store(db);
+    const load = async () => await store.bootstrap(user) as BootstrapResponse;
+    const plan = (await load()).queue[0]!;
+    const character = { ...plan.current, talents: [8, 9, 8] as [number, number, number] };
+    const spend = (revision: number) => store.useMaterials(user, plan.id, { action: "apply", character, revision });
+    await store.updatePlan(user, plan.id, { current: plan.current, target: character, targetWeaponInstanceId: null });
+    await store.putInventory(user, "prosperity", [0, 0, 12]);
+    await store.putInventory(user, "weekly-shogun", [2]);
+    await store.putInventory(user, "whopperflower-nectar", [0, 0, 9]);
+    await store.putInventory(user, "mora", [450_000]);
+    await store.putQueue(user, { mode: "manual", ids: ["demo-zhongli", plan.id] });
+    const reserved = await load();
+    await expect(spend(reserved.revision)).rejects.toMatchObject({ status: 422 });
+    expect((await load()).inventory).toEqual(reserved.inventory);
+
+    await store.putQueue(user, { mode: "manual", ids: [plan.id] });
+    const before = await load();
+    await db.prepare("UPDATE requirement_sets SET active=0 WHERE id='shenhe-r1'").run();
+    await expect(spend(before.revision)).rejects.toMatchObject({ status: 422 });
+    await db.prepare("UPDATE requirement_sets SET active=1 WHERE id='shenhe-r1'").run();
+    const result = await spend(before.revision) as BootstrapResponse;
+    expect(result.queue[0]).toMatchObject({ id: plan.id, current: character, target: character, status: "in-progress", ready: true, weapon: null });
+    expect(result.inventory.mora).toEqual([0]);
+    expect(result.inventory.prosperity).toBeUndefined();
+    await store.useMaterials(user, plan.id, { action: "undo", revision: result.revision });
+    const restored = await load();
+    expect(restored.inventory).toEqual(before.inventory);
+    expect(restored.queue).toEqual(before.queue);
+  } finally { await proxy.dispose(); }
+}, 30_000);
+
 it("checks tasks, completes and restores actual weapon instances without changing inventory in local D1", async () => {
   const root = await fixture();
   const proxy = await getPlatformProxy<Env>({ persist: { path: resolve(root, "v3") } });

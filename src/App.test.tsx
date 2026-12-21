@@ -860,6 +860,62 @@ describe("Resin Runway UI", () => {
     expect(screen.queryByRole("cell", { name: "WL 10" })).not.toBeInTheDocument();
   });
 
+  it("previews partial character, talent and weapon upgrades before applying and undoing the single spend", async () => {
+    const user = userEvent.setup();
+    const after = { ...dashboard, revision: 2, undoMaterialPlanId: shenhe.id, queue: [
+      { ...shenhe, status: "in-progress" as const, current: { ...shenhe.current, level: 81 },
+        weapon: { ...shenhe.weapon!, currentLevel: 82 } },
+    ] };
+    const costs = { materialId: "mora", required: [80_000], available: [100_000], spend: [80_000], missing: [0], crafted: [0] };
+    const send = vi.fn(async (_method: string, _path: string, body: { action: string }) =>
+      body.action === "preview" ? { canApply: true, materials: [costs] } : body.action === "apply" ? after : dashboard);
+    render(<App client={{ ...client, send: send as Api["send"] }} initialData={dashboard} />, "/planner");
+    await user.click(within(screen.getByRole("article", { name: "Shenhe plan" })).getByRole("button", { name: "Use Materials" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Use Materials" }));
+    const confirm = dialog.getByRole("button", { name: "Confirm upgrade" });
+    expect(confirm).toBeDisabled();
+    await chooseDropdown(user, "Character level", "81");
+    await chooseDropdown(user, "Skill", "9");
+    await chooseDropdown(user, "Weapon level", "82");
+    expect(confirm).toBeDisabled();
+    expect(await dialog.findByText("Ready to use")).toBeVisible();
+    expect(dialog.getByText("80,000")).toBeVisible();
+    const path = "/api/character-plans/shenhe/materials";
+    const upgrade = { revision: 1, character: { level: 81, ascension: 6, talents: [8, 9, 8] }, weapon: { level: 82, ascension: 6 } };
+    expect(send).toHaveBeenLastCalledWith("POST", path, { action: "preview", ...upgrade });
+    await user.click(confirm);
+    expect(send).toHaveBeenLastCalledWith("POST", path, { action: "apply", ...upgrade });
+    expect(await screen.findByRole("button", { name: "Undo upgrade" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    expect(send).toHaveBeenLastCalledWith("POST", path, { action: "undo", revision: 2 });
+    expect(screen.getByText("Upgrade undone. Progress and inventory restored.")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Undo upgrade" })).toBeNull();
+  });
+
+  it("keeps a late preview from authorizing a different selection and shows reserved stock and actual crafting inputs", async () => {
+    const user = userEvent.setup();
+    let finish!: (value: unknown) => void;
+    const late = new Promise(resolve => { finish = resolve; });
+    const costs = { materialId: "books", required: [0, 3, 0], available: [6, 0, 0], spend: [6, 0, 0], missing: [0, 1, 0], crafted: [0, 2, 0] };
+    const send = vi.fn().mockReturnValueOnce(late).mockResolvedValue({ canApply: false, materials: [costs] });
+    render(<App client={{ ...client, send }} initialData={dashboard} />, "/planner");
+    await user.click(within(screen.getByRole("article", { name: "Zhongli plan" })).getByRole("button", { name: "Use Materials" }));
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.queryByRole("combobox", { name: "Weapon level" })).toBeNull();
+    expect(dialog.getByRole("combobox", { name: "Skill" })).toBeDisabled();
+    await chooseDropdown(user, "Character ascension", "3");
+    expect(dialog.getByRole("combobox", { name: "Character level" })).toHaveAttribute("data-value", "50");
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    await chooseDropdown(user, "Skill", "3");
+    expect(await dialog.findByText("Short 1")).toBeVisible();
+    await act(async () => { finish({ canApply: true, materials: [] }); await late; });
+    expect(dialog.getByRole("button", { name: "Confirm upgrade" })).toBeDisabled();
+    expect(dialog.getByText(/From inventory · T1 ×6/)).toBeVisible();
+    expect(dialog.getByText(/reserved for earlier plans/)).toBeVisible();
+    await user.click(dialog.getByRole("button", { name: "Cancel" }));
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
   it("edits current, target, priority, and owned weapon in one plan mutation", async () => {
     const user = userEvent.setup(); render(<App initialData={dashboard} client={client} />);
     fireEvent.click(screen.getByRole("link", { name: "Planner" }));

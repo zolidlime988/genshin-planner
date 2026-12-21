@@ -193,6 +193,14 @@ export const queues = sqliteTable("queues", {
   updatedAt: text("updated_at").notNull(),
 });
 
+// One reversible spend per account. A later revision invalidates the receipt.
+export const materialUseUndo = sqliteTable("material_use_undo", {
+  userId: text("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  planId: text("plan_id").notNull().references(() => characterPlans.id, { onDelete: "cascade" }),
+  revision: integer("revision").notNull(),
+  snapshot: text("snapshot").notNull(),
+});
+
 export const dailyTaskChecks = sqliteTable("daily_task_checks", {
   userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   gameDay: text("game_day").notNull(),

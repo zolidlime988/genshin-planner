@@ -1,4 +1,5 @@
 import { gradeAmountsSchema, materialInventorySchema, type GradeAmounts, type MaterialInventory } from "../shared/inventory";
+import type { MaterialPreview } from "../shared/material-use";
 
 const assertGradeAmounts = (value: readonly number[], label: string): void => {
   if (!gradeAmountsSchema.safeParse(value).success) throw new RangeError(`${label} must contain finite non-negative integers`);
@@ -60,6 +61,19 @@ export function allocateMaterialWithCrafting(inventory: GradeAmounts, requiremen
 }
 
 export type QueueRequirement = Readonly<{ id: string; requirements: MaterialInventory }>;
+
+/** Reserve earlier plans virtually. Only the raw ingredients spent on this upgrade leave Inventory. */
+export function previewMaterialUse(inventory: MaterialInventory, earlier: readonly QueueRequirement[], requirements: MaterialInventory): MaterialPreview {
+  const { remainingInventory } = allocateInventorySequentially(earlier, inventory);
+  const materials = Object.entries(requirements).flatMap(([materialId, required]) => {
+    if (!required.some(n => n > 0)) return [];
+    const available = remainingInventory[materialId] ?? [];
+    const { remaining, crafted, missing } = allocateMaterialWithCrafting(available, required);
+    const spend = remaining.map((left, i) => (available[i] ?? 0) - left);
+    return [{ materialId, required, available, spend, crafted, missing }];
+  });
+  return { materials, canApply: materials.length > 0 && materials.every(row => row.missing.every(n => n === 0)) };
+}
 
 export function allocateInventorySequentially(
   queue: readonly QueueRequirement[],

@@ -8,6 +8,7 @@ import {
 
 import type { ApiInventoryItem, ApiQueueItem, BootstrapResponse, CatalogResponse, PlanAction, PlanStatus } from "./shared/api";
 import { planReviewPath } from "./shared/brief";
+import { materialUsePath } from "./shared/material-use";
 import { isGenericTravelerId, parseTravelerProfileId } from "./shared/traveler";
 import { CollectionRegion } from "./CollectionControls";
 import { useCollection, type CollectionFilterOption, type CollectionSortOption } from "./useCollection";
@@ -16,6 +17,7 @@ import { catalogCharacters, catalogFilters, catalogSort, compareText, formatNumb
 import { RatesPage } from "./RateTables";
 import { Dashboard } from "./Dashboard";
 import { CharactersPage, Planner, CompletionReview, type CatalogPosition, type PlanControls } from "./PlanViews";
+import { UseMaterials } from "./UseMaterials";
 import { WorkspaceNav } from "./WorkspaceNav";
 import { pagePaths, plannerPath, statuses, type PlanView, type Tab } from "./navigation";
 import { AccountPanel, LoginPage } from "./AccountPanel";
@@ -40,6 +42,7 @@ import { useListMotion, usePresence } from "./ui/motion";
 
 
 type OpenDialog =
+  | { kind: "materials"; plan: ApiQueueItem; revision: number }
   | { kind: "review"; mode: "single" | "ready"; plans: readonly ApiQueueItem[]; revision: number }
   | { kind: "add" }
   | { kind: "enka" }
@@ -48,6 +51,7 @@ type DialogState = OpenDialog | { kind: "none" };
 
 function dialogTitle(dialog: OpenDialog) {
   switch (dialog.kind) {
+    case "materials": return "Use Materials";
     case "add": return "Add character";
     case "enka": return "Import Enka showcase";
     case "review": return dialog.mode === "ready" ? "Review ready plans" : "Mark plan as done";
@@ -205,11 +209,11 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
   if (drawer && !compactNavigation) setDrawer(false);
   const [lastDialog, setLastDialog] = useState<OpenDialog | null>(null);
   const [notice, setNotice] = useState<NoticeContent | null>(null);
-  const dismissNotice = useCallback(() => setNotice(null), []);
+  const [undo, setUndo] = useState<{ kind: "completion"; ids: readonly string[] } | { kind: "materials"; id: string; revision: number } | null>(null);
+  const dismissNotice = useCallback(() => { setNotice(null); setUndo(null); }, []);
   const [clock, setClock] = useState(() => new Date());
   const [busy, setBusy] = useState(false);
   const [pendingKey, setPendingKey] = useState<string | null>(null);
-  const [undo, setUndo] = useState<readonly string[]>([]);
 
   const [previous, setPrevious] = useState({ key: location.key, tab });
   const currentEntry = useRef(location.key);
@@ -231,7 +235,7 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
     setLastDialog(null);
     if (previous.tab !== tab) {
       setNotice(null);
-      setUndo([]);
+      setUndo(null);
     }
   } else if (dialog.kind !== "none" && dialog !== lastDialog) {
     setLastDialog(dialog);
@@ -283,7 +287,7 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
     if (busy) return false;
     setBusy(true);
     setPendingKey(key ?? null);
-    setUndo([]);
+    setUndo(null);
     try {
       const result = await operation();
       if (result && typeof result === "object" && "revision" in result && "queue" in result) setData(result as BootstrapResponse);
@@ -322,6 +326,11 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
     import: () => openDialog({ kind: "enka" }),
     remove: (plan) => openDialog({ kind: "remove", plan }),
     edit: (plan) => openDialog({ kind: "plan", plan }),
+    useMaterials: (plan) => openDialog({ kind: "materials", plan, revision: data.revision }),
+    undoMaterials: (id) => void mutate(
+      () => client.send("POST", materialUsePath(id), { action: "undo", revision: data.revision }),
+      "Upgrade undone. Progress and inventory restored.", `materials:undo:${id}`,
+    ),
     inventory: () => openPage("Inventory"),
     navigate: (key) => openPage("Planner", key),
     review: (plan, bulk) => openDialog({
@@ -341,7 +350,7 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
       if (currentEntry.current !== location.key) return;
       setDialog({ kind: "none" });
       if (!saved) return;
-      if (action === "complete" || action === "complete-ready") setUndo(ids);
+      if (action === "complete" || action === "complete-ready") setUndo({ kind: "completion", ids });
       if (action === "reopen" || (action === "undo" && view === "done")) openPage("Planner", "queue", true);
     },
   };
@@ -364,7 +373,7 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
       openPage("Planner", message.includes("Wishlist") ? "wishlist" : "queue", true);
     }
     setDialog({ kind: "none" });
-    setUndo([]);
+    setUndo(null);
     setNotice({ tone: "success", message });
   };
   return <>
@@ -411,12 +420,14 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
       </div>
     </section>
     <Notice content={notice} onDismiss={dismissNotice} busy={busy} inert={drawerOpen}
-      onUndo={undo.length > 0 ? () => void controls.action("undo", undo) : undefined} />
+      onUndo={undo?.kind === "completion" ? () => void controls.action("undo", undo.ids)
+        : undo?.kind === "materials" && undo.revision === data.revision && undo.id === data.undoMaterialPlanId
+          ? () => controls.undoMaterials(undo.id) : undefined} />
   </main>
   {activeDialog && <Dialog
     title={dialogTitle(activeDialog)}
-    variant={activeDialog.kind === "plan" ? "wide" : activeDialog.kind === "remove" ? "compact" : "standard"}
-    locked={activeDialog.kind === "remove" && busy}
+    variant={activeDialog.kind === "plan" || activeDialog.kind === "materials" ? "wide" : activeDialog.kind === "remove" ? "compact" : "standard"}
+    locked={(activeDialog.kind === "remove" || activeDialog.kind === "materials") && busy}
     state={dialogPresence.state}
     onClose={closeDialog}>
     {activeDialog.kind === "remove" && <>
@@ -430,6 +441,22 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
       </div>
     </>}
     {activeDialog.kind === "review" && <CompletionReview plans={activeDialog.plans} bulk={activeDialog.mode === "ready"} controls={controls} revision={activeDialog.revision} inventory={data.inventoryItems} />}
+    {activeDialog.kind === "materials" && <UseMaterials plan={activeDialog.plan} revision={activeDialog.revision}
+      data={data} client={client} busy={busy} closing={!dialogOpen} onClose={closeDialog}
+      onRefresh={async () => {
+        await mutate(() => client.getBootstrap(), "Planner refreshed.");
+        if (currentEntry.current === location.key) closeDialog();
+      }}
+      onApply={async (upgrade) => {
+        const { plan, revision } = activeDialog;
+        const saved = await mutate(
+          () => client.send("POST", materialUsePath(plan.id), { action: "apply", revision, ...upgrade }),
+          `${plan.name} upgraded. You can undo this until your next change.`,
+        );
+        if (currentEntry.current !== location.key) return;
+        closeDialog();
+        if (saved) setUndo({ kind: "materials", id: plan.id, revision: revision + 1 });
+      }} />}
     {activeDialog.kind === "add" && <AddPlanForm client={client} planStatuses={planStatuses} onDone={savedDialog} />}
     {activeDialog.kind === "enka" && <EnkaForm client={client} defaultUid={data.settings.enkaUid ?? ""} done={data.inactivePlans.filter((p) => p.status === "done").map((p) => p.id)} onDone={() => savedDialog("Selected showcase progress imported.")} />}
     {activeDialog.kind === "plan" && <PlanForm plan={activeDialog.plan} client={client} onDone={() => savedDialog("Progress and target updated.")} />}
@@ -924,7 +951,7 @@ function PlanForm({ plan, client, onDone }: { plan: ApiQueueItem; client: Api; o
     </section>
     <p className="form-message" aria-live="polite">{message}</p>
     <div className="dialog-actions plan-editor-actions">
-      <span>Saving recalculates shared inventory, Resin, and queue dates.</span>
+      <span>Editing progress keeps inventory unchanged. Use Materials deducts the cost of upgrades.</span>
       <button className="primary" disabled={saving} aria-busy={saving || undefined}>
         {saving && <Spinner size={16} />}
         {saving ? "Saving plan…" : "Save progress and target"}

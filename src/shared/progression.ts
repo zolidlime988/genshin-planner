@@ -1,13 +1,9 @@
 import { z } from "zod";
+import { legalProgressionPoint } from "./material-use";
 
 const levelSchema = z.number().int().min(1).max(90);
 const ascensionSchema = z.number().int().min(0).max(6);
 const talentSchema = z.number().int().min(1).max(10);
-const legalWeaponPoint = (level: number, ascension: number): boolean => {
-  const minimum = [1, 20, 40, 50, 60, 70, 80][ascension];
-  const maximum = [20, 40, 50, 60, 70, 80, 90][ascension];
-  return minimum !== undefined && maximum !== undefined && level >= minimum && level <= maximum;
-};
 
 export const progressionPointSchema = z.object({
   level: levelSchema,
@@ -40,10 +36,10 @@ export const weaponDeltaSchema = z
     targetAscension: ascensionSchema,
   })
   .superRefine((weapon, context) => {
-    if (!legalWeaponPoint(weapon.currentLevel, weapon.currentAscension)) {
+    if (!legalProgressionPoint(weapon.currentLevel, weapon.currentAscension)) {
       context.addIssue({ code: "custom", message: "Current weapon level and ascension are not a legal progression point" });
     }
-    if (!legalWeaponPoint(weapon.targetLevel, weapon.targetAscension)) {
+    if (!legalProgressionPoint(weapon.targetLevel, weapon.targetAscension)) {
       context.addIssue({ code: "custom", message: "Target weapon level and ascension are not a legal progression point" });
     }
     if (weapon.targetLevel < weapon.currentLevel || weapon.targetAscension < weapon.currentAscension) {

@@ -1,4 +1,5 @@
 import { active, planActions, readyToComplete, statusFor, writeChanges } from "./plan-actions";
+import { materialUse } from "./material-use";
 import { getCharacterMaterialGuide } from "./character-material-guide";
 import { discoverCharacters } from "../providers/discover-characters";
 import { gameDayKey, weekKey } from "../../domain/scheduler";
@@ -63,14 +64,16 @@ export function createD1Store(database: D1Database): ApiStore {
   };
   const getRevision = async (user: AuthenticatedUser) =>
     (await one<{ revision: number }>(database.prepare("SELECT revision FROM queues WHERE user_id = ?").bind(user.id)))?.revision ?? 0;
-  const load = async (user: AuthenticatedUser): Promise<{ estimate: EstimatesView; state: BootstrapResponse }> => {
+  const load = async (user: AuthenticatedUser): Promise<{ estimate: EstimatesView; state: BootstrapResponse; input: EstimateBootstrapInput }> => {
     await ensureUser(user);
     const revision = await getRevision(user);
     const [settings, plans, inventoryRows, queue, materials, providers, capturedRates] = await Promise.all([
       one<{ worldLevel: number; adventureRank: number; serverRegion: "America" | "Europe" | "Asia" | "TW_HK_MO"; serverTimeZone: string; displayTimeZone: string; resinPerDay: number; resinCap: number; weeklyDiscountedClaims: number; remainingDiscountedClaims: number; enkaUid: string | null; preferences: string }>(database.prepare("SELECT world_level AS worldLevel, adventure_rank AS adventureRank, server_region AS serverRegion, server_time_zone AS serverTimeZone, display_time_zone AS displayTimeZone, resin_per_day AS resinPerDay, resin_cap AS resinCap, weekly_discounted_claims AS weeklyDiscountedClaims, remaining_discounted_claims AS remainingDiscountedClaims, enka_uid AS enkaUid, preferences FROM user_settings WHERE user_id = ?").bind(user.id)),
       all<{ id: string; characterId: string; source: string; priority: "Must" | "Next" | "Later"; roleLabel: string | null; intentTier: string; startedAt: string | null; completedAt: string | null; targetWeaponInstanceId: string | null; orderIndex: number; current: string; target: string; name: string; imageUrl: string | null; releaseState: string; firstLiveVersion: string | null; version: string; sourceUrl: string; sourceProvider: string | null; sourceChannel: "stable" | "prerelease" | null; fetchedAt: string | null; etag: string | null; lastModified: string | null; verification: string | null; placeholder: number | null; changeMarker: string | null; weaponId: string | null; weaponName: string | null; weaponImageUrl: string | null; weaponRarity: 3 | 4 | 5 | null; weaponCurrent: string | null; weaponTarget: string | null; weaponRefinement: number | null }>(database.prepare("SELECT plans.id, plans.character_id AS characterId, plans.source, plans.priority, plans.role_label AS roleLabel, plans.intent_tier AS intentTier, plans.started_at AS startedAt, plans.completed_at AS completedAt, plans.target_weapon_instance_id AS targetWeaponInstanceId, plans.order_index AS orderIndex, plans.current, plans.target, characters.name, characters.asset_url AS imageUrl, characters.release_state AS releaseState, json_extract(characters.metadata, '$.firstLiveVersion') AS firstLiveVersion, characters.version, characters.source_url AS sourceUrl, snapshots.provider AS sourceProvider, snapshots.channel AS sourceChannel, snapshots.fetched_at AS fetchedAt, snapshots.etag, snapshots.last_modified AS lastModified, snapshots.verification, COALESCE(json_extract(characters.metadata, '$.placeholder'), snapshots.placeholder) AS placeholder, requirements.change_marker AS changeMarker, owned.weapon_id AS weaponId, weapons.name AS weaponName, weapons.asset_url AS weaponImageUrl, weapons.rarity AS weaponRarity, owned.current AS weaponCurrent, owned.target AS weaponTarget, owned.refinement AS weaponRefinement FROM character_plans AS plans JOIN characters ON characters.id = plans.character_id LEFT JOIN provider_snapshots AS snapshots ON snapshots.id = characters.source_snapshot_id LEFT JOIN requirement_sets AS requirements ON requirements.entity_kind = 'character' AND requirements.entity_id = characters.id AND requirements.active = 1 LEFT JOIN owned_weapon_instances AS owned ON owned.id = plans.target_weapon_instance_id AND owned.user_id = plans.user_id LEFT JOIN weapons ON weapons.id = owned.weapon_id WHERE plans.user_id = ? ORDER BY plans.order_index").bind(user.id)),
       all<{ materialId: string; amounts: string }>(database.prepare("SELECT material_id AS materialId, amounts FROM inventory WHERE user_id = ?").bind(user.id)),
-      one<{ mode: "manual" | "automatic"; itemIds: string }>(database.prepare("SELECT mode, item_ids AS itemIds FROM queues WHERE user_id = ?").bind(user.id)),
+      one<{ mode: "manual" | "automatic"; itemIds: string; undoMaterialPlanId: string | null }>(database.prepare(`
+        SELECT q.mode, q.item_ids AS itemIds, u.plan_id AS undoMaterialPlanId FROM queues q
+        LEFT JOIN material_use_undo u ON u.user_id = q.user_id AND u.revision = q.revision WHERE q.user_id = ?`).bind(user.id)),
       all<{ materialId: string; name: string; kind: string; imageUrl: string | null; sourceUrl: string; sourceStamp: string }>(database.prepare("SELECT id AS materialId, name, kind, json_extract(metadata, '$.imageUrl') AS imageUrl, source_url AS sourceUrl, source_stamp AS sourceStamp FROM materials WHERE active = 1 ORDER BY name")),
       all<{ provider: string; activeSnapshotId: string | null; lastSuccessAt: string | null; lastError: string | null }>(database.prepare("SELECT provider, active_snapshot_id AS activeSnapshotId, last_success_at AS lastSuccessAt, last_error AS lastError FROM provider_sync_states")),
       all<{ version: string; source: string; capturedAt: string; immutable: number; id: string }>(database.prepare("SELECT id, version, source, captured_at AS capturedAt, immutable FROM captured_rate_sets ORDER BY captured_at DESC")),
@@ -182,9 +185,10 @@ export function createD1Store(database: D1Database): ApiStore {
     }) };
     const state: BootstrapResponse = {
       revision, today, user, settings: normalizedSettings,
+      ...(queue?.undoMaterialPlanId ? { undoMaterialPlanId: queue.undoMaterialPlanId } : {}),
       queueMode: queue?.mode ?? "automatic", queue: items.filter((p) => active(p.status)), inactivePlans: items.filter((p) => !active(p.status)),
       inventory: Object.fromEntries(inventoryItems.map((item) => [item.materialId, item.owned])), inventoryItems, estimates: { expectedResin: estimate.totals.resin.expected, blockers: items.flatMap((p) => p.estimate.blockers.map((b) => `${p.id}: ${b}`)), schedule: estimate.plans.map((plan) => ({ id: plan.id, completionDate: plan.completionDate, resin: plan.resin.expected })) }, dataStatus: { providers }, capturedRates: capturedRates.map((rate) => ({ version: rate.version, source: rate.source, capturedAt: rate.capturedAt, immutable: rate.immutable === 1, rows: rateRows.filter((row) => row.setId === rate.id).map(({ family, key, payload }) => ({ family, key, payload })) })) };
-    return { state, estimate };
+    return { state, estimate, input };
   };
   const bootstrap = async (user: AuthenticatedUser) => (await load(user)).state;
   const estimates = async (user: AuthenticatedUser) => (await load(user)).estimate;
@@ -211,6 +215,7 @@ export function createD1Store(database: D1Database): ApiStore {
   };
   return {
     bootstrap,
+    useMaterials: materialUse(database, load),
     ...planActions(database, bootstrap),
     materialGuide: (id) => getCharacterMaterialGuide(database,id),
     discoverCharacters: () => discoverCharacters(database),

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { allocateInventorySequentially, allocateMaterialWithCrafting } from "./inventory";
+import { allocateInventorySequentially, allocateMaterialWithCrafting, previewMaterialUse } from "./inventory";
 import { gradeAmountsSchema, materialInventorySchema } from "../shared/inventory";
 
 describe("3-to-1 crafting", () => {
@@ -41,6 +41,18 @@ test.each([1.5, -1, Number.NaN, Number.POSITIVE_INFINITY])("rejects invalid grad
 test("validates material inventory values", () => {
   expect(materialInventorySchema.safeParse({ book: [3, 1, 0] }).success).toBe(true);
   expect(() => allocateInventorySequentially([], { book: [-1] })).toThrow(RangeError);
+});
+
+test("previews only actual ingredients left after earlier plans, without spending their reservations", () => {
+  const inventory = { book: [18, 1, 0], mora: [100] };
+  const earlier = [{ id: "first", requirements: { book: [0, 2, 0], mora: [50] } }];
+  const preview = previewMaterialUse(inventory, earlier, { book: [0, 2, 1], mora: [51], crown: [0] });
+  expect(preview).toEqual({ canApply: false, materials: [
+    { materialId: "book", required: [0, 2, 1], available: [15, 0, 0], spend: [15, 0, 0], crafted: [0, 2, 1], missing: [0, 0, 0] },
+    { materialId: "mora", required: [51], available: [50], spend: [50], crafted: [0], missing: [1] },
+  ] });
+  expect(previewMaterialUse(inventory, earlier, { book: [0, 2, 1], mora: [50] }).canApply).toBe(true);
+  expect(inventory).toEqual({ book: [18, 1, 0], mora: [100] });
 });
 
 test("allocates shared inventory in queue order without double-counting crafted stock", () => {

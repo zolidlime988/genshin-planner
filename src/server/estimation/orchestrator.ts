@@ -66,7 +66,7 @@ const addScheduledTalentBooks = (
     }
   }
 };
-const preparePlan = (input: ParsedEstimateBootstrapInput, plan: PersistedPlanEstimate): PreparedPlan => {
+export const preparePlan = (input: Pick<ParsedEstimateBootstrapInput, "characterRequirements" | "weaponRequirements">, plan: PersistedPlanEstimate): PreparedPlan => {
   const requirements: MutableInventory = {};
   const blockers: string[] = [];
   let bossMaterials: BossMaterials | undefined;
