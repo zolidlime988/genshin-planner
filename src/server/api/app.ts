@@ -52,6 +52,7 @@ const planActionSchema = z.object({
 }).refine(({ ids, action }) => new Set(ids).size === ids.length
   && (ids.length === 1 || action === "complete-ready" || action === "undo"));
 const taskCheckSchema = z.object({ revision, day: z.iso.date(), id: z.string().min(1), checked: z.boolean() });
+const weeklyCheckSchema = z.strictObject({ revision, day: z.iso.date(), sourceId: z.string().min(1), checked: z.boolean() });
 const dailyResinSchema = z.strictObject({ revision, day: z.iso.date(), empty: z.boolean() });
 const materialUseSchema = z.union([
   z.strictObject({
@@ -68,7 +69,7 @@ export type ApiStore = Readonly<{
   discoverCharacters(): Promise<unknown>;
   planAction(user: AuthenticatedUser, command: z.infer<typeof planActionSchema>): Promise<unknown>;
   useMaterials(user: AuthenticatedUser, id: string, command: z.infer<typeof materialUseSchema>): Promise<unknown>;
-  taskCheck(user: AuthenticatedUser, check: z.infer<typeof taskCheckSchema>): Promise<unknown>;
+  taskCheck(user: AuthenticatedUser, check: z.infer<typeof taskCheckSchema | typeof weeklyCheckSchema>): Promise<unknown>;
   setDailyResin(user: AuthenticatedUser, input: z.infer<typeof dailyResinSchema>): Promise<unknown>;
   createPlan(user: AuthenticatedUser, plan: z.infer<typeof planSchema>): Promise<unknown>;
   updatePlan(user: AuthenticatedUser, id: string, plan: z.infer<typeof planPatchSchema>): Promise<object | null>;
@@ -166,6 +167,10 @@ export function createApiApp(options: Readonly<{ store: ApiStore; identity: Iden
   });
   app.put("/api/daily-tasks", async (context) => {
     const check = await parseBody(context.req.raw, taskCheckSchema);
+    return check instanceof Response ? check : context.json(await options.store.taskCheck(context.get("user"), check));
+  });
+  app.put("/api/weekly-bosses", async (context) => {
+    const check = await parseBody(context.req.raw, weeklyCheckSchema);
     return check instanceof Response ? check : context.json(await options.store.taskCheck(context.get("user"), check));
   });
   app.put("/api/daily-resin", async (context) => {

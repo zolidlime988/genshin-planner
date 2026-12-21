@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, type MouseEvent } from "react";
 import { Link } from "react-router-dom";
 import {
-  Backpack, CalendarDots, CaretRight, Compass, GearSix, SquaresFour, Sword,
+  Backpack, CalendarDots, CalendarStar, CaretRight, Compass, GearSix, SquaresFour, Sword,
   User, UsersThree, X, type Icon,
 } from "@phosphor-icons/react";
 
@@ -11,7 +11,7 @@ import { Brand } from "./ui/Brand";
 
 const groups: readonly { label: string; links: readonly [Tab, Icon][] }[] = [
   { label: "Workspace", links: [
-    ["Dashboard", SquaresFour], ["Characters", UsersThree], ["Planner", CalendarDots], ["Inventory", Backpack],
+    ["Dashboard", SquaresFour], ["Characters", UsersThree], ["Planner", CalendarDots], ["Weekly Bosses", CalendarStar], ["Inventory", Backpack],
   ] },
   { label: "Reference", links: [["Domains", Compass], ["Bosses", Sword]] },
   { label: "Preferences", links: [["Settings", GearSix]] },

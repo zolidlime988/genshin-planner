@@ -131,7 +131,7 @@ function buildMaterialNeedGroups(
   });
 }
 
-function MaterialNeeds({ groups }: { groups: Array<[string, MaterialNeed[]]> }) {
+function MaterialNeeds({ groups, weekly }: { groups: Array<[string, MaterialNeed[]]>; weekly: BootstrapResponse["weekly"] }) {
   if (!groups.length) return null;
   const allItems = groups.flatMap(([, items]) => items);
   const doneCount = allItems.filter((item) => item.status === "done").length;
@@ -170,6 +170,7 @@ function MaterialNeeds({ groups }: { groups: Array<[string, MaterialNeed[]]> }) 
           const covVal = covered[0] ?? 0;
           const missVal = missing[0] ?? 0;
           const percent = reqVal > 0 ? Math.min(100, Math.round((covVal / reqVal) * 100)) : 100;
+          const boss = kind === "weekly-drop" && weekly.bosses.find((row) => row.drops.some((drop) => drop.materialId === id));
           return <li className={`material-need${status === "done" ? " is-done" : ""}`} key={id}>
             <MaterialAssetImage src={imageUrl} materialId={id} />
             <div className="material-need-body">
@@ -216,6 +217,12 @@ function MaterialNeeds({ groups }: { groups: Array<[string, MaterialNeed[]]> }) 
                 </div>
               )}
             </div>
+            {boss && <Link to={pagePaths["Weekly Bosses"]} state={boss.sourceId}
+              className={`weekly-plan-link${boss.claim ? " claimed" : ""}`} title={boss.name}>
+              {boss.claim ? <><CheckCircle weight="fill" /> Claimed this week
+                <span>Next · {calendarDate(weekly.reset, true)}</span></> : <><CalendarDots /> View weekly boss</>}
+              <ArrowUpRight />
+            </Link>}
           </li>;
         })}</ul>
       </section>;
@@ -305,7 +312,7 @@ function PlanDetails({ plan, data, forecast }: {
         {plan.weapon && <small>Lv. {plan.weapon.currentLevel} → {plan.weapon.targetLevel} · R{plan.weapon.refinement}</small>}
       </div>
     </div>
-    <MaterialNeeds groups={groups} />
+    <MaterialNeeds groups={groups} weekly={data.weekly} />
     {plan.status !== "wishlist" && plan.status !== "done" && forecast.hasEstimate &&
       <ResinSummary plan={plan} perDay={data.settings.resinPerDay} partial={!!forecast.blocker} />}
   </div>;

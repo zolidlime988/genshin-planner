@@ -107,9 +107,10 @@ export async function handleBriefPostback(env: BriefEnv, raw: unknown) {
         for (const row of state.today.tasks.map(taskRow)) {
           if (await taskAction(row) !== action) continue;
           const checked = !row.checked;
+          const name = state.queue.find((plan) => plan.id === row.planId)?.name
+            ?? state.today.tasks.find((task) => task.id === row.id)?.characterName ?? "Traveler";
           state = (await store.taskCheck(user, { ...guard, id: row.id, checked })) as BootstrapResponse;
           recentTask = row.id;
-          const name = state.queue.find((plan) => plan.id === row.planId)?.name ?? "Traveler";
           feedback = `${checked ? "Checked" : "Unchecked"} · ${name} · ${row.material} · ${row.runs}`;
           break;
         }

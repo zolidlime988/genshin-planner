@@ -88,6 +88,116 @@ it("persists Empty Resin for one account until Undo or the 04:00 server reset", 
   } finally { vi.useRealTimers(); await proxy.dispose(); }
 }, 30000);
 
+it("shares one weekly claim across drops, plans and days, with Undo until the server's Monday reset", async () => {
+  const proxy = await getPlatformProxy<Env>({ persist: { path: resolve(await fixture(), "v3") } });
+  try {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-21T10:00:00+07:00") });
+    const db = proxy.env.RESIN_DB;
+    const user = { id: "dev:demo@resin.runway", displayName: "Demo", provider: "DEV" as const, role: "user" as const };
+    const store = createD1Store(db);
+    const app = createApiApp({ identity: async () => user, store });
+    const load = async (account = user) => await store.bootstrap(account) as BootstrapResponse;
+    const sourceId = "Matrix of Eternally Transcendent Algorithms";
+    const matrix = (s: BootstrapResponse) => s.weekly.bosses.find((boss) => boss.sourceId === sourceId)!;
+    const check = (s: BootstrapResponse, checked: boolean, extra = {}) => app.request("/api/weekly-bosses", {
+      method: "PUT", body: JSON.stringify({ revision: s.revision, day: s.today.day, sourceId, checked, ...extra }),
+    });
+    for (const [id, name, setId] of [["113095", "Crown", "shenhe-r1"], ["113096", "Essence", "zhongli-r1"]] as const) {
+      await db.prepare(`INSERT INTO materials (id, name, kind, source_stamp, source_url, metadata, created_at, updated_at)
+        SELECT ?, ?, kind, source_stamp, source_url, json_set(metadata, '$.source.sourceId', ?, '$.source.weeklyMaterialId', ?),
+          created_at, updated_at FROM materials WHERE id = 'weekly-shogun'`).bind(id, name, id, id).run();
+      await db.prepare("UPDATE requirement_sets SET requirements = json_set(requirements, '$.mappings.weeklyMaterial', ?) WHERE id = ?")
+        .bind(id, setId).run();
+    }
+    await store.putInventory(user, "113095", [1]);
+    const before = await load();
+    expect(before.weekly).toMatchObject({ start: "2026-12-21", reset: "2026-12-28", discountsLeft: 3 });
+    expect(matrix(before).drops).toHaveLength(2);
+    expect(before.queue[0]?.estimate.allocationMissing["113095"]).toEqual([5]);
+    const task = before.today.tasks.find((t) => t.sourceId === sourceId)!;
+    expect(task).toMatchObject({ planId: "demo-shenhe", checked: false, resin: 30 });
+    expect((await check(before, true, { resin: 1 })).status).toBe(422);
+    expect((await check(before, true, { sourceId: "unknown" })).status).toBe(409);
+    expect((await app.request("/api/daily-tasks", { method: "PUT", body: JSON.stringify({
+      day: task.day, revision: before.revision, id: task.id, checked: true,
+    }) })).status).toBe(200);
+    const marked = await load();
+    expect(marked.today.spent).toBe(30);
+    expect(marked.weekly.discountsLeft).toBe(2);
+    expect(matrix(marked).claim).toEqual({ id: task.id, day: task.day, resin: 30 });
+    expect(marked.queue[0]?.status).toBe("in-progress");
+    expect(marked.inventory).toEqual(before.inventory);
+    expect(marked.queue[0]?.estimate.allocationMissing["113095"]).toEqual([5]);
+    expect((await check(before, true)).status).toBe(200);
+    expect((await load()).revision).toBe(marked.revision);
+    expect((await check(before, false)).status).toBe(409);
+    expect(matrix(await load({ ...user, id: "other" })).claim).toBeUndefined();
+
+    // A legacy receipt stored the drop ID. The original plan can disappear before Undo.
+    await db.prepare("UPDATE daily_task_checks SET task = json_set(task, '$.sourceId', '113095') WHERE task_id = ?")
+      .bind(task.id).run();
+    await store.planAction(user, { action: "complete", ids: ["demo-shenhe"], revision: marked.revision });
+    vi.setSystemTime(new Date("2026-12-22T04:00:00+07:00"));
+    const tomorrow = await load();
+    expect(tomorrow.today.spent).toBe(0);
+    expect(tomorrow.today.tasks.some((t) => t.sourceId === sourceId)).toBe(false);
+    expect(matrix(tomorrow).claim).toEqual(matrix(marked).claim);
+    expect((await check(tomorrow, false)).status).toBe(200);
+    const restored = await load();
+    expect(restored.weekly.discountsLeft).toBe(3);
+    expect(restored.today.tasks.find((t) => t.sourceId === sourceId)).toMatchObject({ planId: "demo-zhongli", materialId: "113096" });
+    expect((await check(restored, true)).status).toBe(200);
+    expect((await load()).today.tasks.find((t) => t.sourceId === sourceId)).toMatchObject({ checked: true, resin: 30 });
+    vi.setSystemTime(new Date("2026-12-28T03:59:59+07:00"));
+    const sunday = await load();
+    expect(matrix(sunday).claim?.day).toBe("2026-12-22");
+    vi.setSystemTime(new Date("2026-12-28T04:00:00+07:00"));
+    expect((await check(sunday, false)).status).toBe(409);
+    const monday = await load();
+    expect(monday.weekly).toMatchObject({ start: "2026-12-28", reset: "2027-01-04", discountsLeft: 3 });
+    expect(matrix(monday).claim).toBeUndefined();
+    expect(monday.today.tasks.find((t) => t.sourceId === sourceId)?.checked).toBe(false);
+  } finally { vi.useRealTimers(); await proxy.dispose(); }
+}, 30000);
+
+it("charges shared discounts in claim order even without a plan and respects Empty Resin", async () => {
+  const proxy = await getPlatformProxy<Env>({ persist: { path: resolve(await fixture(), "v3") } });
+  try {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-27T10:00:00+07:00") });
+    const user = { id: "manual", displayName: "Demo", provider: "DEV" as const, role: "user" as const };
+    const store = createD1Store(proxy.env.RESIN_DB);
+    const load = async () => await store.bootstrap(user) as BootstrapResponse;
+    const check = (s: BootstrapResponse, sourceId: string) =>
+      store.taskCheck(user, { revision: s.revision, day: s.today.day, sourceId, checked: true });
+    // The older Settings screen saved the starting amount without a week identifier.
+    await load();
+    await proxy.env.RESIN_DB.prepare("UPDATE user_settings SET remaining_discounted_claims = 2, updated_at = ? WHERE user_id = ?")
+      .bind(new Date().toISOString(), user.id).run();
+    expect((await load()).weekly.discountsLeft).toBe(2);
+    await store.updateSettings(user, { remainingDiscountedClaims: 1 });
+    const initial = await load();
+    await check(initial, "Childe");
+    const first = await load();
+    expect(first.weekly.discountsLeft).toBe(0);
+    expect(first.today.tasks).toMatchObject([{ checked: true, resin: 30, characterName: "Weekly Bosses", materialName: "Childe" }]);
+    await check(first, "Signora");
+    const second = await load();
+    expect(second.today.spent).toBe(90);
+    expect(second.weekly.bosses.find((b) => b.name === "Signora")?.claim?.resin).toBe(60);
+    expect(second.queue).toHaveLength(0);
+    expect(second.inventory).toEqual(initial.inventory);
+    const day = initial.today.day;
+    await store.setDailyResin(user, { day, revision: second.revision, empty: true });
+    const empty = await load();
+    await expect(check(empty, "Wolf of the North")).rejects.toMatchObject({ status: 409 });
+    await store.taskCheck(user, { day, revision: empty.revision, id: first.today.tasks[0]!.id, checked: false });
+    expect((await load()).today).toMatchObject({ spent: 60, resinEmpty: true });
+    expect((await load()).weekly.discountsLeft).toBe(1);
+    vi.setSystemTime(new Date("2026-12-28T04:00:00+07:00"));
+    expect((await load()).weekly.discountsLeft).toBe(3);
+  } finally { vi.useRealTimers(); await proxy.dispose(); }
+}, 30000);
+
 it("hides empty surplus inventory after completion and shows it again on undo", async () => {
   const proxy = await getPlatformProxy<Env>({ persist: { path: resolve(await fixture(), "v3") } });
   try {
@@ -717,6 +827,9 @@ it("checks LINE tasks only for the owner and current revision, replying without 
     const after=await read();
     const checked=after.today.tasks.filter(t=>t.checked);
     expect(checked).toHaveLength(1);
+    expect(checked[0]?.kind).toBe("weeklyBoss");
+    expect(after.weekly.discountsLeft).toBe(before.weekly.discountsLeft - 1);
+    expect(after.weekly.bosses.find(b => b.sourceId === checked[0]?.sourceId)?.claim?.id).toBe(checked[0]?.id);
     expect(after.today.spent).toEqual(checked[0]!.resin);
     expect(after.queue.find(p=>p.id===checked[0]!.planId)?.status).toBe("in-progress");
     expect(after.inventory).toEqual(before.inventory);
@@ -730,6 +843,7 @@ it("checks LINE tasks only for the owner and current revision, replying without 
     await postWithFeedback(undo);
     const undone = await read();
     expect(undone.today.spent).toBe(before.today.spent);
+    expect(undone.weekly).toEqual(before.weekly);
     expect(reply()).toContain("Unchecked · ");
     await post(undo);
     expect((await read()).revision).toBe(undone.revision);

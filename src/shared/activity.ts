@@ -13,7 +13,7 @@ export function activityName(task: ApiDailyTask) {
   const name = /[A-Z]/.test(task.sourceId)
     ? task.sourceId
     : task.sourceId.replace(/[-_]/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
-  return sourceNames[task.kind] + (boss && !/^\d+$/.test(name) ? ` · ${name}` : "");
+  return sourceNames[task.kind] + (boss && !/^\d+$/.test(name) && name !== task.materialName ? ` · ${name}` : "");
 }
 
 // Forecast dates are server calendar days, not instants to be converted to another zone.

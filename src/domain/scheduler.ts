@@ -34,7 +34,7 @@ export const gameDayKey = (instant: Date, timeZone: string, resetHour: number): 
   return local.hour < resetHour ? addDays(local.date, -1) : local.date;
 };
 
-const addDays = (date: string, days: number): string => {
+export const addDays = (date: string, days: number): string => {
   const instant = new Date(`${date}T12:00:00.000Z`);
   instant.setUTCDate(instant.getUTCDate() + days);
   return instant.toISOString().slice(0, 10);
@@ -46,6 +46,15 @@ export const weekKey = (date: string, resetWeekday: number): string => {
   const distance = (weekday(date) - resetWeekday + 7) % 7;
   return addDays(date, -distance);
 };
+
+// The per-boss lock and the shared discount pool have different limits.
+export function weeklyDiscountsLeft(config: Pick<SchedulerConfig, "weeklyDiscountedClaims" | "remainingDiscountedClaims">,
+  checksThisWeek: readonly DailyTask[]) {
+  const limit = config.weeklyDiscountedClaims ?? config.remainingDiscountedClaims ?? 0;
+  const initial = Math.min(limit, config.remainingDiscountedClaims ?? limit);
+  const used = checksThisWeek.reduce((sum, t) => sum + (t.checked && t.kind === "weeklyBoss" ? t.discounts : 0), 0);
+  return Math.max(0, initial - used);
+}
 
 const availableOn = (availability: Availability, date: string): boolean => {
   if (availability.kind !== "domain") return true;
@@ -75,11 +84,10 @@ export function farmCalendar(queue: readonly ScheduledTaskInput[], config: Sched
   const spent = doneToday.reduce((sum, row) => sum + row.resin, 0);
   const today = new Map<string, { runs: number; resin: number; discounts: number }>();
   const claims = new Map<string, number>();
-  let discounts = config.remainingDiscountedClaims ?? config.weeklyDiscountedClaims ?? 0;
+  let discounts = weeklyDiscountsLeft(config, checked);
   for (const row of checked) {
     if (row.kind !== "weeklyBoss") continue;
     claims.set(row.sourceId, (claims.get(row.sourceId) ?? 0) + row.runs);
-    discounts -= row.discounts;
   }
 
   // Inventory is the only source of actual yields. Checked runs reserve today's

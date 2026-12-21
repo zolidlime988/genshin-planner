@@ -6,6 +6,7 @@ export const pagePaths = {
   Dashboard: "/",
   Characters: "/characters",
   Planner: "/planner",
+  "Weekly Bosses": "/weekly-bosses",
   Inventory: "/inventory",
   Domains: "/domains",
   Bosses: "/bosses",

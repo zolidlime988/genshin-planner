@@ -16,6 +16,7 @@ import { useCollection, type CollectionFilterOption, type CollectionSortOption }
 import { catalogCharacters, catalogFilters, catalogSort, compareText, formatNumber, materialKindLabel, materialName, planWeaponChoices, releaseLabel, sourceLabel, sum, type CatalogCharacter } from "./presentation";
 import { RatesPage } from "./RateTables";
 import { Dashboard } from "./Dashboard";
+import { WeeklyBosses } from "./WeeklyBosses";
 import { CharactersPage, Planner, CompletionReview, type CatalogPosition, type PlanControls } from "./PlanViews";
 import { UseMaterials } from "./UseMaterials";
 import { WorkspaceNav } from "./WorkspaceNav";
@@ -255,7 +256,8 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
   const refresh = async (): Promise<void> => { setData(await client.getBootstrap()); };
   const serverZone = data?.settings.serverTimeZone;
   const today = data?.today.day;
-  const checkLineUpdates = data?.user.provider === "LINE" && (tab === "Dashboard" || tab === "Settings");
+  const checkLineUpdates = data?.user.provider === "LINE" &&
+    (tab === "Dashboard" || tab === "Settings" || tab === "Weekly Bosses" || tab === "Planner");
   useEffect(() => {
     const update = (event?: FocusEvent) => {
       const instant = new Date();
@@ -411,6 +413,7 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
           onOpenGuide={(position) => setCatalogPositions((positions) => new Map(positions).set(catalogKey, position))}
           adding={busy} addingCharacterId={addingCharacterId} onAdd={addCatalogPlan} />}
         {tab === "Planner" && view && <Planner {...shared} view={view} />}
+        {tab === "Weekly Bosses" && <WeeklyBosses {...shared} />}
         {tab === "Inventory" && <InventoryPage {...shared} setNotice={setNotice} refresh={refresh} />}
         {(tab === "Domains" || tab === "Bosses") && <RatesPage data={data} kind={tab} />}
         {tab === "Settings" && <SettingsPage {...shared} setNotice={setNotice} refresh={refresh} />}
@@ -661,7 +664,7 @@ function SettingsPage({ data, client, setNotice, refresh }: DataPageProps) {
           <label>Resin budget / day<input name="resinPerDay" type="number" required min="0" max="360" defaultValue={settings.resinPerDay} /></label>
           <label>Resin cap<input name="resinCap" type="number" required min="160" max="200" defaultValue={settings.resinCap} /></label>
           <label>Weekly discounted claims<input name="weeklyDiscountedClaims" type="number" required min="0" max="3" defaultValue={settings.weeklyDiscountedClaims} /></label>
-          <label>Discounts remaining<input name="remainingDiscountedClaims" type="number" required min="0" max="3" defaultValue={settings.remainingDiscountedClaims} /></label>
+          <label>Starting discounts this week<input key={data.weekly.start} name="remainingDiscountedClaims" type="number" required min="0" max="3" defaultValue={settings.remainingDiscountedClaims} /></label>
         </div>
       </section>
       <button className="primary" disabled={saving} aria-busy={saving || undefined}>

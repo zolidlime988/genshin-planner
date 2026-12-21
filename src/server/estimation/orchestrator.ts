@@ -177,7 +177,7 @@ const farmingFor = (input: ParsedEstimateBootstrapInput, missing: MaterialInvent
       estimate = estimateWeeklyBossRuns({ weeklyMaterial: total(missing[source.weeklyMaterialId]), gemEquivalent: gemEquivalent(source.gemMaterialId === undefined ? undefined : missing[source.gemMaterialId]) }, rate, 0);
       resinPerRun = rate.standardResinCost;
       discountedResinPerRun = rate.discountedResinCost;
-      availability = { kind: "weekly", sourceId: weeklySource(source.sourceId), maxClaimsPerWeek: 1 };
+      availability = { kind: "weekly", sourceId: weeklySource(source.sourceId, source.weeklyMaterialId), maxClaimsPerWeek: 1 };
     } else {
       try {
         estimate = estimateLeyLineRuns(source.kind === "moraLey" ? "mora" : "experience", total(missing[source.materialId]), input.settings.worldLevel);

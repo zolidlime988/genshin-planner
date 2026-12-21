@@ -226,19 +226,24 @@ test("selects the character's needed elite boss when multiple bosses share an el
   expect(eliteRows).toHaveLength(1);
   expect(eliteRows[0]?.materialId).toBe("coral-defender");
 });
-test("maps different drops from one weekly boss to one claim and ignores duplicate boss metadata", () => {
+test.each([
+  { boss: "Childe", drops: ["113013", "113014"] },
+  { boss: "Matrix of Eternally Transcendent Algorithms", drops: ["113095", "113096"] },
+])("maps different drops from $boss to one weekly claim", ({ boss, drops }) => {
   const input = baseInput();
   input.plans = input.plans.slice(0, 2).map((p) => ({ ...p, current: { level: 80, ascension: 6, talents: [6, 6, 6] },
     target: { level: 80, ascension: 6, talents: [7, 6, 6] } }));
-  const drops = ["113013", "113014"];
   input.characterRequirements = input.plans.map((p, index) => ({
     characterId: p.characterId, releaseState: "released", mappings: { ...mappings, weeklyMaterial: drops[index]! },
   }));
   input.sources = [...sources, ...drops.map((drop) => ({ kind: "weeklyBoss" as const, sourceId: drop, weeklyMaterialId: drop, adventureRank: 55 }))];
   const result = buildEstimatesView(input);
   const weekly = result.today.tasks.filter((task) => task.kind === "weeklyBoss");
-  expect(weekly).toMatchObject([{ sourceId: "Childe", planId: "shenhe" }]);
+  expect(weekly).toMatchObject([{ sourceId: boss, planId: "shenhe" }]);
   expect(result.plans[1]!.completionDate >= "2026-08-17").toBe(true);
+});
+
+test("ignores duplicate boss metadata", () => {
   const normal = baseInput();
   const duplicated = { ...normal, sources: [...normal.sources, sources.find((r) => r.kind === "eliteBoss")!] };
   expect(buildEstimatesView(duplicated)).toEqual(buildEstimatesView(normal));

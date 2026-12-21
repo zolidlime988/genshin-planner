@@ -179,7 +179,7 @@ function CollectionToolbar<T>({ label, model }: { label: string; model: Collecti
   );
 }
 
-function InfiniteScrollFooter<T>({
+export function InfiniteScrollFooter<T>({
   label,
   model,
   surface,

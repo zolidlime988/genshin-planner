@@ -17,6 +17,7 @@ const shenhe: ApiQueueItem = {
 };
 const zhongli: ApiQueueItem = { ...shenhe, id: "zhongli", characterId: "10000030", name: "Zhongli", imageUrl: "https://api.lunaris.moe/data/assets/avataricon/UI_AvatarIcon_Zhongli.webp", releaseVersion: "1.1", priority: "Next", orderIndex: 1, roleLabel: "Shield", current: { level: 20, ascension: 1, talents: [1, 1, 1] }, target: { level: 90, ascension: 6, talents: [8, 8, 8] }, weapon: null, estimate: { expectedResin: 3020, bestResin: 2500, conservativeResin: 3800, blockers: ["Obtain Cor Lapis outside resin farming"], canStartDate: "2026-10-12", completionDate: "2026-12-14", allocationMissing: { mora: [2_000_000] } } };
 const dashboard: DashboardViewModel = {
+  weekly: { start: "2026-11-30", reset: "2026-12-07", discountsLeft: 3, discountedCost: 30, standardCost: 60, bosses: [] },
   inactivePlans: [], revision: 1, today: { day: "2026-12-03", spent: 0, budget: 180, resinEmpty: false, tasks: [] },
   user: { id: "demo", displayName: "Demo", provider: "DEV", role: "admin" },
   settings: { worldLevel: 8, adventureRank: 60, serverRegion: "Asia", serverTimeZone: "Asia/Bangkok", displayTimeZone: "Asia/Bangkok", resinPerDay: 180, resinCap: 200, weeklyDiscountedClaims: 3, remainingDiscountedClaims: 3, enkaUid: null },
@@ -125,6 +126,71 @@ describe("page history", () => {
     expect(screen.getByLabelText("Loading character")).toBeVisible();
     expect(await screen.findByRole("heading", { name: "Character not found" })).toBeVisible();
     expect(screen.getByRole("link", { name: "Back to characters" })).toHaveAttribute("href", "/characters");
+  });
+});
+
+describe("Weekly Bosses", () => {
+  const drops = [
+    { materialId: "113095", name: "Effulgent Illusion's Crown", imageUrl: null },
+    { materialId: "113096", name: "Essence", imageUrl: null },
+  ];
+  const boss = { sourceId: "matrix", name: "Matrix", artwork: null, drops };
+  const other = { sourceId: "Signora", name: "Signora", artwork: null, drops: [
+    { materialId: "weekly-shogun", name: "Molten Moment", imageUrl: null },
+    { materialId: "113025", name: "Molten Moment", imageUrl: "/api/assets/item/UI_ItemIcon_113025" },
+  ] };
+  const initial = {
+    ...dashboard, weekly: { ...dashboard.weekly, bosses: [boss, other] },
+    queue: [shenhe, zhongli].map((plan, i) => ({
+      ...plan, estimate: { ...plan.estimate, allocationRequired: { [drops[i]!.materialId]: [6] },
+        allocationMissing: { [drops[i]!.materialId]: [5] } },
+    })),
+    inventoryItems: drops.map((drop) => ({ ...drop, kind: "weekly-drop", owned: [1], needed: [5], source })),
+  };
+  const claimed = {
+    ...initial, revision: 2, weekly: { ...initial.weekly, discountsLeft: 2,
+      bosses: [{ ...boss, claim: { id: "task", day: initial.today.day, resin: 30 } }, other] },
+  };
+  it("opens one shared card from Planner and keeps the allocated amounts unchanged through Claim and Undo", async () => {
+    const send = vi.fn().mockResolvedValueOnce(claimed).mockResolvedValueOnce({ ...initial, revision: 3 });
+    const { router } = render(<App initialData={initial} client={{ ...client, send }} />, "/planner");
+    fireEvent.click(screen.getByRole("button", { name: "Details for Shenhe" }));
+    fireEvent.click(screen.getByRole("link", { name: "View weekly boss" }));
+    expect(router.state.location.pathname).toBe("/weekly-bosses");
+    const card = screen.getByRole("article", { name: "Matrix" });
+    expect(card).toHaveFocus();
+    expect(within(card).getAllByRole("progressbar")).toHaveLength(2);
+    expect(screen.queryByRole("article", { name: "Signora" })).toBeNull();
+    fireEvent.click(within(card).getByRole("button", { name: "Mark task done · Matrix" }));
+    expect(await screen.findByText("2 of 3 discounts left")).toBeVisible();
+    expect(send).toHaveBeenCalledWith("PUT", "/api/weekly-bosses", {
+      day: initial.today.day, revision: 1, checked: true, sourceId: "matrix",
+    });
+    expect(within(card).getByText("Claimed this week")).toBeVisible();
+    expect(within(card).getByText("Next · Dec 7")).toBeVisible();
+    expect(within(card).getAllByText("5 left")).toHaveLength(2);
+    for (const bar of within(card).getAllByRole("progressbar")) {
+      expect(bar).toHaveAttribute("value", "1");
+      expect(bar).toHaveAttribute("max", "6");
+    }
+    fireEvent.click(screen.getByRole("link", { name: "Planner" }));
+    fireEvent.click(screen.getByRole("button", { name: "Details for Shenhe" }));
+    fireEvent.click(screen.getByRole("link", { name: /Claimed this week.*Mon, Dec 7/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Undo · Matrix" }));
+    expect(await screen.findByText("3 of 3 discounts left")).toBeVisible();
+    expect(send).toHaveBeenLastCalledWith("PUT", "/api/weekly-bosses", {
+      day: initial.today.day, revision: 2, checked: false, sourceId: "matrix",
+    });
+    expect(screen.getByRole("button", { name: "Mark task done · Matrix" })).toBeEnabled();
+  });
+
+  it("keeps Undo available when Resin is empty and lists a synced reward only once in All bosses", () => {
+    render(<App initialData={{ ...claimed, queue: [], today: { ...claimed.today, resinEmpty: true } }} client={client} />, "/weekly-bosses");
+    fireEvent.click(screen.getByRole("button", { name: "Show all bosses" }));
+    expect(screen.getByRole("button", { name: "All bosses" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Undo · Matrix" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Mark task done · Signora" })).toBeDisabled();
+    expect(screen.getByText("Molten Moment").querySelector("img")).toHaveAttribute("src", "/api/assets/item/UI_ItemIcon_113025");
   });
 });
 

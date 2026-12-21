@@ -12,6 +12,18 @@ export type ApiSettings = Readonly<{ worldLevel: number; adventureRank: number; 
 export type PlanStatus = "wishlist" | "queued" | "in-progress" | "done";
 export type PlanAction = "start" | "complete" | "complete-ready" | "undo" | "reopen";
 export type ApiDailyTask = DailyTask & Readonly<{ materialName: string; imageUrl: string | null }>;
+export type WeeklyBoss = Readonly<{
+  sourceId: string;
+  name: string;
+  artwork: string | null;
+  drops: readonly Pick<ApiInventoryItem, "materialId" | "name" | "imageUrl">[];
+  claim?: Pick<DailyTask, "id" | "day" | "resin">;
+}>;
+export type WeeklyOverview = Readonly<{
+  start: string; reset: string; discountsLeft: number;
+  discountedCost: number; standardCost: number;
+  bosses: readonly WeeklyBoss[];
+}>;
 export type ApiQueueItem = Readonly<{
   status: PlanStatus;
   ready: boolean;
@@ -28,6 +40,7 @@ export type ApiQueueItem = Readonly<{
 export type ApiInventoryItem = Readonly<{ materialId: string; name: string; kind: string; imageUrl: string | null; owned: ReadonlyArray<number>; needed: ReadonlyArray<number>; crafted?: ReadonlyArray<number>; source: ApiSourceMetadata }>;
 export type BootstrapResponse = Readonly<{
   revision: number;
+  weekly: WeeklyOverview;
   undoMaterialPlanId?: string;
   inactivePlans: ReadonlyArray<ApiQueueItem>;
   today: Readonly<{ day: string; spent: number; budget: number; resinEmpty: boolean; tasks: ReadonlyArray<ApiDailyTask> }>;

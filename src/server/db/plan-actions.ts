@@ -1,5 +1,8 @@
 import { HTTPException } from "hono/http-exception";
-import type { ApiQueueItem, BootstrapResponse, PlanStatus } from "../../shared/api";
+import type { ApiQueueItem, BootstrapResponse, PlanStatus, WeeklyBoss } from "../../shared/api";
+import { resinLeftToday } from "../../shared/daily-resin";
+import type { DailyTask } from "../../shared/scheduler";
+import { nextClaimCost, weeklyNeeds } from "../../shared/weekly";
 import { characterPlanSchema, weaponDeltaSchema } from "../../shared/progression";
 import type { ApiStore } from "../api/app";
 import type { AuthenticatedUser } from "../auth";
@@ -33,6 +36,25 @@ export function readyToComplete(p: ApiQueueItem): boolean {
 
 const conflict = (message = "Your plans or inventory changed. Review the updated list and try again.") =>
   new HTTPException(409, { message });
+
+const unplannedBossGroup = "weekly-bosses";
+
+function claimTask(state: BootstrapResponse, boss: WeeklyBoss): DailyTask {
+  const { weekly, today } = state;
+  // A forecast assigns discounts in queue order. Only the order actually checked spends them.
+  const resin = nextClaimCost(weekly);
+  if (resin > resinLeftToday(today)) throw conflict("Not enough Resin left today for this claim.");
+  const scheduled = today.tasks.find((t) => t.kind === "weeklyBoss" && t.sourceId === boss.sourceId);
+  const need = weeklyNeeds(boss, state.queue).find((row) => row.missing > 0);
+  const planId = scheduled?.planId ?? need?.plan.id ?? unplannedBossGroup;
+  const materialId = scheduled?.materialId ?? need?.drop.materialId ?? boss.sourceId;
+  return {
+    id: scheduled?.id ?? JSON.stringify([planId, "weeklyBoss", materialId]), day: today.day,
+    kind: "weeklyBoss", sourceId: boss.sourceId, planId, materialId, runs: 1, resin,
+    discounts: Number(weekly.discountsLeft > 0), checked: true,
+    characterName: state.queue.find((p) => p.id === planId)?.name ?? "Weekly Bosses",
+  };
+}
 
 /** D1 batches are atomic. The revision trigger aborts the whole batch on a concurrent edit. */
 export async function writeChanges(db: D1Database, user: AuthenticatedUser, changes: D1PreparedStatement[], revision?: number) {
@@ -103,19 +125,36 @@ export function planActions(db: D1Database, bootstrap: (user: AuthenticatedUser)
       await writeChanges(db, user, [change], revision);
       return bootstrap(user);
     },
-    async taskCheck(user, { day, id, checked, revision }) {
+    async taskCheck(user, command) {
+      const { day, checked, revision } = command;
       const state = await bootstrap(user);
-      const task = state.today.tasks.find((row) => row.id === id);
-      if (day !== state.today.day || !task) throw conflict("Today's tasks changed. Review the new list.");
-      if (task.checked === checked) return state;
+      if (day !== state.today.day) throw conflict("The game day changed. Review the new list.");
+      const daily = "id" in command ? state.today.tasks.find((row) => row.id === command.id) : undefined;
+      if ("id" in command && !daily) throw conflict("Today's tasks changed. Review the new list.");
+      const source = "sourceId" in command ? command.sourceId : daily?.kind === "weeklyBoss" ? daily.sourceId : undefined;
+      const boss = source && state.weekly.bosses.find((row) => row.sourceId === source);
+      if (source && !boss) throw conflict("This weekly boss is no longer available.");
+      const receipt = boss ? boss.claim : daily?.checked ? daily : undefined;
+      if (Boolean(receipt) === checked) return state;
       if (revision !== state.revision) throw conflict();
+      if (receipt) {
+        // Weekly Bosses can undo any claim still in this game week, including a previous day.
+        const remove = db.prepare("DELETE FROM daily_task_checks WHERE user_id = ? AND game_day = ? AND task_id = ?")
+          .bind(user.id, receipt.day, receipt.id);
+        await writeChanges(db, user, [remove], revision);
+        return bootstrap(user);
+      }
+      const task = boss ? claimTask(state, boss) : daily;
+      if (!task) throw conflict();
       const timestamp = new Date().toISOString();
-      const changes = checked ? [
+      const changes = [
         db.prepare("INSERT INTO daily_task_checks (user_id, game_day, task_id, task) VALUES (?, ?, ?, ?)")
-          .bind(user.id, day, id, JSON.stringify({ ...task, checked: true, characterName: state.queue.find((p) => p.id === task.planId)?.name })),
-        db.prepare("UPDATE character_plans SET started_at = COALESCE(started_at, ?), updated_at = ? WHERE user_id = ? AND id = ?")
-          .bind(timestamp, timestamp, user.id, task.planId),
-      ] : [db.prepare("DELETE FROM daily_task_checks WHERE user_id = ? AND game_day = ? AND task_id = ?").bind(user.id, day, id)];
+          .bind(user.id, day, task.id, JSON.stringify({ ...task, checked: true, characterName: task.characterName ?? state.queue.find((p) => p.id === task.planId)?.name })),
+      ];
+      if (task.planId !== unplannedBossGroup) {
+        changes.push(db.prepare("UPDATE character_plans SET started_at = COALESCE(started_at, ?), updated_at = ? WHERE user_id = ? AND id = ?")
+          .bind(timestamp, timestamp, user.id, task.planId));
+      }
       await writeChanges(db, user, changes, revision);
       return bootstrap(user);
     },

@@ -15,6 +15,8 @@ import type { QueueOrder } from "../../shared/planning";
 import { buildEstimatesView, type EstimateBootstrapInput, type EstimatesView } from "../estimation";
 import type { ApiQueueItem, BootstrapResponse, CatalogResponse } from "../../shared/api";
 import { materialLocalAssetUrl, toLocalAssetUrl } from "../../shared/assets";
+import { weeklySource } from "../providers/weekly-sources";
+import { weeklyOverview } from "../estimation/weekly";
 
 const now = (): string => new Date().toISOString();
 const id = (): string => crypto.randomUUID();
@@ -58,7 +60,11 @@ export function createD1Store(database: D1Database): ApiStore {
     const timestamp = now();
     await database.batch([
       database.prepare("INSERT INTO users (id, account_key, created_at, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO NOTHING").bind(user.id, user.id, timestamp, timestamp),
-      database.prepare("INSERT INTO user_settings (user_id, created_at, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO NOTHING").bind(user.id, timestamp, timestamp),
+      // Preserve a legacy mid-week adjustment once, before another setting changes updated_at.
+      database.prepare(`INSERT INTO user_settings (user_id, created_at, updated_at) VALUES (?, ?, ?)
+        ON CONFLICT(user_id) DO UPDATE SET preferences = json_set(preferences, '$.discountSetAt', updated_at)
+        WHERE remaining_discounted_claims < weekly_discounted_claims AND json_extract(preferences, '$.discountSetAt') IS NULL`)
+        .bind(user.id, timestamp, timestamp),
       database.prepare("INSERT INTO queues (user_id, updated_at) VALUES (?, ?) ON CONFLICT(user_id) DO NOTHING").bind(user.id, timestamp),
     ]);
   };
@@ -94,7 +100,18 @@ export function createD1Store(database: D1Database): ApiStore {
     const weaponRequirements = weaponRows.flatMap((row) => { try { return [{ weaponId: row.entityId, mappings: parse<{ mappings: EstimateBootstrapInput["weaponRequirements"][number]["mappings"] }>(row.requirements).mappings }]; } catch { return []; } });
     const asOf = now();
     const day = gameDayKey(new Date(asOf), settings?.serverTimeZone ?? "Asia/Bangkok", 4);
-    const checks = await all<{ task: string }>(database.prepare("SELECT task FROM daily_task_checks WHERE user_id = ? AND game_day BETWEEN ? AND ?").bind(user.id, weekKey(day, 1), day));
+    const week = weekKey(day, 1);
+    const checks = await all<{ task: string }>(database.prepare("SELECT task FROM daily_task_checks WHERE user_id = ? AND game_day BETWEEN ? AND ? ORDER BY game_day, task_id").bind(user.id, week, day));
+    const weekChecks = checks.map((row) => {
+      const task = parse<DailyTask>(row.task);
+      return task.kind === "weeklyBoss" ? { ...task, sourceId: weeklySource(task.sourceId, task.materialId) } : task;
+    });
+    const preferences = parse<{ emptyResinDay?: string; discountSetAt?: string }>(settings?.preferences ?? "{}");
+    const limit = settings?.weeklyDiscountedClaims ?? 3;
+    const adjusted = new Date(preferences.discountSetAt ?? "");
+    const adjustedThisWeek = settings && Number.isFinite(adjusted.getTime())
+      && weekKey(gameDayKey(adjusted, settings.serverTimeZone, 4), 1) === week;
+    const startingDiscounts = adjustedThisWeek ? Math.min(limit, settings.remainingDiscountedClaims) : limit;
     const resolvedPlans = plans.map((plan) => {
       let weapon: ApiQueueItem["weapon"] = null;
       if (plan.targetWeaponInstanceId && plan.weaponId && plan.weaponName && isSupportedWeaponRarity(plan.weaponRarity)
@@ -111,9 +128,9 @@ export function createD1Store(database: D1Database): ApiStore {
       return { ...resolved, status: statusFor(resolved) };
     });
     const input: EstimateBootstrapInput = {
-      checks: checks.map((row) => parse<DailyTask>(row.task)),
-      resinEmptyToday: parse<{ emptyResinDay?: string }>(settings?.preferences ?? "{}").emptyResinDay === day,
-      asOf, settings: { worldLevel: settings?.worldLevel ?? 8, adventureRank: settings?.adventureRank ?? 60, serverRegion: settings?.serverRegion ?? "Asia", serverTimeZone: settings?.serverTimeZone ?? "Asia/Bangkok", resinPerDay: settings?.resinPerDay ?? 180, resinCap: settings?.resinCap ?? 200, weeklyDiscountedClaims: settings?.weeklyDiscountedClaims ?? 3, remainingDiscountedClaims: settings?.remainingDiscountedClaims ?? 3, resetHour: 4 },
+      checks: weekChecks,
+      resinEmptyToday: preferences.emptyResinDay === day,
+      asOf, settings: { worldLevel: settings?.worldLevel ?? 8, adventureRank: settings?.adventureRank ?? 60, serverRegion: settings?.serverRegion ?? "Asia", serverTimeZone: settings?.serverTimeZone ?? "Asia/Bangkok", resinPerDay: settings?.resinPerDay ?? 180, resinCap: settings?.resinCap ?? 200, weeklyDiscountedClaims: limit, remainingDiscountedClaims: startingDiscounts, resetHour: 4 },
       queue: order, inventory: Object.fromEntries(inventoryByMaterial),
       plans: resolvedPlans.filter((p) => active(p.status)).map((p) => ({
         id: p.id, characterId: p.characterId, priority: p.priority, orderIndex: p.orderIndex,
@@ -127,7 +144,7 @@ export function createD1Store(database: D1Database): ApiStore {
     const estimateById = new Map(estimate.plans.map((plan) => [plan.id, plan]));
     const enrichedPlans = alignRowsToOrder(resolvedPlans, estimate.queue.ids)
       .map((plan) => ({ ...plan, estimate: estimateById.get(plan.id) }));
-    const normalizedSettings = settings === undefined ? { worldLevel: 8, adventureRank: 60, serverRegion: "Asia", serverTimeZone: "Asia/Bangkok", displayTimeZone: "Asia/Bangkok", resinPerDay: 180, resinCap: 200, weeklyDiscountedClaims: 3, remainingDiscountedClaims: 3, enkaUid: null } : { worldLevel: settings.worldLevel, adventureRank: settings.adventureRank, serverRegion: settings.serverRegion, serverTimeZone: settings.serverTimeZone, displayTimeZone: settings.displayTimeZone, resinPerDay: settings.resinPerDay, resinCap: settings.resinCap, weeklyDiscountedClaims: settings.weeklyDiscountedClaims, remainingDiscountedClaims: settings.remainingDiscountedClaims, enkaUid: settings.enkaUid };
+    const normalizedSettings = settings === undefined ? { worldLevel: 8, adventureRank: 60, serverRegion: "Asia", serverTimeZone: "Asia/Bangkok", displayTimeZone: "Asia/Bangkok", resinPerDay: 180, resinCap: 200, weeklyDiscountedClaims: 3, remainingDiscountedClaims: 3, enkaUid: null } : { worldLevel: settings.worldLevel, adventureRank: settings.adventureRank, serverRegion: settings.serverRegion, serverTimeZone: settings.serverTimeZone, displayTimeZone: settings.displayTimeZone, resinPerDay: settings.resinPerDay, resinCap: settings.resinCap, weeklyDiscountedClaims: settings.weeklyDiscountedClaims, remainingDiscountedClaims: startingDiscounts, enkaUid: settings.enkaUid };
     const totalNeeded = estimate.plans.reduce<Record<string, number[]>>((result, plan) => { for (const [materialId, amounts] of Object.entries(plan.allocation.missing)) { const current = result[materialId] ?? []; result[materialId] = Array.from({ length: Math.max(current.length, amounts.length) }, (_, index) => (current[index] ?? 0) + (amounts[index] ?? 0)); } return result; }, {});
     const totalCrafted = estimate.plans.reduce<Record<string, number[]>>((result, plan) => { for (const [materialId, amounts] of Object.entries(plan.allocation.crafted ?? {})) { if (!amounts.some((amount) => amount > 0)) continue; const current = result[materialId] ?? []; result[materialId] = Array.from({ length: Math.max(current.length, amounts.length) }, (_, index) => (current[index] ?? 0) + (amounts[index] ?? 0)); } return result; }, {});
     const totalRequired = estimate.plans.reduce<Record<string, number[]>>((result, plan) => { for (const [materialId, amounts] of Object.entries(plan.requirements)) { const current = result[materialId] ?? []; result[materialId] = Array.from({ length: Math.max(current.length, amounts.length) }, (_, index) => (current[index] ?? 0) + (amounts[index] ?? 0)); } return result; }, {});
@@ -179,12 +196,17 @@ export function createD1Store(database: D1Database): ApiStore {
       }
       return { ...item, ready: readyToComplete(item) };
     });
+    const weekly = weeklyOverview(day, normalizedSettings, weekChecks, sources, materials);
     const today = { ...estimate.today, tasks: estimate.today.tasks.map((task) => {
       const material = materials.find((row) => row.materialId === task.materialId);
+      if (!material && task.kind === "weeklyBoss" && task.sourceId === task.materialId) {
+        const boss = weekly.bosses.find((row) => row.sourceId === task.sourceId);
+        return { ...task, materialName: boss?.name ?? task.sourceId, imageUrl: boss?.drops[0]?.imageUrl ?? null };
+      }
       return { ...task, materialName: material?.name ?? task.materialId, imageUrl: materialLocalAssetUrl(material?.imageUrl, task.materialId) };
     }) };
     const state: BootstrapResponse = {
-      revision, today, user, settings: normalizedSettings,
+      revision, today, weekly, user, settings: normalizedSettings,
       ...(queue?.undoMaterialPlanId ? { undoMaterialPlanId: queue.undoMaterialPlanId } : {}),
       queueMode: queue?.mode ?? "automatic", queue: items.filter((p) => active(p.status)), inactivePlans: items.filter((p) => !active(p.status)),
       inventory: Object.fromEntries(inventoryItems.map((item) => [item.materialId, item.owned])), inventoryItems, estimates: { expectedResin: estimate.totals.resin.expected, blockers: items.flatMap((p) => p.estimate.blockers.map((b) => `${p.id}: ${b}`)), schedule: estimate.plans.map((plan) => ({ id: plan.id, completionDate: plan.completionDate, resin: plan.resin.expected })) }, dataStatus: { providers }, capturedRates: capturedRates.map((rate) => ({ version: rate.version, source: rate.source, capturedAt: rate.capturedAt, immutable: rate.immutable === 1, rows: rateRows.filter((row) => row.setId === rate.id).map(({ family, key, payload }) => ({ family, key, payload })) })) };
@@ -367,7 +389,13 @@ export function createD1Store(database: D1Database): ApiStore {
         worldLevel: "world_level", adventureRank: "adventure_rank", serverRegion: "server_region", serverTimeZone: "server_time_zone", displayTimeZone: "display_time_zone", resinPerDay: "resin_per_day", resinCap: "resin_cap", weeklyDiscountedClaims: "weekly_discounted_claims", remainingDiscountedClaims: "remaining_discounted_claims", enkaUid: "enka_uid", preferences: "preferences",
       } as const;
       const entries = Object.entries(settings).map(([key, value]) => [columns[key as keyof typeof columns], key === "preferences" ? json(value) : value] as const);
-      await writeChanges(database, user, [database.prepare(`UPDATE user_settings SET ${entries.map(([column]) => `${column} = ?`).join(", ")}, updated_at = ? WHERE user_id = ?`).bind(...entries.map(([, value]) => value), now(), user.id)]);
+      const timestamp = now();
+      const changes = [database.prepare(`UPDATE user_settings SET ${entries.map(([column]) => `${column} = ?`).join(", ")}, updated_at = ? WHERE user_id = ?`).bind(...entries.map(([, value]) => value), timestamp, user.id)];
+      if (settings.remainingDiscountedClaims !== undefined) {
+        changes.push(database.prepare("UPDATE user_settings SET preferences = json_set(preferences, '$.discountSetAt', ?) WHERE user_id = ?")
+          .bind(timestamp, user.id));
+      }
+      await writeChanges(database, user, changes);
       return withBootstrap(user);
     },
   };
