@@ -154,7 +154,7 @@ describe("Resin Runway UI", () => {
     expect(screen.queryByRole("button", { name: "Edit plan" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("link", { name: "Planner" }));
     fireEvent.click(screen.getByRole("button", { name: "Details for Shenhe" }));
-    expect(screen.getByText(/Observed-yield bounds · 1,640–4,750/)).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "1,640–4,750 Resin based on observed drops" })).toBeInTheDocument();
     expect(screen.getByText("Calamity Queller")).toBeInTheDocument();
   });
 
@@ -305,6 +305,38 @@ describe("Resin Runway UI", () => {
     expect(estimateCard).not.toBeNull();
     expect(within(estimateCard!).getByText("≈ 9 Resin-budget days at 180/day")).toBeInTheDocument();
     expect(screen.getByText("Forecast blocked by outstanding items")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("link", { name: "Planner" }));
+    fireEvent.click(screen.getByRole("button", { name: "Details for Shenhe" }));
+    const summary = within(screen.getByLabelText("Resin estimate for Shenhe"));
+    expect(summary.getByText("Budget days")).toBeVisible();
+    expect(summary.getByText("≈ 9")).toBeVisible();
+    expect(screen.queryByText(/Forecast ·/)).toBeNull();
+  });
+
+  it("shows the expected Resin within the observed range and explains budget days separately from the forecast", async () => {
+    const user = userEvent.setup();
+    const plan = { ...shenhe, estimate: { ...shenhe.estimate, expectedResin: 210, bestResin: 150, conservativeResin: 240 } };
+    render(<App initialData={{ ...dashboard, queue: [plan] }} client={client} />, "/planner");
+    await user.click(screen.getByRole("button", { name: "Details for Shenhe" }));
+    const summary = within(screen.getByLabelText("Resin estimate for Shenhe"));
+    expect(summary.getByText("210")).toBeVisible();
+    expect(summary.getByText("≈ 2")).toBeVisible();
+    expect(summary.getByText("at 180/day")).toBeVisible();
+    const range = summary.getByRole("img", { name: "150–240 Resin based on observed drops" });
+    expect(parseFloat(range.querySelector("i")!.style.left)).toBeCloseTo(66.67, 2);
+    await user.click(summary.getByRole("button", { name: "How Resin budget days work" }));
+    expect(screen.getByRole("tooltip")).toHaveTextContent(/210 Resin divided by 180.+farming take longer/);
+    await user.keyboard("{Escape}");
+    await user.hover(summary.getByRole("button", { name: "How the Resin range works" }));
+    expect(screen.getByRole("tooltip")).toHaveTextContent("The diamond marks the 210 Resin estimate.");
+  });
+
+  it.each([0, 120])("omits the range when all Resin scenarios cost %i", (amount) => {
+    const plan = { ...shenhe, estimate: { ...shenhe.estimate, expectedResin: amount, bestResin: amount, conservativeResin: amount } };
+    render(<App initialData={{ ...dashboard, queue: [plan] }} client={client} />, "/planner");
+    fireEvent.click(screen.getByRole("button", { name: "Details for Shenhe" }));
+    expect(screen.queryByText("Resin range")).toBeNull();
+    expect(screen.getByText(amount ? "≈ 1" : "No Resin needed")).toBeVisible();
   });
 
   it.each([0, 1_580])("explains the missing source and shows only the verified estimate of %i Resin", (expectedResin) => {
@@ -330,7 +362,14 @@ describe("Resin Runway UI", () => {
     fireEvent.click(row.getByRole("button", { name: "Details for Danica" }));
     expect(need).toBeVisible();
     expect(row.getAllByText(/A farming source is not verified/)).toHaveLength(1);
-    expect(row.queryByText("Partial Resin estimate · 1,580") !== null).toBe(expectedResin > 0);
+    const summary = row.queryByLabelText("Resin estimate for Danica");
+    if (expectedResin > 0) {
+      expect(summary).toHaveTextContent("Partial Resin estimate");
+      expect(summary).toHaveTextContent("1,580");
+    } else {
+      expect(summary).toBeNull();
+      expect(row.queryByText("No Resin needed")).toBeNull();
+    }
   });
 
   it("includes the boss-type estimate while the individual boss schedule is pending", () => {
@@ -436,6 +475,11 @@ describe("Resin Runway UI", () => {
     const estimateCard = screen.getByText("Estimated Resin Needed").closest("section");
     expect(estimateCard).not.toBeNull();
     expect(within(estimateCard!).getByText("Set a daily Resin budget to estimate days")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("link", { name: "Planner" }));
+    fireEvent.click(screen.getByRole("button", { name: "Details for Shenhe" }));
+    const summary = within(screen.getByLabelText("Resin estimate for Shenhe"));
+    expect(summary.getByText("Not set")).toBeVisible();
+    expect(summary.queryByText(/≈/)).toBeNull();
   });
 
   it("serves same-origin synced material images and keeps the category visible when artwork is unavailable", () => {

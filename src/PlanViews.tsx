@@ -5,8 +5,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   Trash, ArrowDown, ArrowRight, ArrowUp, ArrowUpRight, ArrowCounterClockwise, Backpack,
-  CaretRight, Check, CheckCircle, Checks, CircleHalf, Clock,
-  Diamond, Drop, Info, ListChecks, MagnifyingGlass, PencilSimple, Play, Plus, ShieldChevron, Sparkle,
+  CalendarDots, CaretRight, Check, CheckCircle, Checks, CircleHalf, Clock,
+  Diamond, Drop, DropSlash, Info, ListChecks, MagnifyingGlass, PencilSimple, Play, Plus, ShieldChevron, Sparkle,
   Sword, UsersThree, WarningCircle, type Icon,
 } from "@phosphor-icons/react";
 import type { Api } from "./App";
@@ -21,7 +21,7 @@ import { CharacterGridSkeleton, PlanRowsSkeleton, Spinner } from "./ui/Loading";
 import { Tooltip } from "./ui/Tooltip";
 import { useCollection, type CollectionSnapshot, type CollectionSortOption } from "./useCollection";
 import {
-  allPlans, budgetDays, resinForecast, catalogCharacters, catalogFilters, catalogSort, formatNumber, gradeName, materialKindLabel, materialName, outsideResinNeed,
+  allPlans, budgetDayCount, resinForecast, catalogCharacters, catalogFilters, catalogSort, formatNumber, gradeName, materialKindLabel, materialName, outsideResinNeed,
   planFilterOptions, planSearchText, planSortOptions, releaseLabel, releaseSortOptions, reviewBlockers, sourceLabel, type CatalogCharacter,
 } from "./presentation";
 
@@ -241,6 +241,53 @@ export type PlanControls = {
 };
 export type ScreenProps = { data: BootstrapResponse; controls: PlanControls; client: Api };
 
+function ResinSummary({ plan, perDay, partial }: { plan: ApiQueueItem; perDay: number; partial: boolean }) {
+  const { expectedResin, bestResin, conservativeResin } = plan.estimate;
+  if (!expectedResin) return <div className="resin-free"><DropSlash weight="duotone" aria-hidden="true" />No Resin needed</div>;
+
+  const days = budgetDayCount(expectedResin, perDay);
+  const expected = formatNumber(expectedResin);
+  const low = formatNumber(bestResin);
+  const high = formatNumber(conservativeResin);
+  const spread = conservativeResin - bestResin;
+  const marker = spread > 0 && bestResin <= expectedResin && expectedResin <= conservativeResin
+    ? (expectedResin - bestResin) / spread * 100 : null;
+
+  return <dl className="resin-summary" aria-label={`Resin estimate for ${plan.name}`}>
+    <div className="resin-cost">
+      <dt><Drop weight="duotone" aria-hidden="true" />{partial ? "Partial Resin estimate" : "Estimated Resin"}</dt>
+      <dd>{expected}</dd>
+    </div>
+    <div className="resin-days">
+      <dt>
+        <CalendarDots weight="duotone" aria-hidden="true" />
+        {days === null ? "Daily budget" : "Budget days"}
+        <Tooltip label="How Resin budget days work" heading="Resin budget"
+          content={days === null ? "Set a daily Resin budget in Settings to estimate days."
+            : `${expected} Resin divided by ${formatNumber(perDay)} per day, rounded up. Weekly limits and other tasks can make farming take longer.`}>
+          <Info size={15} aria-hidden="true" />
+        </Tooltip>
+      </dt>
+      <dd>{days === null ? "Not set" : <>≈ {formatNumber(days)} <small>at {formatNumber(perDay)}/day</small></>}</dd>
+    </div>
+    {spread > 0 && <div className="resin-range">
+      <dt>Resin range
+        <Tooltip label="How the Resin range works" heading="Observed drops"
+          content={`${marker !== null ? `The diamond marks the ${expected} Resin estimate. ` : ""}The range uses the highest and lowest observed drops per run. Actual costs can vary.`}>
+          <Info size={15} aria-hidden="true" />
+        </Tooltip>
+      </dt>
+      <dd role="img" aria-label={`${low}–${high} Resin based on observed drops`}>
+        {low}
+        <span className="resin-scale">
+          {marker !== null && <i style={{ left: `${marker}%` }} />}
+        </span>
+        {high}
+      </dd>
+    </div>}
+  </dl>;
+}
+
 function PlanDetails({ plan, data, forecast }: {
   plan: ApiQueueItem; data: BootstrapResponse; forecast: ReturnType<typeof resinForecast>;
 }) {
@@ -259,11 +306,8 @@ function PlanDetails({ plan, data, forecast }: {
       </div>
     </div>
     <MaterialNeeds groups={groups} />
-    {plan.status !== "wishlist" && plan.status !== "done" && forecast.hasEstimate && <div className="detail-stats">
-      <strong>{forecast.blocker ? "Partial Resin estimate" : "Estimated Resin Needed"} · {formatNumber(plan.estimate.expectedResin)}</strong>
-      <span>{budgetDays(plan.estimate.expectedResin, data.settings.resinPerDay)}</span>
-      <span>Observed-yield bounds · {formatNumber(plan.estimate.bestResin)}–{formatNumber(plan.estimate.conservativeResin)}</span>
-    </div>}
+    {plan.status !== "wishlist" && plan.status !== "done" && forecast.hasEstimate &&
+      <ResinSummary plan={plan} perDay={data.settings.resinPerDay} partial={!!forecast.blocker} />}
   </div>;
 }
 

@@ -196,8 +196,12 @@ export function planWeaponChoices(weapons: readonly CatalogWeapon[], characterId
 }
 
 export const allPlans = (data: BootstrapResponse) => [...data.queue, ...data.inactivePlans];
+export function budgetDayCount(resin: number, perDay: number) {
+  return perDay > 0 ? Math.ceil(resin / perDay) : null;
+}
 export function budgetDays(resin: number, perDay: number) {
-  return perDay > 0 ? `≈ ${Math.ceil(resin / perDay)} Resin-budget days at ${formatNumber(perDay)}/day`
+  const days = budgetDayCount(resin, perDay);
+  return days !== null ? `≈ ${days} Resin-budget days at ${formatNumber(perDay)}/day`
     : "Set a daily Resin budget to estimate days";
 }
 export function resinForecast(plan: ApiQueueItem) {
