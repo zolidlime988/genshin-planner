@@ -118,24 +118,27 @@ function CostAmount({ name, cost, index }: { name: string; cost: MaterialCost; i
   </Tooltip>;
 }
 
-function CostRow({ cost, item }: { cost: MaterialCost; item: ApiInventoryItem | undefined }) {
+function CostRows({ cost, item, showTier }: {
+  cost: MaterialCost; item: ApiInventoryItem | undefined; showTier: boolean;
+}) {
   const { required, available } = cost;
+  const tiers = descendingTierIndices(required.length).filter(i => required[i]);
   const name = item ? materialName(item) : cost.materialId;
   const family = item?.kind === "talent-book" ? name.replace(/^(Teachings|Guide|Philosophies) of /, "")
     : item?.kind === "gem" ? name.replace(/ (Sliver|Fragment|Chunk|Gemstone)$/, "") : name;
-  return <div className="upgrade-cost">
-    <MaterialAssetImage src={item?.imageUrl ?? null} materialId={cost.materialId} />
-    <strong>{family}<CraftingInfo name={family} cost={cost} /></strong>
-    <div className="cost-grades">
-      {descendingTierIndices(required.length).filter(i => required[i]).map(i =>
-        <div key={i} className="cost-amounts">
-          <span>{required.length > 1 && `T${i + 1}`}</span>
-          <span>{formatNumber(available[i] ?? 0)}</span>
-          <CostAmount name={family} cost={cost} index={i} />
+  return <tbody>
+    {tiers.map((i, row) => <tr key={i}>
+      {row === 0 && <th scope={tiers.length > 1 ? "rowgroup" : "row"} rowSpan={tiers.length} aria-label={family}>
+        <div className="cost-material">
+          <MaterialAssetImage src={item?.imageUrl ?? null} materialId={cost.materialId} />
+          <span>{family}<CraftingInfo name={family} cost={cost} /></span>
         </div>
-      )}
-    </div>
-  </div>;
+      </th>}
+      {showTier && <td className="cost-tier">{required.length > 1 ? <span>T{i + 1}</span> : "—"}</td>}
+      <td>{formatNumber(available[i] ?? 0)}</td>
+      <td><CostAmount name={family} cost={cost} index={i} /></td>
+    </tr>)}
+  </tbody>;
 }
 
 function CostPreview({ preview, inventory, reserved }: {
@@ -143,10 +146,20 @@ function CostPreview({ preview, inventory, reserved }: {
 }) {
   const missing = preview.materials.filter(row => sum(row.missing) > 0);
   const ready = preview.materials.filter(row => sum(row.missing) === 0);
+  const showTier = preview.materials.some(row => row.required.length > 1);
   const items = new Map(inventory.map(item => [item.materialId, item]));
   return <>
-    <div className="cost-columns"><span>Material</span><span>Available</span><span>Cost</span></div>
-    {[...missing, ...ready].map(cost => <CostRow key={cost.materialId} cost={cost} item={items.get(cost.materialId)} />)}
+    <table className="cost-table" aria-label="Inventory costs">
+      <thead><tr>
+        <th scope="col">Material</th>
+        {showTier && <th scope="col" className="cost-tier">Tier</th>}
+        <th scope="col">Available</th>
+        <th scope="col">Cost</th>
+      </tr></thead>
+      {[...missing, ...ready].map(cost =>
+        <CostRows key={cost.materialId} cost={cost} item={items.get(cost.materialId)} showTier={showTier} />
+      )}
+    </table>
     {reserved && <p className="upgrade-hint">Available amounts exclude stock reserved for earlier plans.</p>}
   </>;
 }

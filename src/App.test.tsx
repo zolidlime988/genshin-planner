@@ -879,6 +879,8 @@ describe("Resin Runway UI", () => {
     await chooseDropdown(user, "Weapon level", "82");
     expect(confirm).toBeDisabled();
     expect(await dialog.findByText("Ready to use")).toBeVisible();
+    const table = within(dialog.getByRole("table", { name: "Inventory costs" }));
+    expect(table.getAllByRole("columnheader").map(cell => cell.textContent)).toEqual(["Material", "Available", "Cost"]);
     expect(dialog.getByText("80,000")).toBeVisible();
     const path = "/api/character-plans/shenhe/materials";
     const upgrade = { revision: 1, character: { level: 81, ascension: 6, talents: [8, 9, 8] }, weapon: { level: 82, ascension: 6 } };
@@ -904,7 +906,12 @@ describe("Resin Runway UI", () => {
     await chooseDropdown(user, "Skill", "9");
     const info = await dialog.findByRole("button", { name: "Crafting details for Chimeric Core" });
     expect(dialog.queryByRole("button", { name: "Crafting details for Mora" })).toBeNull();
-    expect(dialog.getByText("74")).toBeVisible();
+    const table = within(dialog.getByRole("table", { name: "Inventory costs" }));
+    expect(table.getAllByRole("columnheader").map(cell => cell.textContent)).toEqual(["Material", "Tier", "Available", "Cost"]);
+    expect(table.getByRole("rowheader", { name: "Chimeric Core" })).toHaveAttribute("rowspan", "3");
+    expect(table.getAllByRole("row").slice(1).map(row => within(row).getAllByRole("cell").map(cell => cell.textContent))).toEqual([
+      ["T3", "2", "12"], ["T2", "162", "74"], ["T1", "341", "30"], ["—", "500", "100"],
+    ]);
     expect(screen.queryByText("Total from inventory")).toBeNull();
     await user.hover(info);
     const tooltip = screen.getByRole("tooltip");

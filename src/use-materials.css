@@ -1,8 +1,6 @@
 .plan-actions .use-materials-button { background: var(--blue-soft); border-color: #c6d8f2; color: var(--link); }
 .plan-actions .use-materials-button:hover:enabled { background: #e1ecfe; border-color: #8dafe2; }
 .material-upgrade {
-  --amount-col: 86px;
-  --grade-col: 31px;
   --pad: 14px;
   font-variant-numeric: tabular-nums;
 }
@@ -35,8 +33,8 @@
   text-align: center;
   padding-inline: var(--pad);
 }
-.upgrade-columns, .cost-columns { padding-block: 10px; color: var(--muted); font-size: 12px; font-weight: 600; }
-.upgrade-columns :first-child, .upgrade-step > span:first-child, .cost-columns :first-child { text-align: left; }
+.upgrade-columns { padding-block: 10px; color: var(--muted); font-size: 12px; font-weight: 600; }
+.upgrade-columns :first-child, .upgrade-step > span:first-child { text-align: left; }
 .upgrade-step {
   padding-block: 5px;
   border-top: 1px solid var(--line);
@@ -78,28 +76,56 @@
 .upgrade-heading > span svg { font-size: 16px; }
 .cost-short { background: var(--alert-soft); color: var(--alert); }
 .cost-ready { background: var(--success-soft); color: var(--success); }
-.cost-columns, .cost-amounts { display: grid; grid-template-columns: 1fr var(--amount-col) minmax(var(--amount-col), max-content); text-align: right; }
-.cost-columns { padding-inline: var(--pad); position: sticky; top: 50px; background: var(--surface); }
-.upgrade-cost {
-  display: grid;
-  grid-template-columns: 36px minmax(0, 1fr) calc(var(--grade-col) + 2 * var(--amount-col));
-  align-items: center;
-  gap: 7px 10px;
-  padding: 11px var(--pad);
-  border-top: 1px solid var(--line);
+.upgrade-preview:has(.cost-table) { align-self: start; }
+.cost-table {
+  --amount-col: 98px;
+  --tier-col: 54px;
+  --cell-pad: 12px;
+  border-collapse: separate;
+  border-spacing: 0;
+  color: var(--body);
 }
-.upgrade-cost .material-art { width: 36px; height: 36px; border-radius: 8px; background: linear-gradient(145deg, #405777, #1d3453); object-fit: contain; }
-.upgrade-cost strong { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; text-wrap: balance; }
-.cost-grades { display: grid; row-gap: 6px; }
-.cost-amounts { align-items: center; font-size: 13px; color: var(--body); }
-.cost-amounts > span:first-child:not(:empty) { font-size: 11px; font-weight: 600; padding: 3px; background: var(--surface-alt); border-radius: 5px; text-align: center; }
-.cost-amounts > b { font-weight: 650; color: var(--success); }
+.cost-table :is(th, td) {
+  padding: 5px var(--cell-pad);
+  border: 0;
+  vertical-align: middle;
+  text-align: right;
+  white-space: nowrap;
+}
+.cost-table thead { position: sticky; top: 50px; z-index: 1; }
+.cost-table thead th {
+  padding-block: 10px;
+  border-bottom: 1px solid var(--control-line);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.cost-table thead th:nth-last-child(-n+2) { width: var(--amount-col); }
+.cost-table th:first-child { text-align: left; padding-left: var(--pad); }
+.cost-table tbody th {
+  padding-block: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: inherit;
+  font-weight: 600;
+  white-space: normal;
+}
+.cost-table td, .cost-table th + th { border-left: 1px solid var(--line); }
+.cost-table tbody + tbody tr:first-child > * { border-top: 1px solid var(--control-line); }
+.cost-table tr + tr td { border-top: 1px solid var(--line); }
+.cost-table .cost-tier { width: var(--tier-col); padding-inline: 4px; text-align: center; }
+.cost-table td.cost-tier { color: var(--muted); }
+.cost-tier span { display: inline-block; min-width: 26px; line-height: 20px; font-size: 11px; font-weight: 600; color: var(--body); background: var(--surface-alt); border-radius: 5px; }
+.cost-material { display: flex; align-items: center; gap: 10px; overflow-wrap: anywhere; text-wrap: balance; }
+.cost-material .material-art { flex: none; width: 36px; height: 36px; border-radius: 8px; background: linear-gradient(145deg, #405777, #1d3453); object-fit: contain; }
+.cost-table td > b { font-weight: 650; color: var(--success); }
 button.ui-tooltip-trigger.cost-short-info {
-  justify-self: end;
   gap: 4px;
   min-height: 24px;
-  padding: 0 4px 0 6px;
-  margin: -2px -4px -2px 0;
+  padding: 0 4px;
+  margin: -2px -4px;
+  vertical-align: middle;
   border-radius: 6px;
   color: var(--alert);
   font-weight: 650;
@@ -144,20 +170,30 @@ button.cost-craft-info:is(:hover, :focus-visible, [aria-expanded="true"]) { back
   .plan-actions:has(.use-materials-button) .subtle-button { padding-inline: 4px; gap: 5px; }
 }
 @media (max-width: 560px) {
-  .material-upgrade { --pad: 10px; --amount-col: 76px; --grade-col: 24px; }
+  .material-upgrade { --pad: 10px; }
   .upgrade-heading { min-height: 52px; padding-block: 7px; }
   .upgrade-heading img { width: 36px; height: 36px; }
   .upgrade-columns { font-size: 11px; }
   .upgrade-step { font-size: 13px; }
   .upgrade-step .rr-dropdown-trigger { min-height: 40px; padding-inline: 7px; gap: 3px; }
-  .upgrade-cost { gap: 6px; grid-template-columns: 30px minmax(0, 1fr) calc(var(--grade-col) + 2 * var(--amount-col)); }
-  .upgrade-cost .material-art { width: 30px; height: 30px; }
-  .upgrade-cost strong, .cost-amounts { font-size: 12px; }
+  .cost-table { --amount-col: 78px; --tier-col: 40px; --cell-pad: 7px; font-size: 12px; }
+  .cost-table thead { top: 51px; }
+  .cost-table thead th { font-size: 11px; }
+  .cost-material { gap: 6px; }
+  .cost-material .material-art { width: 30px; height: 30px; }
   .upgrade-footer { margin: 12px -14px -14px; padding: 12px 14px calc(12px + env(safe-area-inset-bottom)); }
 }
 @media (max-width: 380px) {
-  .material-upgrade { --amount-col: 67px; --grade-col: 19px; --pad: 8px; }
+  .material-upgrade { --pad: 8px; }
   .upgrade-columns { font-size: 10px; }
-  .upgrade-cost { grid-template-columns: 28px minmax(0, 1fr) calc(var(--grade-col) + 2 * var(--amount-col)); }
+  .cost-table { --amount-col: 70px; --tier-col: 34px; --cell-pad: 5px; }
+  .cost-material .material-art { width: 26px; height: 26px; }
   .upgrade-step { font-size: 12px; }
+}
+@media (max-width: 345px) {
+  .cost-table { --amount-col: 68px; --tier-col: 30px; --cell-pad: 4px; --pad: 6px; }
+  .cost-table .cost-tier { padding-inline: 2px; }
+  .cost-tier span { min-width: 22px; }
+  .cost-material { gap: 4px; }
+  .cost-material .material-art { width: 22px; height: 22px; border-radius: 6px; }
 }
