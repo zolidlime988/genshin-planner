@@ -1,4 +1,4 @@
-import { ArrowRight, Backpack, CheckCircle, Sparkle, WarningCircle } from "@phosphor-icons/react";
+import { ArrowRight, Backpack, CheckCircle, Info, WarningCircle } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import type { Api } from "./App";
 import { MaterialAssetImage, PortraitImage } from "./PresentationParts";
@@ -9,6 +9,7 @@ import type { ProgressionPoint } from "./shared/progression";
 import { descendingTierIndices } from "./ui/amount-format";
 import { Dropdown } from "./ui/Dropdown";
 import { Skeleton, Spinner } from "./ui/Loading";
+import { Tooltip } from "./ui/Tooltip";
 import "./use-materials.css";
 
 type Props = {
@@ -78,31 +79,62 @@ function StepHeading({ label, name, image, reset, toTarget, disabled }: {
 
 function quantities(amounts: readonly number[]) {
   return descendingTierIndices(amounts.length).filter(i => amounts[i])
-    .map(i => `T${i + 1} ×${formatNumber(amounts[i]!)}`).join(" · ");
+    .map(i => `T${i + 1}\u00a0×${formatNumber(amounts[i]!)}`).join(" · ");
+}
+
+function CraftingInfo({ name, cost }: { name: string; cost: MaterialCost }) {
+  const { required, available, crafted, spend } = cost;
+  if (!crafted.some(Boolean)) return null;
+  // Stock used directly for the upgrade is included in the total but not in the recipe.
+  const inputs = spend.map((amount, i) => amount - Math.min(available[i] ?? 0, required[i] ?? 0));
+  return <Tooltip
+    label={`Crafting details for ${name}`}
+    triggerClassName="cost-craft-info"
+    heading="3:1 Alchemy crafting"
+    content={<>
+      <div>{quantities(inputs)} → {quantities(crafted)}</div>
+      <div className="craft-summary cost-craft-stock">Total from inventory<strong>{quantities(spend)}</strong></div>
+    </>}
+  >
+    <Info size={17} weight="bold" aria-hidden="true" />
+  </Tooltip>;
+}
+
+function CostAmount({ name, cost, index }: { name: string; cost: MaterialCost; index: number }) {
+  const required = cost.required[index]!;
+  const amount = formatNumber(required);
+  const missing = cost.missing[index];
+  if (!missing) return <b>{amount}</b>;
+  const tier = cost.required.length > 1 ? ` T${index + 1}` : "";
+  const short = formatNumber(missing);
+  return <Tooltip
+    label={`${name}${tier}, ${amount} required, ${short} short`}
+    triggerClassName="cost-short-info"
+    heading={`${short} more needed`}
+    content={`${formatNumber(required - missing)} of ${amount} available${cost.crafted[index] ? " after crafting" : ""}`}
+  >
+    <WarningCircle size={16} weight="fill" aria-hidden="true" />
+    {amount}
+  </Tooltip>;
 }
 
 function CostRow({ cost, item }: { cost: MaterialCost; item: ApiInventoryItem | undefined }) {
-  const { required, available, missing, crafted, spend } = cost;
+  const { required, available } = cost;
   const name = item ? materialName(item) : cost.materialId;
   const family = item?.kind === "talent-book" ? name.replace(/^(Teachings|Guide|Philosophies) of /, "")
     : item?.kind === "gem" ? name.replace(/ (Sliver|Fragment|Chunk|Gemstone)$/, "") : name;
   return <div className="upgrade-cost">
     <MaterialAssetImage src={item?.imageUrl ?? null} materialId={cost.materialId} />
-    <strong>{family}</strong>
+    <strong>{family}<CraftingInfo name={family} cost={cost} /></strong>
     <div className="cost-grades">
       {descendingTierIndices(required.length).filter(i => required[i]).map(i =>
-        <div key={i} className="cost-amounts" data-short={!!missing[i]}>
+        <div key={i} className="cost-amounts">
           <span>{required.length > 1 && `T${i + 1}`}</span>
           <span>{formatNumber(available[i] ?? 0)}</span>
-          <b>{formatNumber(required[i]!)}</b>
-          {!!missing[i] && <small>Short {formatNumber(missing[i])}</small>}
+          <CostAmount name={family} cost={cost} index={i} />
         </div>
       )}
     </div>
-    {sum(crafted) > 0 && <div className="cost-craft">
-      <span><Sparkle weight="fill" aria-hidden="true" /> Craft {quantities(crafted)} at 3:1</span>
-      <span>From inventory · {quantities(spend)}</span>
-    </div>}
   </div>;
 }
 

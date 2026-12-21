@@ -123,7 +123,10 @@ export function Tooltip({
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") closeImmediately();
+      if (event.key !== "Escape") return;
+      // Dismiss the tooltip before its parent dialog handles Escape.
+      event.preventDefault();
+      closeImmediately();
     };
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target;
@@ -131,12 +134,12 @@ export function Tooltip({
       if (triggerRef.current?.contains(target) || bubbleRef.current?.contains(target)) return;
       closeImmediately();
     };
-    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
     window.addEventListener("pointerdown", onPointerDown, true);
     window.addEventListener("scroll", updatePosition, true);
     window.addEventListener("resize", updatePosition);
     return () => {
-      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener("pointerdown", onPointerDown, true);
       window.removeEventListener("scroll", updatePosition, true);
       window.removeEventListener("resize", updatePosition);

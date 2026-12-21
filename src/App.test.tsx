@@ -892,6 +892,66 @@ describe("Resin Runway UI", () => {
     expect(screen.queryByRole("button", { name: "Undo upgrade" })).toBeNull();
   });
 
+  it("shows crafting inputs and total deductions on demand without dismissing Use Materials", async () => {
+    const user = userEvent.setup();
+    const core = { materialId: "core", required: [30, 74, 12], available: [341, 162, 2], spend: [30, 104, 2], missing: [0, 0, 0], crafted: [0, 0, 10] };
+    const mora = { materialId: "mora", required: [100], available: [500], spend: [100], missing: [0], crafted: [0] };
+    const inventoryItems = [...dashboard.inventoryItems, { ...dashboard.inventoryItems[0]!, materialId: "core", kind: "enemy-drop", name: "Chimeric Core" }];
+    const send = vi.fn().mockResolvedValue({ canApply: true, materials: [core, mora] });
+    render(<App client={{ ...client, send }} initialData={{ ...dashboard, inventoryItems, queue: [shenhe] }} />, "/planner");
+    await user.click(screen.getByRole("button", { name: "Use Materials" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Use Materials" }));
+    await chooseDropdown(user, "Skill", "9");
+    const info = await dialog.findByRole("button", { name: "Crafting details for Chimeric Core" });
+    expect(dialog.queryByRole("button", { name: "Crafting details for Mora" })).toBeNull();
+    expect(dialog.getByText("74")).toBeVisible();
+    expect(screen.queryByText("Total from inventory")).toBeNull();
+    await user.hover(info);
+    const tooltip = screen.getByRole("tooltip");
+    expect(tooltip).toHaveTextContent("T2 ×30 → T3 ×10");
+    expect(tooltip).toHaveTextContent("T3 ×2 · T2 ×104 · T1 ×30");
+    expect(info).toHaveAttribute("aria-describedby", tooltip.id);
+    await user.unhover(info);
+    await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+    await user.click(info);
+    expect(screen.getByRole("tooltip")).toBeVisible();
+    await user.click(info);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    await user.tab();
+    await user.tab({ shift: true });
+    expect(info).toHaveFocus();
+    expect(screen.getByRole("tooltip")).toBeVisible();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    expect(screen.getByRole("dialog", { name: "Use Materials" })).toBeVisible();
+    expect(dialog.getByRole("combobox", { name: "Skill" })).toHaveAttribute("data-value", "9");
+    expect(dialog.getByRole("button", { name: "Confirm upgrade" })).toBeEnabled();
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the short cost inline and reveals the missing amount from the warning button", async () => {
+    const user = userEvent.setup();
+    const plant = { materialId: "plant", required: [108], available: [107], spend: [107], missing: [1], crafted: [0] };
+    const inventoryItems = [{ ...dashboard.inventoryItems[0]!, materialId: "plant", kind: "local-specialty", name: "Fairy Wormwood" }];
+    const send = vi.fn().mockResolvedValue({ canApply: false, materials: [plant] });
+    render(<App client={{ ...client, send }} initialData={{ ...dashboard, inventoryItems, queue: [shenhe] }} />, "/planner");
+    await user.click(screen.getByRole("button", { name: "Use Materials" }));
+    const dialog = within(screen.getByRole("dialog"));
+    await chooseDropdown(user, "Character level", "81");
+    const warning = await dialog.findByRole("button", { name: "Fairy Wormwood, 108 required, 1 short" });
+    expect(warning).toHaveTextContent(/^108$/);
+    expect(dialog.getByText("107")).toBeVisible();
+    expect(dialog.queryByText("Short 1")).toBeNull();
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    await user.hover(warning);
+    expect(screen.getByRole("tooltip")).toHaveTextContent("1 more needed");
+    expect(screen.getByRole("tooltip")).toHaveTextContent("107 of 108 available");
+    await user.click(dialog.getByText("107"));
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    expect(dialog.getByRole("button", { name: "Confirm upgrade" })).toBeDisabled();
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps a late preview from authorizing a different selection and shows reserved stock and actual crafting inputs", async () => {
     const user = userEvent.setup();
     let finish!: (value: unknown) => void;
@@ -907,10 +967,16 @@ describe("Resin Runway UI", () => {
     expect(dialog.getByRole("combobox", { name: "Character level" })).toHaveAttribute("data-value", "50");
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
     await chooseDropdown(user, "Skill", "3");
-    expect(await dialog.findByText("Short 1")).toBeVisible();
+    const warning = await dialog.findByRole("button", { name: "books T2, 3 required, 1 short" });
     await act(async () => { finish({ canApply: true, materials: [] }); await late; });
     expect(dialog.getByRole("button", { name: "Confirm upgrade" })).toBeDisabled();
-    expect(dialog.getByText(/From inventory · T1 ×6/)).toBeVisible();
+    await user.click(warning);
+    expect(screen.getByRole("tooltip")).toHaveTextContent("2 of 3 available after crafting");
+    await user.keyboard("{Escape}");
+    await user.click(dialog.getByRole("button", { name: "Crafting details for books" }));
+    const tooltip = screen.getByRole("tooltip");
+    expect(tooltip).toHaveTextContent("T1 ×6 → T2 ×2");
+    expect(within(tooltip).getByText("T1 ×6")).toBeVisible();
     expect(dialog.getByText(/reserved for earlier plans/)).toBeVisible();
     await user.click(dialog.getByRole("button", { name: "Cancel" }));
     expect(send).toHaveBeenCalledTimes(2);
