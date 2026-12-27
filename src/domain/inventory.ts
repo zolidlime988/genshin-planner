@@ -1,4 +1,4 @@
-import { gradeAmountsSchema, materialInventorySchema, type GradeAmounts, type MaterialInventory } from "../shared/inventory";
+import { gradeAmountsSchema, materialInventorySchema, type GradeAmounts, type MaterialInventory, type WeeklyConversion } from "../shared/inventory";
 import type { MaterialPreview } from "../shared/material-use";
 
 const assertGradeAmounts = (value: readonly number[], label: string): void => {
@@ -60,17 +60,30 @@ export function allocateMaterialWithCrafting(inventory: GradeAmounts, requiremen
   return { allocated, crafted, missing, remaining };
 }
 
-export type QueueRequirement = Readonly<{ id: string; requirements: MaterialInventory }>;
+export type QueueRequirement = Readonly<{
+  id: string; requirements: MaterialInventory; weeklyConversions?: readonly WeeklyConversion[] | undefined;
+}>;
 
 /** Reserve earlier plans virtually. Only the raw ingredients spent on this upgrade leave Inventory. */
-export function previewMaterialUse(inventory: MaterialInventory, earlier: readonly QueueRequirement[], requirements: MaterialInventory): MaterialPreview {
+export function previewMaterialUse(inventory: MaterialInventory, earlier: readonly QueueRequirement[], requirements: MaterialInventory,
+  plannedConversions: readonly WeeklyConversion[] = []): MaterialPreview {
   const { remainingInventory } = allocateInventorySequentially(earlier, inventory);
   const materials = Object.entries(requirements).flatMap(([materialId, required]) => {
     if (!required.some(n => n > 0)) return [];
     const available = remainingInventory[materialId] ?? [];
     const { remaining, crafted, missing } = allocateMaterialWithCrafting(available, required);
     const spend = remaining.map((left, i) => (available[i] ?? 0) - left);
-    return [{ materialId, required, available, spend, crafted, missing }];
+    // A partial upgrade uses direct stock first and only as much of this plan's
+    // reserved conversion as needed. A converted output is never debited twice.
+    const weeklyConversions: WeeklyConversion[] = [];
+    for (const conversion of plannedConversions) {
+      if (conversion.to !== materialId || !missing[0]) continue;
+      const quantity = Math.min(missing[0], conversion.quantity);
+      missing[0] -= quantity;
+      weeklyConversions.push({ ...conversion, quantity });
+    }
+    return [{ materialId, required, available, spend, crafted, missing,
+      ...(weeklyConversions.length && { weeklyConversions }) }];
   });
   return { materials, canApply: materials.length > 0 && materials.every(row => row.missing.every(n => n === 0)) };
 }
@@ -95,6 +108,13 @@ export function allocateInventorySequentially(
       remainingInventory[item] = result.remaining;
       missing[item] = result.missing;
       crafted[item] = result.crafted;
+    }
+    for (const { from, to, quantity } of entry.weeklyConversions ?? []) {
+      if ((remainingInventory[from]?.[0] ?? 0) < quantity || (missing[to]?.[0] ?? 0) < quantity) {
+        throw new RangeError("Weekly conversion exceeds the available stock or shortage");
+      }
+      remainingInventory[from]![0]! -= quantity;
+      missing[to]![0]! -= quantity;
     }
     return { id: entry.id, missing, crafted };
   });

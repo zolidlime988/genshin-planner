@@ -204,9 +204,81 @@ it("shares one weekly claim across drops, plans and days, with Undo until the se
     expect(monday.weekly).toMatchObject({ start: "2026-12-28", reset: "2027-01-04", discountsLeft: 3 });
     expect(matrix(monday).claim).toBeUndefined();
     expect(monday.inventory).toEqual(claimed.inventory);
-    expect(monday.today.tasks.find((t) => t.sourceId === sourceId)?.checked).toBe(false);
+    expect(monday.today.tasks.some((t) => t.sourceId === sourceId)).toBe(false);
+    expect(monday.queue[0]?.estimate.weeklyConversions).toEqual([{ from: "113095", to: "113096", quantity: 5 }]);
+    await store.putInventory(user, "113095", [4]);
+    expect((await load()).today.tasks.find((t) => t.sourceId === sourceId)?.checked).toBe(false);
   } finally { vi.useRealTimers(); await proxy.dispose(); }
 }, 30000);
+
+it("edits weekly inventory atomically without a claim and spends only confirmed conversion inputs with Undo", async () => {
+  const proxy = await getPlatformProxy<Env>({ persist: { path: resolve(await fixture(), "v3") } });
+  try {
+    const db = proxy.env.RESIN_DB;
+    const user = { id: "dev:demo@resin.runway", displayName: "Demo", provider: "DEV" as const, role: "user" as const };
+    const store = createD1Store(db);
+    const app = createApiApp({ identity: async () => user, store });
+    const load = async () => await store.bootstrap(user) as BootstrapResponse;
+    const id = "demo-shenhe";
+    const current = { level: 90, ascension: 6, talents: [8, 8, 8] as [number, number, number] };
+    const target = { ...current, talents: [8, 10, 8] as [number, number, number] };
+    await store.updatePlan(user, id, { current, target, targetWeaponInstanceId: null });
+    for (const drop of ["113025", "113027"]) {
+      await db.prepare(`INSERT INTO materials (id, name, kind, source_stamp, source_url, metadata, created_at, updated_at)
+        SELECT ?, ?, kind, source_stamp, source_url, json_set(metadata, '$.source.sourceId', ?, '$.source.weeklyMaterialId', ?),
+          created_at, updated_at FROM materials WHERE id = 'weekly-shogun'`).bind(drop, drop, drop, drop).run();
+    }
+    await db.prepare("UPDATE requirement_sets SET requirements = json_set(requirements, '$.mappings.weeklyMaterial', '113027') WHERE id = 'zhongli-r1'").run();
+    await store.putInventory(user, "prosperity", [0, 0, 12]);
+    await store.putInventory(user, "whopperflower-nectar", [0, 0, 9]);
+    await store.putInventory(user, "mora", [450_000]);
+    const before = await load();
+    const save = (revision: number, items: unknown) => app.request("/api/weekly-bosses/inventory", {
+      method: "PUT", body: JSON.stringify({ sourceId: "Signora", revision, items }),
+    });
+    const armor = { materialId: "113025", quantity: 1 };
+    for (const invalid of [[], [armor, armor], [armor, { materialId: "mora", quantity: 2 }],
+      [{ ...armor, quantity: -1 }], [{ ...armor, quantity: 0.5 }]]) {
+      expect((await save(before.revision, invalid)).status).toBe(422);
+    }
+    expect((await load()).inventory).toEqual(before.inventory);
+    const items = [armor, { materialId: "113027", quantity: 3 }];
+    const response = await save(before.revision, items);
+    expect(response.status).toBe(200);
+    const saved = await response.json<BootstrapResponse>();
+    expect(saved.revision).toBe(before.revision + 1);
+    expect(saved.weekly).toEqual(before.weekly);
+    expect(saved.today.spent).toBe(before.today.spent);
+    expect(saved.inventory).toMatchObject({ "113025": [1], "113027": [3] });
+    expect(saved.queue[0]!.estimate.allocationMissing["weekly-shogun"]).toEqual([0]);
+    expect(saved.queue[1]!.estimate.allocationMissing["113027"]).toEqual([6]);
+    expect((await save(before.revision, [{ ...armor, quantity: 0 }])).status).toBe(409);
+    const other = await store.bootstrap({ ...user, id: "different" }) as BootstrapResponse;
+    expect(other.inventory["113025"]).toBeUndefined();
+
+    const character = { ...current, talents: [8, 9, 8] as [number, number, number] };
+    const step = { character, revision: saved.revision };
+    const preview = await store.useMaterials(user, id, { ...step, action: "preview" });
+    expect(preview).toMatchObject({ canApply: true, materials: expect.arrayContaining([
+      expect.objectContaining({ materialId: "weekly-shogun", spend: [0], weeklyConversions: [
+        { from: "113025", to: "weekly-shogun", quantity: 1 }, { from: "113027", to: "weekly-shogun", quantity: 1 },
+      ] }),
+    ]) });
+    expect((await load()).inventory).toEqual(saved.inventory);
+    const used = await store.useMaterials(user, id, { ...step, action: "apply" }) as BootstrapResponse;
+    expect(used.queue[0]).toMatchObject({ current: character, target });
+    expect(used.inventory["113025"]).toBeUndefined();
+    expect(used.inventory["113027"]).toEqual([2]);
+    const restored = await store.useMaterials(user, id, { action: "undo", revision: used.revision }) as BootstrapResponse;
+    expect(restored.inventory).toEqual(saved.inventory);
+    expect(restored.queue).toEqual(saved.queue);
+    const reset = await save(restored.revision, items.map(item => ({ ...item, quantity: 0 })));
+    expect(reset.status).toBe(200);
+    const cleared = await load();
+    expect(cleared.inventory).toEqual({ ...before.inventory, "113027": [0] });
+    expect(cleared.queue).toEqual(before.queue);
+  } finally { await proxy.dispose(); }
+}, 30_000);
 
 it("charges shared discounts in claim order even without a plan and respects Empty Resin", async () => {
   const proxy = await getPlatformProxy<Env>({ persist: { path: resolve(await fixture(), "v3") } });

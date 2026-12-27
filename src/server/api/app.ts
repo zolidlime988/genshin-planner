@@ -55,6 +55,11 @@ const planActionSchema = z.object({
 const checkFields = { revision, day: z.iso.date(), checked: z.boolean(), drops: weeklyDropsSchema.optional() };
 const taskCheckSchema = z.object({ ...checkFields, id: z.string().min(1) });
 const weeklyCheckSchema = z.strictObject({ ...checkFields, sourceId: z.string().min(1) });
+const weeklyInventorySchema = z.strictObject({
+  revision, sourceId: z.string().min(1),
+  items: z.array(z.strictObject({ materialId: z.string().min(1), quantity: z.number().int().nonnegative() }))
+    .min(1).refine(items => new Set(items.map(item => item.materialId)).size === items.length),
+});
 const dailyResinSchema = z.strictObject({ revision, day: z.iso.date(), empty: z.boolean() });
 const materialUseSchema = z.union([
   z.strictObject({
@@ -77,6 +82,7 @@ export type ApiStore = Readonly<{
   updatePlan(user: AuthenticatedUser, id: string, plan: z.infer<typeof planPatchSchema>): Promise<object | null>;
   deletePlan(user: AuthenticatedUser, id: string): Promise<object | null>;
   putInventory(user: AuthenticatedUser, materialId: string, amounts: MaterialInventory[string]): Promise<unknown>;
+  putWeeklyInventory(user: AuthenticatedUser, input: z.infer<typeof weeklyInventorySchema>): Promise<unknown>;
   putQueue(user: AuthenticatedUser, queue: z.infer<typeof queueOrderSchema>): Promise<unknown>;
   resetQueue(user: AuthenticatedUser): Promise<unknown>;
   saveEnkaPreview(user: AuthenticatedUser, preview: z.infer<typeof enkaPreviewRequestSchema>): Promise<unknown>;
@@ -174,6 +180,10 @@ export function createApiApp(options: Readonly<{ store: ApiStore; identity: Iden
   app.put("/api/weekly-bosses", async (context) => {
     const check = await parseBody(context.req.raw, weeklyCheckSchema);
     return check instanceof Response ? check : context.json(await options.store.taskCheck(context.get("user"), check));
+  });
+  app.put("/api/weekly-bosses/inventory", async (context) => {
+    const input = await parseBody(context.req.raw, weeklyInventorySchema);
+    return input instanceof Response ? input : context.json(await options.store.putWeeklyInventory(context.get("user"), input));
   });
   app.put("/api/daily-resin", async (context) => {
     const input = await parseBody(context.req.raw, dailyResinSchema);

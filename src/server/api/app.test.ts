@@ -17,6 +17,7 @@ const store: ApiStore = {
   updatePlan: async () => null,
   deletePlan: async () => null,
   putInventory: async () => ({}),
+  putWeeklyInventory: async (_, input) => input,
   putQueue: async () => ({ mode: "automatic", ids: [] }),
   resetQueue: async () => ({ mode: "automatic", ids: [] }),
   saveEnkaPreview: async () => ({ id: "preview-1", ttlSeconds: 60 }),

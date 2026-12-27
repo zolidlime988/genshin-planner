@@ -97,16 +97,22 @@ export function materialUse(db: D1Database, load: Load): ApiStore["useMaterials"
     if (step.blockers.length) throw invalid("Verified material costs are unavailable for this upgrade.");
     const index = estimate.queue.ids.indexOf(planId);
     if (index < 0) throw conflict();
-    const preview = previewMaterialUse(input.inventory, estimate.plans.slice(0, index), step.requirements);
+    const preview = previewMaterialUse(input.inventory, estimate.plans.slice(0, index), step.requirements, plan.estimate.weeklyConversions);
     if (command.action === "preview") return preview;
     if (!preview.canApply) throw invalid("Not enough materials are available for this upgrade.");
 
     const before: MaterialInventory = {};
     const after: MaterialInventory = {};
-    for (const { materialId, spend } of preview.materials) {
-      const amounts = input.inventory[materialId]!;
-      before[materialId] = amounts;
+    const deduct = (materialId: string, spend: number[]) => {
+      if (!spend.some(Boolean)) return;
+      const amounts = after[materialId] ?? input.inventory[materialId];
+      if (!amounts || spend.some((n, i) => n > (amounts[i] ?? 0))) throw conflict();
+      before[materialId] ??= amounts;
       after[materialId] = amounts.map((n, i) => n - (spend[i] ?? 0));
+    };
+    for (const { materialId, spend, weeklyConversions } of preview.materials) {
+      deduct(materialId, spend);
+      for (const { from, quantity } of weeklyConversions ?? []) deduct(from, [quantity]);
     }
     const timestamp = new Date().toISOString();
     // Snapshot the original rows before the writes. The revision trigger guards the entire batch.

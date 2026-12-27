@@ -9,6 +9,7 @@ import {
 import type { ApiInventoryItem, ApiQueueItem, BootstrapResponse, CatalogResponse, PlanAction, PlanStatus, WeeklyBoss } from "./shared/api";
 import { planReviewPath } from "./shared/brief";
 import { materialUsePath } from "./shared/material-use";
+import { conversionCount } from "./shared/weekly";
 import { isGenericTravelerId, parseTravelerProfileId } from "./shared/traveler";
 import { CollectionRegion } from "./CollectionControls";
 import { useCollection, type CollectionFilterOption, type CollectionSortOption } from "./useCollection";
@@ -17,7 +18,7 @@ import { catalogCharacters, catalogFilters, catalogSort, compareText, formatNumb
 import { RatesPage } from "./RateTables";
 import { Dashboard } from "./Dashboard";
 import { WeeklyBosses } from "./WeeklyBosses";
-import { WeeklyDropsForm } from "./WeeklyDrops";
+import { EditWeeklyInventory, WeeklyDropsForm } from "./WeeklyDrops";
 import { CharactersPage, Planner, CompletionReview, type CatalogPosition, type PlanControls } from "./PlanViews";
 import { UseMaterials } from "./UseMaterials";
 import { WorkspaceNav } from "./WorkspaceNav";
@@ -44,7 +45,7 @@ import { useListMotion, usePresence } from "./ui/motion";
 
 
 type OpenDialog =
-  | { kind: "weekly"; boss: WeeklyBoss; day: string; revision: number; taskId?: string }
+  | { kind: "weekly"; boss: WeeklyBoss; day: string; revision: number; taskId?: string; editInventory?: boolean }
   | { kind: "materials"; plan: ApiQueueItem; revision: number }
   | { kind: "review"; mode: "single" | "ready"; plans: readonly ApiQueueItem[]; revision: number }
   | { kind: "add" }
@@ -54,7 +55,7 @@ type DialogState = OpenDialog | { kind: "none" };
 
 function dialogTitle(dialog: OpenDialog) {
   switch (dialog.kind) {
-    case "weekly": return "Record weekly drops";
+    case "weekly": return dialog.editInventory ? "Weekly boss inventory" : "Record weekly drops";
     case "materials": return "Use Materials";
     case "add": return "Add character";
     case "enka": return "Import Enka showcase";
@@ -332,6 +333,10 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
     remove: (plan) => openDialog({ kind: "remove", plan }),
     edit: (plan) => openDialog({ kind: "plan", plan }),
     useMaterials: (plan) => openDialog({ kind: "materials", plan, revision: data.revision }),
+    editWeeklyInventory: (boss) => {
+      setNotice(null);
+      openDialog({ kind: "weekly", boss, revision: data.revision, day: data.today.day, editInventory: true });
+    },
     recordDrops: (boss, taskId) => {
       setNotice(null);
       openDialog({ kind: "weekly", boss, revision: data.revision, day: data.today.day, ...(taskId && { taskId }) });
@@ -441,11 +446,15 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
     state={dialogPresence.state}
     onClose={closeDialog}>
     {activeDialog.kind === "weekly" && <WeeklyDropsForm boss={activeDialog.boss} data={data} busy={busy}
+      editInventory={!!activeDialog.editInventory}
       stale={dialogOpen && (data.revision !== activeDialog.revision || data.today.day !== activeDialog.day)}
       error={notice?.tone === "error" ? notice.message : ""} onClose={closeDialog}
       onSave={async (drops) => {
         const { boss, taskId, revision, day } = activeDialog;
-        const saved = await mutate(
+        const saved = activeDialog.editInventory ? await mutate(
+          () => client.send("PUT", "/api/weekly-bosses/inventory", { revision, sourceId: boss.sourceId, items: drops }),
+          "Inventory saved. Plans recalculated.", `inventory:${boss.sourceId}`,
+        ) : await mutate(
           () => client.send("PUT", taskId ? "/api/daily-tasks" : "/api/weekly-bosses", {
             revision, day, checked: true, ...(taskId ? { id: taskId } : { sourceId: boss.sourceId }),
             ...(drops.length > 0 && { drops }),
@@ -496,7 +505,7 @@ type DataPageProps = {
   refresh: () => Promise<void>;
 };
 
-function InventoryPage({ data, client, setNotice, refresh }: DataPageProps) {
+function InventoryPage({ data, client, controls, setNotice, refresh }: DataPageProps & { controls: PlanControls }) {
   const inventoryGrid = useListMotion<HTMLDivElement>();
   const [pinned, setPinned] = useState<{ item: ApiInventoryItem; order: string[] } | null>(null);
   const inventoryItems = useMemo(() => {
@@ -514,7 +523,15 @@ function InventoryPage({ data, client, setNotice, refresh }: DataPageProps) {
   ];
   const kinds = [...new Set(inventoryItems.map((item) => materialKindLabel(item.kind)))].sort(compareText);
   const filterOptions: ReadonlyArray<CollectionFilterOption<ApiInventoryItem>> = kinds.map((label) => ({ value: `kind:${label}`, label, group: "Material type", matches: (item) => materialKindLabel(item.kind) === label }));
-  const collection = useCollection(inventoryItems, { searchText: (item) => `${materialName(item)} ${materialKindLabel(item.kind)} ${item.kind}`, sortOptions, filterOptions, defaultSort: "needed-desc" });
+  const bosses = new Map(data.weekly.bosses.flatMap(boss => boss.drops.map(drop => [drop.materialId, boss] as const)));
+  const visibleIds = new Set(inventoryItems.map(item => item.materialId));
+  const conversions = data.queue.flatMap(plan => plan.estimate.weeklyConversions ?? []);
+  const collection = useCollection(inventoryItems, { searchText: (item) => {
+    const boss = bosses.get(item.materialId);
+    // A sibling with zero stock and no plan has no card. Let searching for it find its boss editor.
+    const unlisted = boss?.drops.filter(drop => !visibleIds.has(drop.materialId)).map(drop => drop.name).join(" ");
+    return [materialName(item), materialKindLabel(item.kind), item.kind, boss?.name, unlisted].join(" ");
+  }, sortOptions, filterOptions, defaultSort: "needed-desc" });
   const displayedItems = useMemo(() => {
     if (!pinned) return collection.items;
     const byId = new Map(inventoryItems.map((entry) => [entry.materialId, entry]));
@@ -537,6 +554,8 @@ function InventoryPage({ data, client, setNotice, refresh }: DataPageProps) {
     <CollectionRegion label="Inventory" model={collection} surface="inventory" loadingSkeleton={<InventoryGridSkeleton count={4} />}>
       <div className="inventory-grid" ref={inventoryGrid}>{displayedItems.map((item) => {
         const remainingNeed = sum(item.needed);
+        const boss = bosses.get(item.materialId);
+        const converted = boss ? conversionCount(conversions, item.materialId) : 0;
         const tierCount = Math.max(1, item.owned.length, item.needed.length);
         const isMultiTier = tierCount > 1;
         const tiers = isMultiTier ? descendingTierIndices(tierCount) : [];
@@ -552,7 +571,9 @@ function InventoryPage({ data, client, setNotice, refresh }: DataPageProps) {
           }}
         >
           <MaterialAssetImage src={item.imageUrl} materialId={item.materialId} />
-          <div><h2>{materialName(item)}</h2><small>{materialKindLabel(item.kind)}</small></div>
+          <div><h2>{materialName(item)}</h2><small>{materialKindLabel(item.kind)}</small>
+            {boss && <EditWeeklyInventory boss={boss} onEdit={controls.editWeeklyInventory} disabled={controls.busy} label="Edit all drops" />}
+          </div>
           <InventoryAmounts item={item} onSave={(amounts) => save(item, amounts)} />
           <div className={`need${isMultiTier ? " is-tiered" : ""}${remainingNeed === 0 ? " is-covered" : ""}`}>
             <span>Still needed</span>
@@ -574,6 +595,11 @@ function InventoryPage({ data, client, setNotice, refresh }: DataPageProps) {
             ) : (
               <strong>{formatNumber(remainingNeed)}{(item.kind === "experience" || item.kind === "weapon-xp") && " XP"}</strong>
             )}
+            {converted > 0 && <Tooltip label={`Dream Solvent conversions for ${materialName(item)}`}
+              heading="Dream Solvent" triggerClassName="inv-craft-tag"
+              content={`Plans count ${converted} more from this boss. Owned shows the exact item in your bag. Use Materials previews which drops to convert.`}>
+              {converted} to convert
+            </Tooltip>}
             {hasCrafting && (
               <Tooltip
                 label={`3:1 crafting details for ${materialName(item)}`}

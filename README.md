@@ -34,7 +34,9 @@ Characters automatically checks Lunaris for new names and portraits when opened 
 
 Planner manages the active queue, Wishlist and Done. Dashboard tasks and forecast dates use the same calendar with a 04:00 server reset. Checking runs spends today's planned Resin and starts a plan. Add actual drops to Inventory separately. Completing a plan copies the character and weapon targets to Current without spending inventory. Undo restores the earlier values, while Reopen keeps the achieved values. Apply the additive D1 migrations before running an updated app.
 
-Weekly boss estimates count all future talent drops from the same boss, assuming enough Dream Solvent to convert them. The calendar applies the weekly claim limit and shared discounts. Inventory tracks each material separately and never converts drops automatically.
+Weekly boss estimates count both owned and future talent drops from the same verified boss, assuming enough Dream Solvent for 1:1 swaps. Plans share stock in queue order and keep exact matches where possible. The calendar applies the weekly claim limit and shared discounts to the remaining shortage.
+
+Use **Edit inventory** in Planner or Weekly Bosses, or **Edit all drops** from an Inventory card, to replace saved totals for one boss and preview coverage. This leaves weekly claims and Resin untouched. **Record weekly drops** still adds newly received quantities. Only **Confirm upgrade** in Use Materials deducts the displayed inputs for an upgrade. Undo restores the original drops. Dream Solvent itself is assumed available and isn't tracked.
 
 In **Planner → Use Materials**, choose the character, talent or weapon progress you reached in game. Review the cost, including any lower tiers needed for 3:1 crafting. Earlier plans keep their reserved materials. **Confirm upgrade** deducts the ingredients and updates Current together. The target stays in place, even when you reach it. **Undo upgrade** restores the last spend and progress, including after a reload, until the next change to the planner revision. **Edit plan** remains available for corrections that should leave inventory alone.
 

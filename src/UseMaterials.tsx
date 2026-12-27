@@ -6,6 +6,7 @@ import { formatNumber, materialName, sum } from "./presentation";
 import type { ApiInventoryItem, ApiQueueItem, BootstrapResponse } from "./shared/api";
 import { characterChanged, legalProgressionPoint, materialUsePath, talentCap, type MaterialCost, type MaterialPreview, type Upgrade } from "./shared/material-use";
 import type { ProgressionPoint } from "./shared/progression";
+import { conversionCount } from "./shared/weekly";
 import { descendingTierIndices } from "./ui/amount-format";
 import { Dropdown } from "./ui/Dropdown";
 import { Skeleton, Spinner } from "./ui/Loading";
@@ -84,6 +85,11 @@ function quantities(amounts: readonly number[]) {
 
 function CraftingInfo({ name, cost }: { name: string; cost: MaterialCost }) {
   const { required, available, crafted, spend } = cost;
+  const converted = conversionCount(cost.weeklyConversions);
+  if (converted) return <Tooltip label={`Conversion details for ${name}`} triggerClassName="cost-craft-info"
+    heading="Dream Solvent" content={`Use ${spend[0] ?? 0} directly and convert ${converted} from this boss. Each swap needs one Dream Solvent. Only the listed boss materials are deducted.`}>
+    <Info size={17} weight="bold" aria-hidden="true" />
+  </Tooltip>;
   if (!crafted.some(Boolean)) return null;
   // Stock used directly for the upgrade is included in the total but not in the recipe.
   const inputs = spend.map((amount, i) => amount - Math.min(available[i] ?? 0, required[i] ?? 0));
@@ -111,7 +117,7 @@ function CostAmount({ name, cost, index }: { name: string; cost: MaterialCost; i
     label={`${name}${tier}, ${amount} required, ${short} short`}
     triggerClassName="cost-short-info"
     heading={`${short} more needed`}
-    content={`${formatNumber(required - missing)} of ${amount} available${cost.crafted[index] ? " after crafting" : ""}`}
+    content={`${formatNumber(required - missing)} of ${amount} available${cost.weeklyConversions?.length ? " after conversion" : cost.crafted[index] ? " after crafting" : ""}`}
   >
     <WarningCircle size={16} weight="fill" aria-hidden="true" />
     {amount}
@@ -135,7 +141,7 @@ function CostRows({ cost, item, showTier }: {
         </div>
       </th>}
       {showTier && <td className="cost-tier">{required.length > 1 ? <span>T{i + 1}</span> : "—"}</td>}
-      <td>{formatNumber(available[i] ?? 0)}</td>
+      <td>{formatNumber((available[i] ?? 0) + (i === 0 ? conversionCount(cost.weeklyConversions) : 0))}</td>
       <td><CostAmount name={family} cost={cost} index={i} /></td>
     </tr>)}
   </tbody>;
@@ -148,6 +154,7 @@ function CostPreview({ preview, inventory, reserved }: {
   const ready = preview.materials.filter(row => sum(row.missing) === 0);
   const showTier = preview.materials.some(row => row.required.length > 1);
   const items = new Map(inventory.map(item => [item.materialId, item]));
+  const conversions = preview.materials.flatMap(row => row.weeklyConversions ?? []);
   return <>
     <table className="cost-table" aria-label="Inventory costs">
       <thead><tr>
@@ -160,6 +167,11 @@ function CostPreview({ preview, inventory, reserved }: {
         <CostRows key={cost.materialId} cost={cost} item={items.get(cost.materialId)} showTier={showTier} />
       )}
     </table>
+    {conversions.length > 0 && <div className="upgrade-hint weekly-conversion-cost">
+      <strong>Convert with Dream Solvent ×{conversionCount(conversions)}</strong>
+      {conversions.map(({ from, to, quantity }) =>
+        <div key={from + ":" + to}>{items.get(from)?.name ?? from} ×{quantity} → {items.get(to)?.name ?? to} ×{quantity}</div>)}
+    </div>}
     {reserved && <p className="upgrade-hint">Available amounts exclude stock reserved for earlier plans.</p>}
   </>;
 }

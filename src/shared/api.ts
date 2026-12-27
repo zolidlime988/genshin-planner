@@ -1,4 +1,5 @@
 import type { DailyTask } from "./scheduler";
+import type { WeeklyConversion } from "./inventory";
 import type { Priority } from "./planning";
 import type { CharacterProgress, WeaponDisplay } from "./progression";
 
@@ -34,6 +35,7 @@ export type ApiQueueItem = Readonly<{
     canStartDate: string; completionDate: string; allocationMissing: Readonly<Record<string, ReadonlyArray<number>>>;
     allocationRequired?: Readonly<Record<string, ReadonlyArray<number>>>;
     allocationCrafted?: Readonly<Record<string, ReadonlyArray<number>>>;
+    weeklyConversions?: readonly WeeklyConversion[];
     moraRequired?: number;
   }>;
 }>;

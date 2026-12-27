@@ -2,6 +2,37 @@ import { describe, expect, test } from "vitest";
 
 import { allocateInventorySequentially, allocateMaterialWithCrafting, previewMaterialUse } from "./inventory";
 import { gradeAmountsSchema, materialInventorySchema } from "../shared/inventory";
+import { allocateWeeklyDrops } from "./weekly-drops";
+
+describe("weekly talent material conversions", () => {
+  test("uses spare drops before another plan's exact match, while keeping coverage in queue order", () => {
+    const stock = new Map([["crown", 1], ["armor", 3], ["essence", 2]]);
+    const needs = [{ materialId: "crown", required: 3 }, { materialId: "armor", required: 3 }];
+    expect(allocateWeeklyDrops(stock, needs)).toEqual([
+      { direct: 1, missing: 0, conversions: [{ from: "essence", to: "crown", quantity: 2 }] },
+      { direct: 3, missing: 0, conversions: [] },
+    ]);
+    const scarce = new Map([["armor", 4], ["crown", 0]]);
+    expect(allocateWeeklyDrops(scarce, needs)).toEqual([
+      { direct: 0, missing: 0, conversions: [{ from: "armor", to: "crown", quantity: 3 }] },
+      { direct: 1, missing: 2, conversions: [] },
+    ]);
+    expect(scarce.get("armor")).toBe(4);
+  });
+
+  test("reserves earlier conversions, counts only the selected upgrade and keeps stock unchanged", () => {
+    const stock = { armor: [3], crown: [1], essence: [1] };
+    const earlier = [{ id: "first", requirements: { essence: [3] },
+      weeklyConversions: [{ from: "armor", to: "essence", quantity: 2 }] }];
+    const planned = [{ from: "armor", to: "crown", quantity: 1 }];
+    const preview = (amount: number) => previewMaterialUse(stock, earlier, { crown: [amount] }, planned);
+    expect(preview(1).materials[0]?.weeklyConversions).toBeUndefined();
+    expect(preview(2)).toMatchObject({ canApply: true, materials: [{ weeklyConversions: planned, spend: [1], missing: [0] }] });
+    expect(preview(3).canApply).toBe(false);
+    expect(previewMaterialUse(stock, earlier, { armor: [2] }).canApply).toBe(false);
+    expect(stock).toEqual({ armor: [3], crown: [1], essence: [1] });
+  });
+});
 
 describe("3-to-1 crafting", () => {
   test("crafts only upward and spends exactly three lower-grade items", () => {

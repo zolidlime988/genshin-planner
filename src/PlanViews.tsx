@@ -1,5 +1,7 @@
 import { calendarDate, planStatusLabels } from "./shared/activity";
 import { weeklyBossAssumption } from "./domain/estimates";
+import { conversionCount } from "./shared/weekly";
+import { EditWeeklyInventory } from "./WeeklyDrops";
 import { BlockerSummary } from "./BlockerSummary";
 import { CharacterSplash, CraftingBreakdown, ClosePlanButton, MaterialAssetImage, PageHeader, Portrait, Status } from "./PresentationParts";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -133,7 +135,10 @@ function buildMaterialNeedGroups(
   });
 }
 
-function MaterialNeeds({ groups, weekly }: { groups: Array<[string, MaterialNeed[]]>; weekly: BootstrapResponse["weekly"] }) {
+function MaterialNeeds({ groups, weekly, controls, conversions }: {
+  groups: Array<[string, MaterialNeed[]]>; weekly: BootstrapResponse["weekly"];
+  controls: PlanControls; conversions: ApiQueueItem["estimate"]["weeklyConversions"];
+}) {
   if (!groups.length) return null;
   const allItems = groups.flatMap(([, items]) => items);
   const doneCount = allItems.filter((item) => item.status === "done").length;
@@ -173,6 +178,7 @@ function MaterialNeeds({ groups, weekly }: { groups: Array<[string, MaterialNeed
           const missVal = missing[0] ?? 0;
           const percent = reqVal > 0 ? Math.min(100, Math.round((covVal / reqVal) * 100)) : 100;
           const boss = kind === "weekly-drop" && weekly.bosses.find((row) => row.drops.some((drop) => drop.materialId === id));
+          const converted = conversionCount(conversions, id);
           return <li className={`material-need${status === "done" ? " is-done" : ""}`} key={id}>
             <MaterialAssetImage src={imageUrl} materialId={id} />
             <div className="material-need-body">
@@ -219,6 +225,10 @@ function MaterialNeeds({ groups, weekly }: { groups: Array<[string, MaterialNeed
                 </div>
               )}
             </div>
+            {boss && <div className="weekly-stock-actions">
+              <EditWeeklyInventory boss={boss} onEdit={controls.editWeeklyInventory} disabled={controls.busy} />
+              {converted > 0 && <span>{covVal - converted} direct · {converted} to convert</span>}
+            </div>}
             {boss && <Link to={pagePaths["Weekly Bosses"]} state={boss.sourceId}
               className={`weekly-plan-link${boss.claim ? " claimed" : ""}`} title={boss.name}>
               {boss.claim ? <><CheckCircle weight="fill" /> Claimed this week
@@ -241,6 +251,7 @@ export type PlanControls = {
   edit: (plan: ApiQueueItem) => void;
   useMaterials: (plan: ApiQueueItem) => void;
   recordDrops: (boss: WeeklyBoss, taskId?: string) => void;
+  editWeeklyInventory: (boss: WeeklyBoss) => void;
   undoMaterials: (id: string) => void;
   remove: (plan: ApiQueueItem) => void;
   import: () => void;
@@ -305,8 +316,8 @@ function ResinSummary({ plan, perDay, partial, needsWeeklyDrops }: {
   </dl>;
 }
 
-function PlanDetails({ plan, data, forecast }: {
-  plan: ApiQueueItem; data: BootstrapResponse; forecast: ReturnType<typeof resinForecast>;
+function PlanDetails({ plan, data, forecast, controls }: {
+  plan: ApiQueueItem; data: BootstrapResponse; forecast: ReturnType<typeof resinForecast>; controls: PlanControls;
 }) {
   const groups = buildMaterialNeedGroups(plan.estimate, data.inventoryItems);
   return <div className="plan-details">
@@ -322,7 +333,7 @@ function PlanDetails({ plan, data, forecast }: {
         {plan.weapon && <small>Lv. {plan.weapon.currentLevel} → {plan.weapon.targetLevel} · R{plan.weapon.refinement}</small>}
       </div>
     </div>
-    <MaterialNeeds groups={groups} weekly={data.weekly} />
+    <MaterialNeeds groups={groups} weekly={data.weekly} controls={controls} conversions={plan.estimate.weeklyConversions} />
     {plan.status !== "wishlist" && plan.status !== "done" && forecast.hasEstimate &&
       <ResinSummary plan={plan} perDay={data.settings.resinPerDay} partial={!!forecast.blocker}
         needsWeeklyDrops={groups.some(([, items]) => items.some((item) => item.kind === "weekly-drop" && item.status !== "done"))} />}
@@ -417,7 +428,7 @@ function PlanRow({ data, controls, plan, move, index }: ScreenProps & {
       </div>
     </div>
     <Collapsible open={expanded}>
-      <PlanDetails plan={plan} data={data} forecast={forecast} />
+      <PlanDetails plan={plan} data={data} forecast={forecast} controls={controls} />
     </Collapsible>
   </article>;
 }

@@ -118,6 +118,51 @@
 .weekly-drops-form .boss-portrait { width: 44px; border-radius: 10px; }
 .weekly-drops-form .boss-banner h3 { font-size: 16px; margin-bottom: 4px; }
 .weekly-drops-form .boss-price { font-size: 13px; }
+.weekly-inventory-button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--link);
+  font-size: 12px;
+  font-weight: 600;
+  transition: color var(--motion-fast), background var(--motion-fast);
+}
+.weekly-inventory-button:is(:hover, :focus-visible) { text-decoration: underline; text-underline-offset: 3px; }
+.weekly-stock-actions {
+  display: flex;
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0 6px;
+}
+.stock-caption, .weekly-stock-actions span, .weekly-allocation span {
+  display: block;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.boss-material .stock-caption { margin-top: 5px; }
+.weekly-allocation { margin-top: 16px; }
+.weekly-allocation h4, .weekly-allocation > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.weekly-allocation h4 { margin: 0 0 4px; justify-content: space-between; flex-wrap: wrap; }
+.weekly-allocation h4 span { color: var(--link); }
+.weekly-allocation > div { padding-block: 8px; }
+.weekly-allocation > div + div { border-top: 1px solid var(--line); }
+.weekly-allocation .plan-portrait { width: 36px; height: 36px; border-radius: 8px; }
+.weekly-allocation > div > div:first-of-type { overflow-wrap: anywhere; }
+.weekly-allocation > div > div:last-child { margin-left: auto; flex: none; text-align: right; }
+.weekly-allocation strong { font-weight: 630; }
+.weekly-allocation span.covered { color: var(--success); }
 .weekly-drops-form p { margin: 13px 0; font-size: 13px; }
 .drop-list { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
 .drop-row {

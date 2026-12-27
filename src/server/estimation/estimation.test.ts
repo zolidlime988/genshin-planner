@@ -203,6 +203,25 @@ test.each([
     canStartDate: "2026-12-28", completionDate: "2027-01-11", blockers: [],
   });
   expect(result.totals.completionDate).toBe("2027-01-11");
+
+  // Only verified materials from this boss can offset the shortfall. Repeated
+  // source metadata and inventory from another boss must not inflate coverage.
+  const sibling = { kind: "weeklyBoss" as const, sourceId: "113094", weeklyMaterialId: "113094", adventureRank: 55 };
+  input.sources.push(sibling, sibling, { ...sibling, sourceId: "monster:29170101", weeklyMaterialId: "113096" }, ...sources);
+  input.inventory = { ...input.inventory, hellfire: [99], "113094": [2], "113096": [1] };
+  const partial = buildEstimatesView(input);
+  expect(partial.plans[0]).toMatchObject({
+    allocation: { missing: { "113095": [2] } },
+    weeklyConversions: [{ from: "113094", to: "113095", quantity: 2 }, { from: "113096", to: "113095", quantity: 1 }],
+    resin: { expected: cost, best: cost, conservative: cost }, completionDate: "2026-12-28",
+  });
+  input.inventory["113096"] = [3];
+  input.checks = [];
+  const covered = buildEstimatesView(input);
+  expect(covered.plans[0]?.allocation.missing["113095"]).toEqual([0]);
+  expect(covered.totals.resin).toEqual({ expected: 0, best: 0, conservative: 0 });
+  expect(covered.today.tasks).toEqual([]);
+  expect(input.inventory["113095"]).toEqual([1]);
 });
 
 test("adds boss-type Resin estimates without scheduling unnamed boss runs or assigning weekly discounts", () => {

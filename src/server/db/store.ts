@@ -200,6 +200,7 @@ export function createD1Store(database: D1Database): ApiStore {
           allocationMissing: plan.estimate?.allocation.missing ?? {},
           ...(allocationRequired === undefined ? {} : { allocationRequired }),
           ...(allocationCrafted === undefined ? {} : { allocationCrafted }),
+          ...(plan.estimate?.weeklyConversions && { weeklyConversions: plan.estimate.weeklyConversions }),
           ...(moraRequired === undefined ? {} : { moraRequired }),
         },
       };
@@ -229,6 +230,10 @@ export function createD1Store(database: D1Database): ApiStore {
   const bootstrap = async (user: AuthenticatedUser) => (await load(user)).state;
   const estimates = async (user: AuthenticatedUser) => (await load(user)).estimate;
   const withBootstrap = async (user: AuthenticatedUser): Promise<unknown> => bootstrap(user);
+  const setInventory = (userId: string, materialId: string, amounts: number[], timestamp: string) =>
+    database.prepare(`INSERT INTO inventory (user_id, material_id, amounts, updated_at) VALUES (?, ?, ?, ?)
+      ON CONFLICT(user_id, material_id) DO UPDATE SET amounts = excluded.amounts, updated_at = excluded.updated_at`)
+      .bind(userId, materialId, json(amounts), timestamp);
   const requireOwnedWeaponInstance = async (user: AuthenticatedUser, instanceId: string): Promise<void> => {
     const owned = await one<{ id: string }>(database.prepare("SELECT id FROM owned_weapon_instances WHERE id = ? AND user_id = ?").bind(instanceId, user.id));
     if (await one(database.prepare("SELECT id FROM character_plans WHERE target_weapon_instance_id = ? AND user_id = ? AND completed_at IS NOT NULL").bind(instanceId, user.id))) {
@@ -312,8 +317,22 @@ export function createD1Store(database: D1Database): ApiStore {
       return result!.meta.changes > 0 ? { planId, state: await withBootstrap(user) } : null;
     },
     putInventory: async (user, materialId, amounts) => {
-      await ensureUser(user); const timestamp = now();
-      await writeChanges(database, user, [database.prepare("INSERT INTO inventory (user_id, material_id, amounts, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(user_id, material_id) DO UPDATE SET amounts = excluded.amounts, updated_at = excluded.updated_at").bind(user.id, materialId, json(amounts), timestamp)]);
+      await ensureUser(user);
+      await writeChanges(database, user, [setInventory(user.id, materialId, amounts, now())]);
+      return withBootstrap(user);
+    },
+    putWeeklyInventory: async (user, { revision, sourceId, items }) => {
+      const state = await bootstrap(user);
+      if (state.revision !== revision) throw errorResponse("PLANNER_CONFLICT", "Inventory changed. Reopen to review the latest amounts.", 409);
+      const boss = state.weekly.bosses.find(row => row.sourceId === sourceId);
+      if (!boss || items.some(item => !boss.drops.some(drop => drop.materialId === item.materialId))) {
+        throw errorResponse("INVALID_WEEKLY_DROP", "Choose talent drops from this weekly boss.", 422);
+      }
+      const timestamp = now();
+      const changes = items.filter(({ materialId, quantity }) => (state.inventory[materialId]?.[0] ?? 0) !== quantity)
+        .map(({ materialId, quantity }) => setInventory(user.id, materialId, [quantity], timestamp));
+      if (!changes.length) return state;
+      await writeChanges(database, user, changes, revision);
       return withBootstrap(user);
     },
     putQueue: async (user, queue) => {

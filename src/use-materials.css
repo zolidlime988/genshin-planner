@@ -51,6 +51,8 @@
 .upgrade-step[data-changed=true] .rr-dropdown-trigger { border-color: #9bb9e6; color: var(--link); }
 .upgrade-step[data-changed=true] > svg { color: var(--link); }
 .upgrade-hint { margin: 0; padding: 9px var(--pad); font-size: 12px; border-top: 1px solid var(--line); }
+.weekly-conversion-cost { display: grid; gap: 4px; background: var(--blue-soft); overflow-wrap: anywhere; }
+.weekly-conversion-cost strong { color: var(--link); font-weight: 620; }
 .upgrade-checking { display: grid; gap: 14px; padding: 18px; }
 .upgrade-checking > span:first-child, .upgrade-heading > span {
   display: inline-flex;

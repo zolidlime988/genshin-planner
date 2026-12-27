@@ -7,6 +7,7 @@ import { calculateCharacterRequirements, calculateTalentRequirements, calculateW
 import { CAPTURED_RATE_MASTER_V1, getEliteBossRate } from "../../domain/rates";
 import { gameDayKey, farmCalendar } from "../../domain/scheduler";
 import { weeklySource } from "../providers/weekly-sources";
+import { planWeeklyConversions } from "./weekly";
 import type { MaterialInventory } from "../../shared/inventory";
 import type { DailyTask, ScheduledTaskInput } from "../../shared/scheduler";
 import { estimateBootstrapInputSchema, estimatesViewSchema, type EstimateBootstrapInput, type EstimatesView, type MaterialEstimateView, type MaterialSource, type ParsedEstimateBootstrapInput, type PersistedPlanEstimate, type PlanEstimateView } from "./schemas";
@@ -248,7 +249,11 @@ export function buildEstimatesView(unparsed: EstimateBootstrapInput): EstimatesV
   const orderedPlans = orderQueue(sortable, input.queue);
   const preparedById = new Map(prepared.map((entry) => [entry.plan.id, entry]));
   const ordered = orderedPlans.map((plan) => preparedById.get(plan.id)!);
-  const allocation = allocateInventorySequentially(ordered.map((entry) => ({ id: entry.plan.id, requirements: entry.requirements })), input.inventory);
+  const queue = ordered.map(({ plan, requirements }) => ({ id: plan.id, requirements }));
+  const conversions = planWeeklyConversions(queue, input.inventory, input.sources);
+  const allocation = allocateInventorySequentially(queue.map(entry => ({
+    ...entry, weeklyConversions: conversions.get(entry.id) ?? [],
+  })), input.inventory);
   const missingById = new Map(allocation.allocations.map((entry) => [entry.id, entry.missing]));
   const craftedById = new Map(allocation.allocations.map((entry) => [entry.id, entry.crafted]));
   const farms = new Map(ordered.map((entry) => [entry.plan.id, farmingFor(input, missingById.get(entry.plan.id) ?? {}, entry.bossMaterials)]));
@@ -308,7 +313,8 @@ export function buildEstimatesView(unparsed: EstimateBootstrapInput): EstimatesV
       const unscheduled = unscheduledBossEstimates.reduce((sum, estimate) => sum + estimateFor(estimate, scenario).resin, 0);
       return [scenario, scheduled + unscheduled];
     })) as PlanEstimateView["resin"];
-    views.push({ id: entry.plan.id, characterId: entry.plan.characterId, priority: entry.plan.priority, requirements: entry.requirements, allocation: { missing, crafted }, materials: farm.materials, resin, blockers, canStartDate, completionDate });
+    views.push({ id: entry.plan.id, characterId: entry.plan.characterId, priority: entry.plan.priority, requirements: entry.requirements,
+      allocation: { missing, crafted }, weeklyConversions: conversions.get(entry.plan.id), materials: farm.materials, resin, blockers, canStartDate, completionDate });
   }
   const totals = {
     resin: {

@@ -1,4 +1,9 @@
 import type { ApiQueueItem, WeeklyBoss, WeeklyOverview } from "./api";
+import type { WeeklyConversion } from "./inventory";
+
+export function conversionCount(conversions: readonly WeeklyConversion[] = [], target?: string) {
+  return conversions.reduce((count, row) => count + (!target || row.to === target ? row.quantity : 0), 0);
+}
 
 // Each allocation is specific to a plan, even when two plans need the same drop.
 export function weeklyNeeds(boss: WeeklyBoss, queue: readonly ApiQueueItem[]) {

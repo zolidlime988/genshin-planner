@@ -152,6 +152,65 @@ describe("Weekly Bosses", () => {
     ...initial, revision: 2, weekly: { ...initial.weekly, discountsLeft: 2,
       bosses: [{ ...boss, claim: { id: "task", day: initial.today.day, resin: 30 } }, other] },
   };
+  it("previews pooled totals from Planner after a claim and saves only changed amounts", async () => {
+    const plan = claimed.queue[0]!;
+    const weeklyConversions = [{ from: "113096", to: "113095", quantity: 3 }];
+    const send = vi.fn().mockResolvedValue({ ...claimed, revision: 3, inventory: { "113095": [1], "113096": [3] },
+      queue: [{ ...plan, estimate: { ...plan.estimate, weeklyConversions, allocationMissing: { "113095": [2] } } }] });
+    render(<App initialData={{ ...claimed, queue: [plan] }} client={{ ...client, send }} />, "/planner");
+    fireEvent.click(screen.getByRole("button", { name: "Details for Shenhe" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit inventory · Matrix" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Weekly boss inventory" }));
+    const save = dialog.getByRole("button", { name: "Save inventory" });
+    expect(save).toBeDisabled();
+    const essence = dialog.getByLabelText("Essence owned");
+    expect(essence).toHaveValue("1");
+    fireEvent.change(essence, { target: { value: "-2" } });
+    expect(save).toBeDisabled();
+    fireEvent.change(essence, { target: { value: "3" } });
+    expect(dialog.getByText("4 / 6")).toBeVisible();
+    expect(dialog.getByText("1 direct · 3 to convert")).toBeVisible();
+    expect(send).not.toHaveBeenCalled();
+    fireEvent.click(save);
+    expect(send).toHaveBeenCalledWith("PUT", "/api/weekly-bosses/inventory", {
+      revision: 2, sourceId: "matrix", items: [{ materialId: "113096", quantity: 3 }],
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByText("1 direct · 3 to convert")).toBeVisible();
+    expect(screen.getByText("2 left")).toBeVisible();
+    expect(screen.getByText("Claimed this week")).toBeVisible();
+  });
+
+  it("opens all sibling drops even with no saved stock and keeps Cancel separate from claiming", () => {
+    const send = vi.fn();
+    render(<App initialData={{ ...initial, inventory: { "113095": [1] }, inventoryItems: [initial.inventoryItems[0]!] }}
+      client={{ ...client, send }} />, "/inventory");
+    fireEvent.click(screen.getByRole("button", { name: "Edit all drops · Matrix" }));
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByLabelText("Essence owned")).toHaveValue("0");
+    fireEvent.click(dialog.getByRole("button", { name: "Decrease Effulgent Illusion's Crown owned" }));
+    expect(dialog.getByRole("button", { name: "Save inventory" })).toBeEnabled();
+    fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("shows the exact weekly conversion inputs before confirming an upgrade", async () => {
+    const user = userEvent.setup();
+    const send = vi.fn().mockResolvedValue({ canApply: true, materials: [{
+      materialId: "113095", required: [2], available: [1], spend: [1], missing: [0], crafted: [0],
+      weeklyConversions: [{ from: "113096", to: "113095", quantity: 1 }],
+    }] });
+    render(<App initialData={{ ...initial, queue: [initial.queue[0]!] }} client={{ ...client, send }} />, "/planner");
+    await user.click(screen.getByRole("button", { name: "Use Materials" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Use Materials" }));
+    await chooseDropdown(user, "Skill", "9");
+    expect(await dialog.findByText("Convert with Dream Solvent ×1")).toBeVisible();
+    expect(dialog.getByText("Essence ×1 → Effulgent Illusion's Crown ×1")).toBeVisible();
+    expect(dialog.getAllByRole("cell").map(cell => cell.textContent)).toEqual(["2", "2"]);
+    expect(dialog.getByRole("button", { name: "Confirm upgrade" })).toBeEnabled();
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
   it("explains the Dream Solvent assumption while weekly talent drops are missing", () => {
     render(<App initialData={claimed} client={client} />, "/planner");
     fireEvent.click(screen.getByRole("button", { name: "Details for Shenhe" }));
@@ -276,6 +335,10 @@ describe("Weekly Bosses", () => {
     expect(screen.getByRole("button", { name: "Undo · Matrix" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Mark task done · Signora" })).toBeDisabled();
     expect(screen.getByText("Molten Moment").querySelector("img")).toHaveAttribute("src", "/api/assets/item/UI_ItemIcon_113025");
+    fireEvent.click(screen.getByRole("button", { name: "Edit inventory · Signora" }));
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getAllByRole("textbox")).toHaveLength(1);
+    expect(dialog.getByLabelText("Molten Moment owned")).toHaveValue("0");
   });
 });
 

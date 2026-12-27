@@ -1,4 +1,5 @@
 import type { CharacterProgress, ProgressionPoint } from "./progression";
+import type { WeeklyConversion } from "./inventory";
 
 export type Upgrade = Readonly<{ character: CharacterProgress; weapon?: ProgressionPoint }>;
 export type MaterialCost = Readonly<{
@@ -8,6 +9,7 @@ export type MaterialCost = Readonly<{
   spend: number[];
   crafted: number[];
   missing: number[];
+  weeklyConversions?: readonly WeeklyConversion[];
 }>;
 export type MaterialPreview = Readonly<{ materials: MaterialCost[]; canApply: boolean }>;
 

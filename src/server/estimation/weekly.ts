@@ -1,4 +1,7 @@
 import { CAPTURED_RATE_MASTER_V1 } from "../../domain/rates";
+import type { QueueRequirement } from "../../domain/inventory";
+import { allocateWeeklyDrops } from "../../domain/weekly-drops";
+import type { MaterialInventory, WeeklyConversion } from "../../shared/inventory";
 import { addDays, weekKey, weeklyDiscountsLeft } from "../../domain/scheduler";
 import type { ApiSettings, WeeklyBoss, WeeklyOverview } from "../../shared/api";
 import { materialLocalAssetUrl } from "../../shared/assets";
@@ -7,6 +10,34 @@ import { weeklyArtwork, weeklySource } from "../providers/weekly-sources";
 import type { MaterialSource } from "./schemas";
 
 type Drop = WeeklyBoss["drops"][number];
+
+// Only verified weekly sources can share drops. Use the same identity as the
+// weekly claim, including legacy material IDs and multi-phase encounters.
+export function planWeeklyConversions(queue: readonly QueueRequirement[], inventory: MaterialInventory, sources: readonly MaterialSource[]) {
+  const bosses = new Map<string, Map<string, number>>();
+  for (const source of sources) {
+    if (source.kind !== "weeklyBoss") continue;
+    const id = source.weeklyMaterialId;
+    const boss = weeklySource(source.sourceId, id);
+    const stock = bosses.get(boss) ?? new Map<string, number>();
+    stock.set(id, inventory[id]?.[0] ?? 0);
+    bosses.set(boss, stock);
+  }
+  const planned = new Map<string, WeeklyConversion[]>();
+  for (const stock of bosses.values()) {
+    if (stock.size < 2) continue;
+    const needs = queue.flatMap(({ id, requirements }) => Array.from(stock.keys()).flatMap(materialId => {
+      const required = requirements[materialId]?.[0] ?? 0;
+      return required ? [{ id, materialId, required }] : [];
+    }));
+    allocateWeeklyDrops(stock, needs).forEach(({ conversions }, i) => {
+      if (!conversions.length) return;
+      const { id } = needs[i]!;
+      planned.set(id, [...(planned.get(id) ?? []), ...conversions]);
+    });
+  }
+  return planned;
+}
 
 export function weeklyOverview(day: string, settings: ApiSettings, checks: readonly DailyTask[],
   sources: readonly MaterialSource[], materials: readonly Drop[]): WeeklyOverview {

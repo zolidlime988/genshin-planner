@@ -9,11 +9,11 @@ import { MaterialAssetImage, Portrait } from "./PresentationParts";
 import { calendarDate } from "./shared/activity";
 import type { BootstrapResponse, WeeklyBoss } from "./shared/api";
 import { resinLeftToday } from "./shared/daily-resin";
-import { nextClaimCost, possibleRewards, weeklyNeeds } from "./shared/weekly";
+import { conversionCount, nextClaimCost, possibleRewards, weeklyNeeds } from "./shared/weekly";
 import { Skeleton, Spinner } from "./ui/Loading";
 import { useListMotion } from "./ui/motion";
 import { StatusPanel, StatusTabs } from "./ui/StatusTabs";
-import { BossPortrait } from "./WeeklyDrops";
+import { BossPortrait, EditWeeklyInventory } from "./WeeklyDrops";
 import { Tooltip } from "./ui/Tooltip";
 import { useCollection } from "./useCollection";
 import "./weekly-bosses.css";
@@ -51,6 +51,7 @@ function WeekHeader({ data }: { data: BootstrapResponse }) {
 type Need = ReturnType<typeof weeklyNeeds>[number];
 function MaterialRow({ need: { plan, drop, required, missing } }: { need: Need }) {
   const covered = required - missing;
+  const converted = conversionCount(plan.estimate.weeklyConversions, drop.materialId);
   return <li className="boss-need">
     <div className="boss-character"><Portrait plan={plan} /><strong>{plan.name}</strong></div>
     <div className="boss-material">
@@ -62,6 +63,7 @@ function MaterialRow({ need: { plan, drop, required, missing } }: { need: Need }
           {missing > 0 ? <span>{missing} left</span> : <span className="covered">Ready</span>}
         </div>
         <progress aria-label={`${plan.name} · ${drop.name}`} max={required} value={covered} />
+        {converted > 0 && <span className="stock-caption">{covered - converted} direct · {converted} to convert</span>}
       </div>
     </div>
   </li>;
@@ -135,6 +137,7 @@ function BossGrid({ entries, focus, ...props }: ScreenProps & { entries: BossEnt
           {boss.artwork && <BossPortrait key={boss.artwork} src={boss.artwork} />}
           <div>
             <h2>{boss.name}</h2>
+            {boss.drops.length > 0 && <EditWeeklyInventory boss={boss} onEdit={props.controls.editWeeklyInventory} disabled={props.controls.busy} />}
             {boss.claim && <div className="boss-status">
               <strong className="boss-claimed"><CheckCircle weight="fill" />Claimed this week</strong>
               <span className="boss-next"><Clock />Next · {monthDay.format(new Date(props.data.weekly.reset))}</span>
