@@ -8,6 +8,7 @@ import { trounceLevels } from "./domain/rates";
 import { Dropdown } from "./ui/Dropdown";
 import type { ScreenProps } from "./PlanViews";
 import { MaterialAssetImage, Portrait } from "./PresentationParts";
+import { compareText } from "./presentation";
 import { calendarDate } from "./shared/activity";
 import type { BootstrapResponse, WeeklyBoss } from "./shared/api";
 import { resinLeftToday } from "./shared/daily-resin";
@@ -188,11 +189,16 @@ export function WeeklyBosses(props: ScreenProps) {
   const { data } = props;
   const state: unknown = useLocation().state;
   const [all, setAll] = useState(false);
-  const entries = data.weekly.bosses.map((boss) => ({ boss, needs: weeklyNeeds(boss, data.queue) }));
-  const priority = ({ needs }: BossEntry) => needs[0] ? data.queue.indexOf(needs[0].plan) : Infinity;
+  const entries = data.weekly.bosses.map((boss) => {
+    const needs = weeklyNeeds(boss, data.queue);
+    const outstanding = needs.find(need => need.missing > 0);
+    const priority = outstanding ? data.queue.indexOf(outstanding.plan) : data.queue.length;
+    return { boss, needs, priority };
+  });
   const planned = entries.filter(({ needs }) => needs.length);
-  const visible = (all ? entries : planned)
-    .sort((a, b) => priority(a) - priority(b) || a.boss.name.localeCompare(b.boss.name, "en"));
+  const byName = (a: BossEntry, b: BossEntry) => compareText(a.boss.name, b.boss.name);
+  const visible = all ? entries.sort(byName) : planned.sort((a, b) =>
+    Number(!!a.boss.claim) - Number(!!b.boss.claim) || a.priority - b.priority || byName(a, b));
   return <div className="workspace-view weekly-page">
     <WeekHeader data={data} />
     <div className="weekly-switch">

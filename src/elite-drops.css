@@ -72,7 +72,6 @@
 .elite-consent:has(:checked) { background: var(--blue-soft); }
 .elite-consent input { margin: 0; height: 18px; width: 18px; flex: none; accent-color: var(--link); }
 .elite-consent small { display: block; line-height: 1.4; margin-top: 3px; }
-.elite-details { display: block; color: var(--muted); font-size: 12px; margin-top: 4px; }
 .elite-stats { padding: 20px; font-variant-numeric: tabular-nums; }
 .elite-stats h2 { font-size: 18px; display: flex; justify-content: space-between; margin: 0; }
 .elite-stats h2 span, .elite-stats a { color: var(--link); }

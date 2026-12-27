@@ -1,6 +1,7 @@
 import type { ApiInventoryItem, ApiQueueItem, BootstrapResponse, CatalogResponse } from "./shared/api";
 import type { CollectionFilterOption, CollectionSortOption } from "./useCollection";
 import { CRYO_TRAVELER_CHARACTER_ID, isGenericTravelerId, parseTravelerProfileId } from "./shared/traveler";
+import { tierOneEquivalent } from "./ui/amount-format";
 
 export const sum = (amounts: readonly number[]): number => amounts.reduce((total, amount) => total + amount, 0);
 export const formatNumber = (value: number): string => value.toLocaleString("en-US");
@@ -109,6 +110,49 @@ export function reviewBlockers(plan: ApiQueueItem, inventory: readonly ApiInvent
 }
 
 export const compareText = (left: string, right: string): number => left.localeCompare(right, "en", { numeric: true, sensitivity: "base" });
+
+const inventoryTypes = [...new Set(materialKindLabels.values())];
+export function inventorySorts({ today, queue }: Pick<BootstrapResponse, "today" | "queue">): CollectionSortOption<ApiInventoryItem>[] {
+  const pending = new Set<string>();
+  for (const task of today.tasks) {
+    if (task.checked) continue;
+    pending.add(task.materialId);
+    if (task.elite) {
+      pending.add(task.elite.bossMaterialId);
+      pending.add(task.elite.gemMaterialId);
+    }
+  }
+  const firstPlan = new Map<string, number>();
+  queue.forEach((plan, index) => {
+    for (const [id, missing] of Object.entries(plan.estimate.allocationMissing)) {
+      if (!firstPlan.has(id) && missing.some(n => n > 0)) firstPlan.set(id, index);
+    }
+  });
+  const urgency = (item: ApiInventoryItem) => !item.needed.some(n => n > 0) ? 2 : pending.has(item.materialId) ? 0 : 1;
+  const typeRank = (kind: string) => {
+    const index = inventoryTypes.indexOf(materialKindLabel(kind));
+    return index < 0 ? inventoryTypes.length : index;
+  };
+  const byName = (a: ApiInventoryItem, b: ApiInventoryItem) => compareText(materialName(a), materialName(b));
+  const byType = (a: ApiInventoryItem, b: ApiInventoryItem) => typeRank(a.kind) - typeRank(b.kind)
+    || compareText(materialKindLabel(a.kind), materialKindLabel(b.kind));
+  const amount = (field: "owned" | "needed", direction: 1 | -1) => (a: ApiInventoryItem, b: ApiInventoryItem) =>
+    direction * (tierOneEquivalent(a[field]) - tierOneEquivalent(b[field])) || byName(a, b);
+  const mostNeeded = amount("needed", -1);
+  return [
+    { value: "farming", label: "Farming priority", compare: (a, b) => urgency(a) - urgency(b)
+      || (firstPlan.get(a.materialId) ?? queue.length) - (firstPlan.get(b.materialId) ?? queue.length)
+      || byType(a, b) || mostNeeded(a, b) },
+    { value: "type", label: "Material type", compare: (a, b) => byType(a, b) || byName(a, b) },
+    { value: "needed-desc", label: "Still needed · Highest", compare: mostNeeded },
+    { value: "needed-asc", label: "Still needed · Lowest", compare: amount("needed", 1) },
+    { value: "owned-desc", label: "Owned · Highest", compare: amount("owned", -1) },
+    { value: "owned-asc", label: "Owned · Lowest", compare: amount("owned", 1) },
+    { value: "name-asc", label: "Material name · A to Z", compare: byName },
+    { value: "name-desc", label: "Material name · Z to A", compare: (a, b) => byName(b, a) },
+  ];
+}
+
 const versionParts = (version: string): ReadonlyArray<number> => version.match(/\d+/g)?.map(Number) ?? [];
 const compareVersion = (left: string, right: string): number => {
   const leftParts = versionParts(left);
@@ -126,11 +170,19 @@ const compareReleaseVersion = (leftVersion: string | null, rightVersion: string 
   if (!rightVersion) return -1;
   return direction * compareVersion(leftVersion, rightVersion);
 };
-const releaseSortBy = <T,>(versionOf: (row: T) => string | null): ReadonlyArray<CollectionSortOption<T>> => [
-  { value: "version-desc", label: "Release version · Newest", compare: (left, right) => compareReleaseVersion(versionOf(left), versionOf(right), -1) },
-  { value: "version-asc", label: "Release version · Oldest", compare: (left, right) => compareReleaseVersion(versionOf(left), versionOf(right), 1) },
+type CharacterRelease = Pick<ApiQueueItem, "releaseState" | "version" | "releaseVersion" | "name">;
+const versionOf = (row: CharacterRelease) => row.releaseState === "prerelease" ? row.version : row.releaseVersion ?? null;
+const byRelease = (direction: 1 | -1) => (a: CharacterRelease, b: CharacterRelease) =>
+  compareReleaseVersion(versionOf(a), versionOf(b), direction) || compareText(a.name, b.name);
+export const releaseSortOptions: readonly CollectionSortOption<CharacterRelease>[] = [
+  { value: "version-desc", label: "Release version · Newest", compare: byRelease(-1) },
+  { value: "version-asc", label: "Release version · Oldest", compare: byRelease(1) },
 ];
-export const releaseSortOptions = releaseSortBy((row: Pick<ApiQueueItem, "releaseVersion">) => row.releaseVersion ?? null);
+const byResin = (direction: 1 | -1) => (a: ApiQueueItem, b: ApiQueueItem) => {
+  const knownA = resinForecast(a).hasEstimate;
+  const knownB = resinForecast(b).hasEstimate;
+  return knownA && knownB ? direction * (a.estimate.expectedResin - b.estimate.expectedResin) : Number(knownB) - Number(knownA);
+};
 const planProgress = ({current, target, weapon}: ApiQueueItem): number =>
   (current.level + current.ascension + sum(current.talents) + (weapon ? weapon.currentLevel + weapon.currentAscension : 0))
   / (target.level + target.ascension + sum(target.talents) + (weapon ? weapon.targetLevel + weapon.targetAscension : 0));
@@ -138,11 +190,15 @@ export const planSearchText = (plan: ApiQueueItem): string => [plan.name, plan.r
 export const planSortOptions: ReadonlyArray<CollectionSortOption<ApiQueueItem>> = [
   // The bootstrap response already follows the scheduler's queue order.
   { value: "queue", label: "Queue order", compare: () => 0 },
+  { value: "ready", label: "Ready to finish first", compare: (a, b) => Number(b.ready) - Number(a.ready) },
+  { value: "finish", label: "Finish date · Soonest", compare: (a, b) =>
+    Number(!a.estimate.completionDate) - Number(!b.estimate.completionDate)
+    || a.estimate.completionDate.localeCompare(b.estimate.completionDate) },
+  { value: "resin-asc", label: "Remaining Resin · Lowest", compare: byResin(1) },
+  { value: "resin-desc", label: "Remaining Resin · Highest", compare: byResin(-1) },
+  ...releaseSortOptions,
   { value: "name-asc", label: "Name · A to Z", compare: (left, right) => compareText(left.name, right.name) },
   { value: "name-desc", label: "Name · Z to A", compare: (left, right) => compareText(right.name, left.name) },
-  ...releaseSortOptions,
-  { value: "resin-asc", label: "Remaining Resin · Lowest", compare: (left, right) => left.estimate.expectedResin - right.estimate.expectedResin },
-  { value: "resin-desc", label: "Remaining Resin · Highest", compare: (left, right) => right.estimate.expectedResin - left.estimate.expectedResin },
   { value: "level-desc", label: "Current level · Highest", compare: (left, right) => right.current.level - left.current.level },
   { value: "level-asc", label: "Current level · Lowest", compare: (left, right) => left.current.level - right.current.level },
   { value: "progress-desc", label: "Progress · Highest", compare: (left, right) => planProgress(right) - planProgress(left) },
@@ -166,9 +222,9 @@ export const catalogCharacters = (rows: CatalogResponse["characters"]) => rows.f
   row.releaseState !== "archived" && !isGenericTravelerId(row.id) && (!parseTravelerProfileId(row.id) || row.id === CRYO_TRAVELER_CHARACTER_ID));
 export type CatalogCharacter = CatalogResponse["characters"][number];
 export const catalogSort: ReadonlyArray<CollectionSortOption<CatalogCharacter>> = [
+    ...releaseSortOptions,
     { value: "name-asc", label: "Name · A to Z", compare: (left, right) => compareText(left.name, right.name) },
     { value: "name-desc", label: "Name · Z to A", compare: (left, right) => compareText(right.name, left.name) },
-    ...releaseSortBy((row: CatalogCharacter) => row.releaseState === "prerelease" ? row.version : row.releaseVersion ?? null),
   ];
 export const catalogFilters: ReadonlyArray<CollectionFilterOption<CatalogCharacter>> = [
     { value: "release:released", label: "Released", group: "Release state", matches: (row) => row.releaseState === "released" },

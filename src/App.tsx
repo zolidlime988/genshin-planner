@@ -13,9 +13,9 @@ import { materialUsePath } from "./shared/material-use";
 import { conversionCount } from "./shared/weekly";
 import { isGenericTravelerId, parseTravelerProfileId } from "./shared/traveler";
 import { CollectionRegion } from "./CollectionControls";
-import { useCollection, type CollectionFilterOption, type CollectionSortOption } from "./useCollection";
+import { useCollection, type CollectionFilterOption } from "./useCollection";
 
-import { catalogCharacters, catalogFilters, catalogSort, compareText, formatNumber, materialKindLabel, materialName, planWeaponChoices, releaseLabel, sourceLabel, sum, type CatalogCharacter } from "./presentation";
+import { catalogCharacters, catalogFilters, catalogSort, compareText, formatNumber, inventorySorts, materialKindLabel, materialName, planWeaponChoices, releaseLabel, sourceLabel, sum, type CatalogCharacter } from "./presentation";
 import { RatesPage } from "./RateTables";
 import { Dashboard } from "./Dashboard";
 import { WeeklyBosses } from "./WeeklyBosses";
@@ -536,14 +536,7 @@ function InventoryPage({ data, client, controls, setNotice, refresh }: DataPageP
     // Saving the last unit as zero can remove a card while the user is editing another tier.
     return [...data.inventoryItems, { ...pinned.item, owned: pinned.item.owned.map(() => 0), needed: [] }];
   }, [data.inventoryItems, pinned]);
-  const sortOptions: ReadonlyArray<CollectionSortOption<ApiInventoryItem>> = [
-    { value: "needed-desc", label: "Still needed · Highest", compare: (left, right) => tierOneEquivalent(right.needed) - tierOneEquivalent(left.needed) || compareText(materialName(left), materialName(right)) },
-    { value: "needed-asc", label: "Still needed · Lowest", compare: (left, right) => tierOneEquivalent(left.needed) - tierOneEquivalent(right.needed) || compareText(materialName(left), materialName(right)) },
-    { value: "name-asc", label: "Material name · A to Z", compare: (left, right) => compareText(materialName(left), materialName(right)) },
-    { value: "name-desc", label: "Material name · Z to A", compare: (left, right) => compareText(materialName(right), materialName(left)) },
-    { value: "owned-desc", label: "Owned · Highest", compare: (left, right) => sum(right.owned) - sum(left.owned) || compareText(materialName(left), materialName(right)) },
-    { value: "owned-asc", label: "Owned · Lowest", compare: (left, right) => sum(left.owned) - sum(right.owned) || compareText(materialName(left), materialName(right)) },
-  ];
+  const sortOptions = useMemo(() => inventorySorts(data), [data]);
   const kinds = [...new Set(inventoryItems.map((item) => materialKindLabel(item.kind)))].sort(compareText);
   const filterOptions: ReadonlyArray<CollectionFilterOption<ApiInventoryItem>> = kinds.map((label) => ({ value: `kind:${label}`, label, group: "Material type", matches: (item) => materialKindLabel(item.kind) === label }));
   const bosses = new Map(data.weekly.bosses.flatMap(boss => boss.drops.map(drop => [drop.materialId, boss] as const)));
@@ -554,7 +547,7 @@ function InventoryPage({ data, client, controls, setNotice, refresh }: DataPageP
     // A sibling with zero stock and no plan has no card. Let searching for it find its boss editor.
     const unlisted = boss?.drops.filter(drop => !visibleIds.has(drop.materialId)).map(drop => drop.name).join(" ");
     return [materialName(item), materialKindLabel(item.kind), item.kind, boss?.name, unlisted].join(" ");
-  }, sortOptions, filterOptions, defaultSort: "needed-desc" });
+  }, sortOptions, filterOptions, defaultSort: "farming" });
   const displayedItems = useMemo(() => {
     if (!pinned) return collection.items;
     const byId = new Map(inventoryItems.map((entry) => [entry.materialId, entry]));

@@ -43,6 +43,8 @@ describe("daily briefs", () => {
       /checked off/,
     );
     const brief = morningBrief({ settings, today: { ...today, tasks }, queue });
+    const short = morningBrief({ settings, today: { ...today, tasks: tasks.slice(0, 3) }, queue });
+    expect(short.rows.map(row => row.material)).toEqual(["1", "2", "0"]);
     expect(brief.rows.map((r) => r.material)).toEqual(["1", "2", "3", "4", "5"]);
     expect(brief.more).toBe(3);
     const reply = morningBrief({ settings, today: { ...today, tasks }, queue }, "0");

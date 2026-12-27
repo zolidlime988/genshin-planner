@@ -1,6 +1,6 @@
 import type { ApiDailyTask, ApiQueueItem, BootstrapResponse } from "./api";
 import { resinLeftToday } from "./daily-resin";
-import { activityName, calendarDate, planStatusLabels } from "./activity";
+import { activityName, calendarDate, planStatusLabels, taskPriority } from "./activity";
 
 export const briefTimes = Array.from(
   { length: 48 },
@@ -41,12 +41,12 @@ export function morningBrief({
   const pending = today.tasks.filter((t) => !t.checked);
   const tasks = metric("Tasks checked", today.tasks.length - pending.length, today.tasks.length);
   const resin = metric("Resin left today", resinLeftToday(today), today.budget);
-  // As on Dashboard, order by plan first and keep the scheduler's order within each plan.
+  // As on Dashboard, list pending tasks before checked tasks within each plan.
   const order = new Map(queue.map((p, i) => [p.id, i]));
+  const priority = (t: ApiDailyTask) => taskPriority(t, recentTask);
   const ordered = [...today.tasks].sort((a, b) =>
-    (order.get(a.planId) ?? queue.length) - (order.get(b.planId) ?? queue.length));
+    (order.get(a.planId) ?? queue.length) - (order.get(b.planId) ?? queue.length) || priority(a) - priority(b));
   // Prefer pending tasks, but always leave room to undo the last tap.
-  const priority = (t: ApiDailyTask) => t.id === recentTask ? -1 : Number(t.checked);
   const visible = new Set([...ordered].sort((a, b) => priority(a) - priority(b)).slice(0, 5));
   const rows = ordered.filter((t) => visible.has(t)).map(taskRow);
   const groups = [...new Set(rows.map((r) => r.planId))].map((id) => {

@@ -1,5 +1,9 @@
 import type { ApiDailyTask } from "./api";
 
+// Keep the scheduler's order inside each group. A LINE reply also keeps Undo at hand.
+export const taskPriority = (task: ApiDailyTask, recentTask?: string) =>
+  task.id === recentTask ? -1 : Number(task.checked);
+
 const sourceNames = {
   mastery: "Talent domain",
   forgery: "Weapon domain",

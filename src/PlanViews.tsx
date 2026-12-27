@@ -472,7 +472,8 @@ function PlanCollection(props: ScreenProps & { view: PlanView }) {
   const inactive = view === "done" || view === "wishlist";
   const sorts: readonly CollectionSortOption<ApiQueueItem>[] = !inactive ? planSortOptions : [
     ...(view === "done" ? [{ value: "closed", label: "Recently completed", compare: (a: ApiQueueItem, b: ApiQueueItem) => (b.completedAt ?? "").localeCompare(a.completedAt ?? "") }] : []),
-    ...planSortOptions.filter((s) => /^(name|version|level)-/.test(s.value)),
+    ...releaseSortOptions,
+    ...planSortOptions.filter((s) => /^(name|level)-/.test(s.value)),
   ];
   const collection = useCollection(plans, {
     searchText: planSearchText, sortOptions: sorts, defaultSort: sorts[0]!.value,

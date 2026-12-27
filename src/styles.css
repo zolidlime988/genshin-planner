@@ -63,6 +63,8 @@ th, td { padding: 13px 15px; border-bottom: 1px solid var(--line); text-align: l
 th { color: var(--body); background: var(--surface-alt); font-size: 13px; font-weight: 620; }
 .rate-table-wrap :is(th,td) { white-space: nowrap; }
 .rate-table-wrap tbody { color: var(--body); }
+.rate-table-wrap .rate-group-start td { border-top: 2px solid var(--line); }
+.rate-detail { display: block; color: var(--muted); font-size: 12px; margin-top: 4px; }
 .rate-table-wrap th button {
   display: inline-flex;
   align-items: center;

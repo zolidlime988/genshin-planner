@@ -5,11 +5,13 @@ import type { Api } from "./App";
 import type { EliteSampleSummary } from "./shared/scheduler";
 import { Link } from "react-router-dom";
 import { Dropdown } from "./ui/Dropdown";
+import { tierOneEquivalent } from "./ui/amount-format";
 import { Tooltip } from "./ui/Tooltip";
 import { CollectionRegion } from "./CollectionControls";
 import { PageHeader } from "./PresentationParts";
 import type { DomainRate, EliteBossRate, RateEvidence, WeeklyBossRate } from "./domain/rates";
 import { compareText, formatNumber } from "./presentation";
+import { calendarDate } from "./shared/activity";
 import type { BootstrapResponse } from "./shared/api";
 import { RateTableRowsSkeleton, Skeleton } from "./ui/Loading";
 import { useListMotion } from "./ui/motion";
@@ -19,6 +21,8 @@ const activityNames: Record<string, string> = {
   domainMastery: "Mastery", domainForgery: "Forgery", eliteBoss: "Elite boss", weeklyBoss: "Weekly boss",
 };
 const families = { Domains: ["domainMastery", "domainForgery"], Bosses: ["eliteBoss", "weeklyBoss"] };
+// Andrius uses a separate level scale from the weekly Trounce domains.
+const activityOrder = [...families.Domains, ...families.Bosses, "andrius"];
 type Rate = Partial<Omit<DomainRate & EliteBossRate & WeeklyBossRate, "sampleRuns">> & {
   sampleRuns?: number | null;
   gemRuns?: number; threes?: number; fours?: number;
@@ -35,7 +39,8 @@ function displayRow(set: Capture, row: Capture["rows"][number]) {
   const sample = value.sampleRuns == null ? "—" : formatNumber(value.sampleRuns);
   const activity = value.name ?? (value.kind === "trounce" ? "Trounce domain" : value.kind === "andrius" ? "Andrius"
     : activityNames[row.family] ?? row.family);
-  const level = value.bossLevel ?? value.worldLevel ?? (set.version === "personal" ? 0 : Number(row.key));
+  const level = value.bossLevel ?? value.worldLevel ?? (set.version === "personal" ? null : Number(row.key));
+  const group = activityOrder.indexOf(value.kind === "andrius" ? value.kind : row.family);
   const tierText = value.kind === "trounce" ? `Lv. ${level} · AR ${value.minAdventureRank}+`
     : value.kind === "andrius" ? `Lv. ${level} · WL ${value.worldLevel}`
     : set.version === "personal" && row.family === "eliteBoss" ? `WL ${level}`
@@ -45,16 +50,16 @@ function displayRow(set: Capture, row: Capture["rows"][number]) {
     min == null || max == null ? "Unavailable" : `${min}–${max}`;
   return {
     id: [set.version, row.family, row.key].join("-"),
-    activity, family: row.family, sample,
+    activity, family: row.family, group, sample,
     tier: tierText, level, evidence: value.evidence,
     details: value.gemRuns == null ? "" : [
       ...(level === 9 ? [`3 drops × ${value.threes} · 4 drops × ${value.fours}`] : []),
       value.gemRuns ? `Gems from ${value.gemRuns} ${value.gemRuns === 1 ? "run" : "runs"}` : "Gems unreported",
     ].join(" · "),
     discount: value.discountedResinCost,
-    runs: value.sampleRuns ?? 0,
+    runs: value.sampleRuns,
     cost: value.resinCost ?? value.standardResinCost,
-    yield: grades[0]?.mean ?? material?.mean ?? 0,
+    yield: grades.length ? tierOneEquivalent(grades.map(grade => grade.mean)) : material?.mean,
     mean: grades.length > 0
       ? grades.map((grade) => `T${grade.grade} ${grade.mean}`).join(" · ")
       : material ? `${round(material.mean, 4)} ${value.bossMaterial ? "boss" : "weekly"}${gems}` : "—",
@@ -66,30 +71,52 @@ function displayRow(set: Capture, row: Capture["rows"][number]) {
 }
 
 type Row = ReturnType<typeof displayRow>;
+type Direction = 1 | -1;
+function compareNumber(a: number | null | undefined, b: number | null | undefined, direction: Direction) {
+  if (a == null) return b == null ? 0 : 1;
+  if (b == null) return -1;
+  return direction * (a - b);
+}
+const byTier = (a: Row, b: Row, direction: Direction = -1) =>
+  a.group - b.group || compareNumber(a.level, b.level, direction) || compareText(a.activity, b.activity);
+
 type SortableColumn = {
   id: string;
   label: string;
-  compare: (left: Row, right: Row) => number;
+  compare: (left: Row, right: Row, direction: Direction) => number;
   highestFirst?: boolean;
 };
 
 const columns: readonly SortableColumn[] = [
-  { id: "activity", label: "Activity", compare: (a, b) => compareText(a.activity, b.activity) },
-  { id: "tier", label: "Tier", compare: (a, b) => a.level - b.level },
-  { id: "runs", label: "Runs sampled", compare: (a, b) => a.runs - b.runs, highestFirst: true },
-  { id: "resin", label: "Resin", compare: (a, b) => (a.cost ?? 0) - (b.cost ?? 0) },
-  { id: "yield", label: "Mean per run", compare: (a, b) => a.yield - b.yield, highestFirst: true },
+  { id: "activity", label: "Activity", compare: (a, b, d) => d * compareText(a.activity, b.activity) },
+  { id: "tier", label: "Tier", compare: byTier, highestFirst: true },
+  { id: "runs", label: "Runs sampled", compare: (a, b, d) => compareNumber(a.runs, b.runs, d), highestFirst: true },
+  { id: "resin", label: "Resin", compare: (a, b, d) => compareNumber(a.cost, b.cost, d) },
+  { id: "yield", label: "Mean per run", compare: (a, b, d) =>
+    a.group - b.group || compareNumber(a.yield, b.yield, d), highestFirst: true },
 ];
-const sortOptions: CollectionSortOption<Row>[] = [
-  { value: "captured", label: "Captured order", compare: () => 0 },
-  ...columns.flatMap(({ id, label, compare, highestFirst }) => {
-    const asc = id === "activity" ? "A to Z" : "Lowest";
-    const desc = id === "activity" ? "Z to A" : "Highest";
-    const low = { value: id + "-asc", label: label + " · " + asc, compare };
-    const high = { value: id + "-desc", label: label + " · " + desc, compare: (a: Row, b: Row) => compare(b, a) };
-    return highestFirst ? [high, low] : [low, high];
-  }),
-];
+
+function rateSorts(kind: keyof typeof families, personal: boolean, variableCost: boolean): CollectionSortOption<Row>[] {
+  const options: CollectionSortOption<Row>[] = [];
+  for (const { id, label, compare, highestFirst } of columns) {
+    if (id === "resin" && !variableCost) continue;
+    const title = id === "yield" && kind === "Domains" ? "T1 equiv." : label;
+    const low: CollectionSortOption<Row> = {
+      value: id + "-asc", label: id === "tier" ? "Lowest tier by type" : title + (id === "activity" ? " · A to Z" : " · Lowest"),
+      compare: (a, b) => compare(a, b, 1) || byTier(a, b),
+    };
+    const high: CollectionSortOption<Row> = {
+      value: id + "-desc", label: id === "tier" ? "Highest tier by type" : title + (id === "activity" ? " · Z to A" : " · Highest"),
+      compare: (a, b) => compare(a, b, -1) || byTier(a, b),
+    };
+    if (id === "tier") options.unshift(high, low);
+    else if (highestFirst) options.push(high, low);
+    else options.push(low, high);
+  }
+  if (personal) options.unshift({ value: "recent", label: "Latest drops", compare: (a, b) =>
+    (b.evidence?.reviewedOn ?? "").localeCompare(a.evidence?.reviewedOn ?? "") || byTier(a, b) });
+  return options;
+}
 
 export function RatesPage({ data, kind, client }: { data: BootstrapResponse; kind: keyof typeof families; client: Api }) {
   const [version, setVersion] = useState("v2");
@@ -175,6 +202,9 @@ function Source({ row }: { row: Row }) {
 function RateGrid({ set, kind, title }: { set: Capture | undefined; kind: keyof typeof families; title: string }) {
   const list = useListMotion<HTMLTableSectionElement>();
   const rows = set?.rows.filter(({ family }) => families[kind].includes(family)).map(row => displayRow(set, row)) ?? [];
+  const variableCost = new Set(rows.map(row => row.cost)).size > 1;
+  const personal = set?.version === "personal";
+  const sortOptions = rateSorts(kind, personal, variableCost);
   const collection = useCollection(rows, {
     searchText: (row) => row.search,
     sortOptions,
@@ -182,13 +212,16 @@ function RateGrid({ set, kind, title }: { set: Capture | undefined; kind: keyof 
       value: "activity:" + family, label: activityNames[family] ?? family,
       group: "Activity", matches: (row) => row.family === family,
     })),
-    defaultSort: "captured",
+    defaultSort: sortOptions[0]!.value,
   });
+  const byYield = collection.sortValue.startsWith("yield-");
+  const grouped = byYield || collection.sortValue.startsWith("tier-");
   return <CollectionRegion label={kind + " rate table"} model={collection} surface="rates"
       bodyClassName="rate-table-wrap" loadingSkeleton={<RateTableRowsSkeleton count={4} columns={7} />}>
       <table aria-label={title}>
         <thead><tr>
           {columns.map(({ id, label, highestFirst }) => {
+            if (id === "resin" && !variableCost) return <th key={id} scope="col">{label}</th>;
             const asc = collection.sortValue === id + "-asc";
             const desc = collection.sortValue === id + "-desc";
             const direction = asc || (!desc && highestFirst) ? "-desc" : "-asc";
@@ -202,14 +235,22 @@ function RateGrid({ set, kind, title }: { set: Capture | undefined; kind: keyof 
           <th scope="col">Range</th>
           <th scope="col">Source</th>
         </tr></thead>
-        <tbody ref={list}>{collection.items.map((row) => <tr key={row.id}>
+        <tbody ref={list}>{collection.items.map((row, index) => <tr key={row.id}
+          className={grouped && index > 0 && row.group !== collection.items[index - 1]?.group ? "rate-group-start" : undefined}>
           <td>{row.activity}</td>
           <td><span className="rate-tier">{row.tier}</span></td>
           <td>{row.sample}</td>
           <td>{row.discount && `${row.discount} / `}{row.cost == null ? "—" : round(row.cost)}</td>
-          <td>{row.mean}{row.details && <small className="elite-details">{row.details}</small>}</td>
+          <td>{row.mean}
+            {kind === "Domains" && byYield && row.yield != null && <small className="rate-detail">{round(row.yield)} T1 equivalent</small>}
+            {row.details && <small className="rate-detail">{row.details}</small>}
+          </td>
           <td>{row.range}</td>
-          <td><Source row={row} /></td>
+          <td><Source row={row} />
+            {personal && row.evidence?.reviewedOn && <time className="rate-detail" dateTime={row.evidence.reviewedOn}>
+              {calendarDate(row.evidence.reviewedOn)}
+            </time>}
+          </td>
         </tr>)}</tbody>
       </table>
     </CollectionRegion>;

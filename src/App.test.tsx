@@ -153,6 +153,18 @@ describe("Weekly Bosses", () => {
     ...initial, revision: 2, weekly: { ...initial.weekly, discountsLeft: 2,
       bosses: [{ ...boss, claim: { id: "task", day: initial.today.day, resin: 30 } }, other] },
   };
+  it("puts outstanding unclaimed bosses first in plans and lists all bosses by name", async () => {
+    const covered = { ...boss, sourceId: "covered", name: "Andrius", drops: [{ ...drops[0]!, materialId: "wolf" }] };
+    const state = { ...claimed, weekly: { ...claimed.weekly, bosses: [...claimed.weekly.bosses, covered] },
+      queue: [{ ...shenhe, estimate: { ...shenhe.estimate, allocationRequired: { wolf: [1], "113095": [2] },
+        allocationMissing: { wolf: [0], "113095": [2] } } },
+      { ...zhongli, estimate: { ...zhongli.estimate, allocationMissing: { "113025": [2] } } }] };
+    render(<App initialData={state} client={client} />, "/weekly-bosses");
+    const bosses = () => screen.getAllByRole("article").map(card => card.getAttribute("aria-label"));
+    expect(bosses()).toEqual(["Signora", "Andrius", "Matrix"]);
+    await userEvent.click(screen.getByRole("button", { name: "All bosses" }));
+    expect(bosses()).toEqual(["Andrius", "Matrix", "Signora"]);
+  });
   it("saves a domain level for one boss and shows the new per-claim forecast", async () => {
     const rate = { kind: "trounce" as const, automatic: true, bossLevel: 90, mean: 2.1 };
     const state = { ...initial, weekly: { ...initial.weekly, bosses: [{ ...boss, rate }] } };
@@ -983,6 +995,37 @@ describe("Resin Runway UI", () => {
     expect(headings.map((heading) => heading.textContent)).toEqual(["Version Seven Ten", "Version Seven Nine"]);
   });
 
+  it("shows known dates and Resin estimates before unavailable ones without moving the queue", async () => {
+    const user = userEvent.setup();
+    const blocked = { ...shenhe, estimate: { ...shenhe.estimate, expectedResin: 0, completionDate: "",
+      blockers: ["missing-canonical-requirements"] } };
+    const ready = { ...zhongli, ready: true };
+    render(<App initialData={{ ...dashboard, queue: [blocked, ready] }} client={client} />, "/planner");
+    const names = () => within(screen.getByRole("region", { name: "Build queue results" }))
+      .getAllByRole("heading", { level: 2 }).map(heading => heading.textContent);
+    for (const sort of ["finish", "resin-asc", "resin-desc", "ready"]) {
+      await chooseDropdown(user, "Order build queue by", sort);
+      expect(names()).toEqual(["Zhongli", "Shenhe"]);
+    }
+    await chooseDropdown(user, "Order build queue by", "queue");
+    expect(names()).toEqual(["Shenhe", "Zhongli"]);
+    expect(sent).toHaveLength(0);
+  });
+
+  it("orders prereleases by preview version and Wishlist by newest release", async () => {
+    const preview = (name: string, version: string): ApiQueueItem => ({ ...shenhe, name, version,
+      id: name, characterId: name, releaseVersion: null, releaseState: "prerelease", status: "wishlist" });
+    const inactivePlans = [preview("Alpha", "7.9"), preview("Beta", "7.10")];
+    render(<App initialData={{ ...dashboard, inactivePlans }} client={rosterClient([zhongli, ...inactivePlans])} />, "/characters");
+    const names = (label: string) => within(screen.getByRole("region", { name: label }))
+      .getAllByRole("heading", { level: 2 }).map(heading => heading.textContent);
+    await screen.findByRole("region", { name: "Characters results" });
+    expect(names("Characters results")).toEqual(["Beta", "Alpha", "Zhongli"]);
+    await userEvent.click(screen.getByRole("link", { name: "Planner" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Wishlist/ }));
+    expect(names("Wishlist results")).toEqual(["Beta", "Alpha"]);
+  });
+
   it("sorts the roster by debut patch even when the source snapshot versions match", async () => {
     const user = userEvent.setup();
     const unknown = { ...shenhe, id: "unknown", name: "Unknown release", releaseVersion: null };
@@ -1093,7 +1136,7 @@ describe("Resin Runway UI", () => {
 
     await user.click(within(primary).getByRole("link", { name: "Inventory" }));
     const inventoryOrder = screen.getByRole("combobox", { name: "Order inventory by" });
-    expect(inventoryOrder).toHaveAttribute("data-value", "needed-desc");
+    expect(inventoryOrder).toHaveAttribute("data-value", "farming");
     const inventorySearch = screen.getByRole("searchbox", { name: "Search inventory" });
     await user.type(inventorySearch, "Material 12");
     expect(screen.getByRole("heading", { name: "Material 12" })).toBeInTheDocument();
@@ -1104,6 +1147,26 @@ describe("Resin Runway UI", () => {
     expect(screen.getByRole("combobox", { name: "Order domains rate table by" })).toBeInTheDocument();
 
     expect(within(primary).queryByRole("button", { name: "Progress" })).not.toBeInTheDocument();
+  });
+
+  it("prioritizes today's unchecked work and active shortages over large balances", async () => {
+    const user = userEvent.setup();
+    const task = { planId: shenhe.id, id: "boss", sourceId: "ice", materialId: "fins", materialName: "Fins",
+      kind: "eliteBoss" as const, imageUrl: null, day: dashboard.today.day, checked: false, resin: 40, discounts: 0, runs: 1 };
+    const today = { ...dashboard.today, tasks: [
+      { ...task, checked: true, id: "ley", kind: "moraLey" as const, materialId: "mora", materialName: "Mora" }, task,
+    ] };
+    const inventoryItems = [dashboard.inventoryItems[0]!,
+      { ...dashboard.inventoryItems[0]!, materialId: "fins", name: "Fins", kind: "boss-drop", needed: [2] },
+      { ...dashboard.inventoryItems[0]!, materialId: "books", name: "Books", kind: "talent-book", needed: [0] }];
+    render(<App initialData={{ ...dashboard, today, inventoryItems }} client={client} />);
+    expect(screen.getAllByRole("checkbox")[0]).not.toBeChecked();
+    await user.click(screen.getByRole("link", { name: "Inventory" }));
+    const names = () => within(screen.getByRole("region", { name: "Inventory results" }))
+      .getAllByRole("heading", { level: 2 }).map(heading => heading.textContent);
+    expect(names()).toEqual(["Fins", "Mora", "Books"]);
+    await chooseDropdown(user, "Order inventory by", "needed-desc");
+    expect(names()).toEqual(["Mora", "Fins", "Books"]);
   });
 
   it("loads domain and boss rate rows independently via infinite scroll", async () => {
@@ -1124,15 +1187,15 @@ describe("Resin Runway UI", () => {
 
     await user.click(within(primary).getByRole("link", { name: "Domains" }));
     expect(screen.getByRole("button", { name: "Load more domains rate table" })).toBeInTheDocument();
-    expect(screen.getByRole("cell", { name: "DL 10" })).toBeInTheDocument();
-    expect(screen.queryByRole("cell", { name: "DL 11" })).not.toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "DL 12" })).toBeInTheDocument();
+    expect(screen.queryByRole("cell", { name: "DL 2" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Load more domains rate table" }));
-    expect(screen.getByRole("cell", { name: "DL 11" })).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "DL 2" })).toBeInTheDocument();
 
     await user.click(within(primary).getByRole("link", { name: "Bosses" }));
     expect(screen.getByRole("button", { name: "Load more bosses rate table" })).toBeInTheDocument();
-    expect(screen.getByRole("cell", { name: "WL 9" })).toBeInTheDocument();
-    expect(screen.queryByRole("cell", { name: "WL 10" })).not.toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "WL 11" })).toBeInTheDocument();
+    expect(screen.queryByRole("cell", { name: "WL 1" })).not.toBeInTheDocument();
   });
 
   it("previews partial character, talent and weapon upgrades before applying and undoing the single spend", async () => {
@@ -1678,6 +1741,54 @@ describe("Resin Runway UI", () => {
     expect(screen.getByText("No drops recorded yet")).toBeVisible();
   });
 
+  it("shows recent personal claims first and keeps unknown boss levels after known ones", async () => {
+    const user = userEvent.setup();
+    const claim = (name: string, bossLevel: number | null, reviewedOn: string) => ({
+      family: "weeklyBoss", key: name, payload: JSON.stringify({ name, bossLevel, sampleRuns: 1, resinCost: 30,
+        evidence: { kind: "Personal", source: "My claims", reviewedOn } }),
+    });
+    const personal = { version: "personal", source: "My recorded drops", capturedAt: "", immutable: false,
+      rows: [claim("Older", 90, "2026-11-02"), claim("Unknown", null, "2026-12-01"), claim("Newer", 70, "2026-11-23")] };
+    render(<App initialData={{ ...dashboard, capturedRates: [...rateSets, personal] }} client={client} />, "/bosses");
+    await chooseDropdown(user, "Drop rate data", "My drops");
+    const names = () => screen.getAllByRole("row").slice(1).map(row => row.children[0]?.textContent);
+    expect(names()).toEqual(["Unknown", "Newer", "Older"]);
+    expect(screen.getByText("Dec 1, 2026")).toBeVisible();
+    await chooseDropdown(user, "Order bosses rate table by", "tier-asc");
+    expect(names()).toEqual(["Newer", "Older", "Unknown"]);
+  });
+
+  it("keeps domain tiers together in both directions and compares all grades when sorting yields", async () => {
+    const user = userEvent.setup();
+    render(<App initialData={{ ...dashboard, capturedRates: rateSets }} client={client} />, "/domains");
+    const tiers = () => screen.getAllByRole("row").slice(1).map(row => row.children[1]?.textContent);
+    const descending = ["DL 45", "DL 36", "DL 28", "DL 27", "DL 40", "DL 30", "DL 21", "DL 16"];
+    expect(tiers()).toEqual(descending);
+    expect(screen.queryByRole("button", { name: "Resin" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Tier" }));
+    expect(tiers()).toEqual(["DL 27", "DL 28", "DL 36", "DL 45", "DL 16", "DL 21", "DL 30", "DL 40"]);
+    await user.click(screen.getByRole("button", { name: "Mean per run" }));
+    expect(tiers()).toEqual(descending);
+    expect(screen.getByText("10.25 T1 equivalent")).toBeVisible();
+    await chooseDropdown(user, "Drop rate data", "Archive · V1");
+    expect(tiers()).toEqual(descending);
+  });
+
+  it("keeps boss level scales separate and missing samples last even in ascending order", async () => {
+    const user = userEvent.setup();
+    render(<App initialData={{ ...dashboard, capturedRates: rateSets }} client={client} />, "/bosses");
+    const rows = () => screen.getAllByRole("row").slice(1);
+    await user.click(screen.getByRole("button", { name: "Load more bosses rate table" }));
+    expect(rows().map(row => row.children[1]?.textContent)).toEqual([
+      ...Array.from({ length: 10 }, (_, i) => "WL " + (9 - i)),
+      "Lv. 90 · AR 50+", "Lv. 80 · AR 45+", "Lv. 70 · AR 40+",
+      "Lv. 104 · WL 9", "Lv. 94 · WL 8", "Lv. 92 · WL 7", "Lv. 84 · WL 6", "Lv. 73 · WL 5",
+    ]);
+    await chooseDropdown(user, "Order bosses rate table by", "runs-asc");
+    expect(rows()).toHaveLength(10);
+    expect(rows().every(row => row.children[2]?.textContent !== "—")).toBe(true);
+  });
+
   it("keeps the rate column sort in sync with the toolbar in both directions", async () => {
     const user = userEvent.setup();
     const rates = dashboard.capturedRates[0]!;
@@ -1695,8 +1806,10 @@ describe("Resin Runway UI", () => {
     expect(heading.closest("th")).toHaveAttribute("aria-sort", "ascending");
     expect(screen.getAllByRole("row")[1]).toHaveTextContent("320");
     await user.click(ordering);
-    await user.click(screen.getByRole("option", { name: "Captured order" }));
+    await user.click(screen.getByRole("option", { name: "Highest tier by type" }));
     expect(heading.closest("th")).not.toHaveAttribute("aria-sort");
+    expect(screen.getByRole("button", { name: "Tier" }).closest("th")).toHaveAttribute("aria-sort", "descending");
+    expect(screen.getAllByRole("row")[1]).toHaveTextContent("DL 45");
   });
 
   it("updates every stored crafting tier instead of collapsing inventory to tier one", async () => {

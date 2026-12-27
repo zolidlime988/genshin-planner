@@ -9,7 +9,7 @@ import { ClosePlanButton, MaterialAssetImage, Portrait, Status } from "./Present
 import { allPlans, budgetDays, formatNumber, resinForecast } from "./presentation";
 import { statuses } from "./navigation";
 import type { ScreenProps } from "./PlanViews";
-import { activityName, calendarDate, planStatusLabels } from "./shared/activity";
+import { activityName, calendarDate, planStatusLabels, taskPriority } from "./shared/activity";
 import type { BootstrapResponse, PlanStatus } from "./shared/api";
 import { resinLeftToday } from "./shared/daily-resin";
 import { Spinner } from "./ui/Loading";
@@ -23,7 +23,7 @@ function TaskGroups({ data, client, controls }: ScreenProps) {
   const groups = [...plans.filter((p) => ids.has(p.id)).map((p) => p.id), ...[...ids].filter((id) => !plans.some((p) => p.id === id))];
   return <div className="task-groups">{groups.map((id) => {
     const plan = plans.find((p) => p.id === id);
-    const tasks = today.tasks.filter((t) => t.planId === id);
+    const tasks = today.tasks.filter((t) => t.planId === id).sort((a, b) => taskPriority(a) - taskPriority(b));
     return <section className="task-group" key={id}>
       <div className="task-identity">
         {plan && <Portrait plan={plan} />} <h3>{plan?.name ?? tasks[0]?.characterName}</h3>
