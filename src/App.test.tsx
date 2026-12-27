@@ -152,6 +152,15 @@ describe("Weekly Bosses", () => {
     ...initial, revision: 2, weekly: { ...initial.weekly, discountsLeft: 2,
       bosses: [{ ...boss, claim: { id: "task", day: initial.today.day, resin: 30 } }, other] },
   };
+  it("explains the Dream Solvent assumption while weekly talent drops are missing", () => {
+    render(<App initialData={claimed} client={client} />, "/planner");
+    fireEvent.click(screen.getByRole("button", { name: "Details for Shenhe" }));
+    const summary = within(screen.getByLabelText("Resin estimate for Shenhe"));
+    fireEvent.click(summary.getByRole("button", { name: "How weekly boss drops are estimated" }));
+    expect(screen.getByRole("tooltip")).toHaveTextContent(/same weekly boss.+enough Dream Solvent/);
+    expect(screen.getByText("5 left")).toBeVisible();
+  });
+
   it("opens one shared card from Planner and keeps the allocated amounts unchanged through Claim and Undo", async () => {
     const send = vi.fn().mockResolvedValueOnce(claimed).mockResolvedValueOnce({ ...initial, revision: 3 });
     const { router } = render(<App initialData={initial} client={{ ...client, send }} />, "/planner");
@@ -462,6 +471,7 @@ describe("Resin Runway UI", () => {
     await user.click(screen.getByRole("button", { name: "Details for Shenhe" }));
     const summary = within(screen.getByLabelText("Resin estimate for Shenhe"));
     expect(summary.getByText("210")).toBeVisible();
+    expect(summary.queryByRole("button", { name: "How weekly boss drops are estimated" })).toBeNull();
     expect(summary.getByText("≈ 2")).toBeVisible();
     expect(summary.getByText("at 180/day")).toBeVisible();
     const range = summary.getByRole("img", { name: "150–240 Resin based on observed drops" });

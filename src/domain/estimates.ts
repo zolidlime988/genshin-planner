@@ -58,25 +58,27 @@ export function estimateEliteBossRuns(required: Readonly<{ bossMaterial: number;
   } as const;
 }
 
+export const weeklyBossAssumption = "The forecast counts all talent drops from the same weekly boss. It assumes you have enough Dream Solvent to convert them.";
+
 export function estimateWeeklyBossRuns(required: Readonly<{ weeklyMaterial: number; gemEquivalent: number }>, rate: WeeklyBossRate, discountedClaims: number) {
-  const make = (typeYield: number, label: string): RunEstimate => {
-    const runs = Math.max(Math.ceil(required.weeklyMaterial / typeYield), Math.ceil(required.gemEquivalent / rate.gemEquivalentMean));
+  const make = (talentDropsPerClaim: number, label: string): RunEstimate => {
+    const runs = Math.max(Math.ceil(required.weeklyMaterial / talentDropsPerClaim), Math.ceil(required.gemEquivalent / rate.gemEquivalentMean));
     const discounted = Math.min(runs, Math.max(0, discountedClaims));
     return { runs, resin: discounted * rate.discountedResinCost + (runs - discounted) * rate.standardResinCost, label };
   };
-  const expected = make(rate.weeklyMaterial.mean / 3, "captured sample mean with overlapping outputs");
+  const expected = make(rate.weeklyMaterial.mean, "captured sample mean with overlapping outputs");
   const discountedClaimsUsed = Math.min(expected.runs, Math.max(0, discountedClaims));
   const best: RunEstimate | UnavailableEstimate = rate.weeklyMaterial.max === null
     ? { status: "unavailable", label: "captured weekly-material maximum unavailable" }
-    : make(rate.weeklyMaterial.max / 3, "derived observed weekly-material maximum with mean gem output; not a joint-run guarantee");
+    : make(rate.weeklyMaterial.max, "derived observed weekly-material maximum with mean gem output; not a joint-run guarantee");
   const conservative: RunEstimate | UnavailableEstimate = rate.weeklyMaterial.min === null
     ? { status: "unavailable", label: "captured weekly-material minimum unavailable" }
-    : make(rate.weeklyMaterial.min / 3, "derived observed weekly-material minimum with mean gem output; not a joint-run guarantee");
+    : make(rate.weeklyMaterial.min, "derived observed weekly-material minimum with mean gem output; not a joint-run guarantee");
   return {
     expected,
     best,
     conservative,
-    assumption: "Weekly material mean is split equally across three boss-specific types",
+    assumption: weeklyBossAssumption,
     discountedClaimsUsed,
     remainingDiscountedClaims: Math.max(0, discountedClaims - discountedClaimsUsed),
   } as const;

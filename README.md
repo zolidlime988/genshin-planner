@@ -34,6 +34,8 @@ Characters automatically checks Lunaris for new names and portraits when opened 
 
 Planner manages the active queue, Wishlist and Done. Dashboard tasks and forecast dates use the same calendar with a 04:00 server reset. Checking runs spends today's planned Resin and starts a plan. Add actual drops to Inventory separately. Completing a plan copies the character and weapon targets to Current without spending inventory. Undo restores the earlier values, while Reopen keeps the achieved values. Apply the additive D1 migrations before running an updated app.
 
+Weekly boss estimates count all future talent drops from the same boss, assuming enough Dream Solvent to convert them. The calendar applies the weekly claim limit and shared discounts. Inventory tracks each material separately and never converts drops automatically.
+
 In **Planner → Use Materials**, choose the character, talent or weapon progress you reached in game. Review the cost, including any lower tiers needed for 3:1 crafting. Earlier plans keep their reserved materials. **Confirm upgrade** deducts the ingredients and updates Current together. The target stays in place, even when you reach it. **Undo upgrade** restores the last spend and progress, including after a reload, until the next change to the planner revision. **Edit plan** remains available for corrections that should leave inventory alone.
 
 Run `bun run sync:providers:local` to load the catalog and verified requirement mappings into the local `RESIN_DB`. This command needs no remote database ID. Add `--force` to reimport data when the provider's ETag is unchanged.

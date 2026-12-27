@@ -53,14 +53,19 @@ describe("captured-rate estimates", () => {
     });
   });
 
-  test("uses the disclosed equal-three-type weekly split and discounted claims", () => {
-    expect(estimateWeeklyBossRuns({ weeklyMaterial: 6, gemEquivalent: 0 }, CAPTURED_RATE_MASTER_V1.weeklyBoss[7]!, 3)).toMatchObject({
-      expected: { runs: 8, resin: 390 },
-      assumption: "Weekly material mean is split equally across three boss-specific types",
+  test("counts all weekly talent drops with Dream Solvent and charges full price after discounts", () => {
+    expect(estimateWeeklyBossRuns({ weeklyMaterial: 9, gemEquivalent: 0 }, CAPTURED_RATE_MASTER_V1.weeklyBoss[7]!, 3)).toMatchObject({
+      expected: { runs: 4, resin: 150 },
+      assumption: expect.stringContaining("Dream Solvent"),
       discountedClaimsUsed: 3,
-      best: { runs: 6 },
-      conservative: { runs: 9 },
+      best: { runs: 3, resin: 90 },
+      conservative: { runs: 5, resin: 210 },
     });
+  });
+
+  test("still farms enough weekly runs for gems when the talent drops finish first", () => {
+    const estimate = estimateWeeklyBossRuns({ weeklyMaterial: 5, gemEquivalent: 40 }, CAPTURED_RATE_MASTER_V1.weeklyBoss[7]!, 0);
+    expect(estimate.expected).toMatchObject({ runs: 4, resin: 240 });
   });
 
   test("marks weekly bounds explicitly unavailable when the capture has null bounds", () => {

@@ -187,12 +187,16 @@ button.outside-resin-info:is(:hover, :focus-visible, [aria-expanded="true"]) { b
 }
 @container plan-details (max-width: 440px) {
   .resin-summary { --inset: 10px; grid-template-columns: 1fr 1.1fr; }
+  .resin-summary:has(.resin-cost .ui-tooltip-trigger) { grid-template-columns: 1.1fr 1fr; }
   .resin-summary > :is(.resin-cost, .resin-days) { padding-left: var(--inset); }
   .resin-summary dt { font-size: 12px; }
   .resin-summary dt > svg { position: static; transform: none; width: 17px; height: 17px; padding: 0; margin-right: 5px; background: none; flex: none; }
   .resin-summary dd { font-size: 18px; line-height: 22px; }
   .resin-summary small { font-size: 11px; }
   .resin-range dd { font-size: 14px; }
+}
+@container plan-details (max-width: 305px) {
+  .resin-summary:has(.resin-cost .ui-tooltip-trigger) dt > svg { display: none; }
 }
 @container plan-details (max-width: 290px) {
   .resin-summary { --inset: 8px; }

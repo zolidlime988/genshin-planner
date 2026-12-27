@@ -1,4 +1,5 @@
 import { calendarDate, planStatusLabels } from "./shared/activity";
+import { weeklyBossAssumption } from "./domain/estimates";
 import { BlockerSummary } from "./BlockerSummary";
 import { CharacterSplash, CraftingBreakdown, ClosePlanButton, MaterialAssetImage, PageHeader, Portrait, Status } from "./PresentationParts";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -250,7 +251,9 @@ export type PlanControls = {
 };
 export type ScreenProps = { data: BootstrapResponse; controls: PlanControls; client: Api };
 
-function ResinSummary({ plan, perDay, partial }: { plan: ApiQueueItem; perDay: number; partial: boolean }) {
+function ResinSummary({ plan, perDay, partial, needsWeeklyDrops }: {
+  plan: ApiQueueItem; perDay: number; partial: boolean; needsWeeklyDrops: boolean;
+}) {
   const { expectedResin, bestResin, conservativeResin } = plan.estimate;
   if (!expectedResin) return <div className="resin-free"><DropSlash weight="duotone" aria-hidden="true" />No Resin needed</div>;
 
@@ -264,7 +267,12 @@ function ResinSummary({ plan, perDay, partial }: { plan: ApiQueueItem; perDay: n
 
   return <dl className="resin-summary" aria-label={`Resin estimate for ${plan.name}`}>
     <div className="resin-cost">
-      <dt><Drop weight="duotone" aria-hidden="true" />{partial ? "Partial Resin estimate" : "Estimated Resin"}</dt>
+      <dt>
+        <Drop weight="duotone" aria-hidden="true" />{partial ? "Partial Resin estimate" : "Estimated Resin"}
+        {needsWeeklyDrops && <Tooltip label="How weekly boss drops are estimated" heading="Weekly boss drops" content={weeklyBossAssumption}>
+          <Info size={15} aria-hidden="true" />
+        </Tooltip>}
+      </dt>
       <dd>{expected}</dd>
     </div>
     <div className="resin-days">
@@ -316,7 +324,8 @@ function PlanDetails({ plan, data, forecast }: {
     </div>
     <MaterialNeeds groups={groups} weekly={data.weekly} />
     {plan.status !== "wishlist" && plan.status !== "done" && forecast.hasEstimate &&
-      <ResinSummary plan={plan} perDay={data.settings.resinPerDay} partial={!!forecast.blocker} />}
+      <ResinSummary plan={plan} perDay={data.settings.resinPerDay} partial={!!forecast.blocker}
+        needsWeeklyDrops={groups.some(([, items]) => items.some((item) => item.kind === "weekly-drop" && item.status !== "done"))} />}
   </div>;
 }
 

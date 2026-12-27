@@ -173,6 +173,38 @@ test("schedules verified activities when another material has no verified source
   expect(partial.today.tasks.some((task) => task.kind === "mastery")).toBe(false);
 });
 
+test.each([
+  { weeklyDiscountedClaims: 3, cost: 30 },
+  { weeklyDiscountedClaims: 0, cost: 60 },
+])("forecasts five missing weekly drops over three resets at $cost Resin per claim", ({ weeklyDiscountedClaims, cost }) => {
+  const input = baseInput();
+  input.asOf = "2026-12-27T12:00:00+07:00";
+  input.settings = { ...input.settings, adventureRank: 60, weeklyDiscountedClaims, remainingDiscountedClaims: 0 };
+  input.plans = [{
+    id: "anastasya", characterId: "anastasya", priority: "Next", orderIndex: 0,
+    current: { level: 90, ascension: 6, talents: [1, 9, 8] },
+    target: { level: 90, ascension: 6, talents: [1, 10, 10] },
+  }];
+  input.characterRequirements = [{
+    characterId: "anastasya", releaseState: "released", mappings: { ...mappings, weeklyMaterial: "113095" },
+  }];
+  input.sources = [{ kind: "weeklyBoss", sourceId: "monster:29170101", weeklyMaterialId: "113095", adventureRank: 55 }];
+  input.inventory = { "113095": [1], mora: [1_850_000], nectar: [0, 0, 33], prosperity: [0, 0, 44], crown: [2] };
+  input.checks = [{
+    id: "claimed", planId: "anastasya", day: "2026-12-26", kind: "weeklyBoss", materialId: "113095",
+    sourceId: "Matrix of Eternally Transcendent Algorithms", runs: 1, resin: 60, discounts: 0, checked: true,
+  }];
+
+  const result = buildEstimatesView(input);
+  expect(result.today.tasks).toEqual([]);
+  expect(result.plans[0]).toMatchObject({
+    allocation: { missing: { "113095": [5] } },
+    resin: { expected: 3 * cost, best: 2 * cost, conservative: 3 * cost },
+    canStartDate: "2026-12-28", completionDate: "2027-01-11", blockers: [],
+  });
+  expect(result.totals.completionDate).toBe("2027-01-11");
+});
+
 test("adds boss-type Resin estimates without scheduling unnamed boss runs or assigning weekly discounts", () => {
   const input = baseInput();
   input.plans = input.plans.slice(0, 1);
@@ -184,9 +216,9 @@ test("adds boss-type Resin estimates without scheduling unnamed boss runs or ass
   const supplied = buildEstimatesView({ ...input, inventory: { "boss-drop": [20], hellfire: [6] } });
   expect(plan.materials).toEqual(expect.arrayContaining([
     expect.objectContaining({ materialId: "boss-drop", kind: "eliteBoss", estimate: expect.objectContaining({ expected: expect.objectContaining({ runs: 8, resin: 320 }) }) }),
-    expect.objectContaining({ materialId: "hellfire", kind: "weeklyBoss", estimate: expect.objectContaining({ expected: expect.objectContaining({ runs: 8, resin: 480 }) }) }),
+    expect.objectContaining({ materialId: "hellfire", kind: "weeklyBoss", estimate: expect.objectContaining({ expected: expect.objectContaining({ runs: 3, resin: 180 }) }) }),
   ]));
-  expect(plan.resin.expected - supplied.plans[0]!.resin.expected).toBe(800);
+  expect(plan.resin.expected - supplied.plans[0]!.resin.expected).toBe(320 + 180);
   expect(plan.blockers).toEqual(expect.arrayContaining(["boss-schedule-pending: eliteBoss boss-drop", "boss-schedule-pending: weeklyBoss hellfire"]));
   expect(plan.blockers.some((blocker) => blocker.startsWith("missing-canonical-source"))).toBe(false);
   expect(plan.completionDate).toBe("");
