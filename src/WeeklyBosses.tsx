@@ -4,6 +4,8 @@ import { useLocation } from "react-router-dom";
 
 import { InfiniteScrollFooter } from "./CollectionControls";
 import { addDays } from "./domain/scheduler";
+import { trounceLevels } from "./domain/rates";
+import { Dropdown } from "./ui/Dropdown";
 import type { ScreenProps } from "./PlanViews";
 import { MaterialAssetImage, Portrait } from "./PresentationParts";
 import { calendarDate } from "./shared/activity";
@@ -116,6 +118,27 @@ function BossFooter({ boss, data, client, controls }: ScreenProps & { boss: Week
 
 type BossEntry = { boss: WeeklyBoss; needs: Need[] };
 
+function BossRate({ boss, data, client, controls }: ScreenProps & { boss: WeeklyBoss }) {
+  const { rate, sourceId } = boss;
+  if (rate === undefined) return null;
+  if (!rate) return <div className="boss-rate">No talent rate at this level</div>;
+  const levels = trounceLevels(data.settings.adventureRank);
+  const key = `boss-level:${sourceId}`;
+  return <div className="boss-rate">
+    {rate.kind === "andrius" ? <strong>Lv. {rate.bossLevel} · WL {data.settings.worldLevel}</strong> :
+      <Dropdown variant="compact" ariaLabel={`Domain level · ${boss.name}`} menuMinWidth={175}
+        value={rate.automatic ? "auto" : String(rate.bossLevel)} disabled={controls.busy}
+        loading={controls.pendingKey === key} options={[
+          { value: "auto", label: `Auto · Lv. ${levels.at(-1)?.bossLevel}`, description: "Highest unlocked level" },
+          ...levels.map(({ bossLevel }) => ({ value: String(bossLevel), label: `Lv. ${bossLevel}` })),
+        ]}
+        onChange={value => void controls.mutate(() => client.send("PATCH", "/api/settings", {
+          weeklyDomainLevel: { sourceId, level: value === "auto" ? null : Number(value), revision: data.revision },
+        }), "Weekly domain level saved. Forecast updated.", key)} />}
+    <span>{rate.mean} {rate.mean === 1 ? "drop" : "drops"} / claim</span>
+  </div>;
+}
+
 function BossGrid({ entries, focus, ...props }: ScreenProps & { entries: BossEntry[]; focus: string }) {
   const list = useListMotion<HTMLDivElement>();
   const model = useCollection(entries, {
@@ -137,6 +160,7 @@ function BossGrid({ entries, focus, ...props }: ScreenProps & { entries: BossEnt
           {boss.artwork && <BossPortrait key={boss.artwork} src={boss.artwork} />}
           <div>
             <h2>{boss.name}</h2>
+            <BossRate boss={boss} {...props} />
             {boss.drops.length > 0 && <EditWeeklyInventory boss={boss} onEdit={props.controls.editWeeklyInventory} disabled={props.controls.busy} />}
             {boss.claim && <div className="boss-status">
               <strong className="boss-claimed"><CheckCircle weight="fill" />Claimed this week</strong>

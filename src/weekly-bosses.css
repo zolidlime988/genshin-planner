@@ -45,6 +45,19 @@
 }
 .boss-card:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .boss-banner { gap: 12px; }
+.boss-banner > div { min-width: 0; }
+.boss-rate {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 10px;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.boss-rate strong { color: var(--body); }
+.boss-rate .rr-dropdown { width: auto; }
+.boss-rate .rr-dropdown-trigger { min-height: 32px; padding: 4px 8px; font-weight: 560; }
 .boss-banner h2, .boss-banner h3 { margin: 0; font-size: 18px; font-weight: 660; letter-spacing: -.025em; line-height: 1.25; overflow-wrap: anywhere; }
 .boss-portrait {
   display: grid;

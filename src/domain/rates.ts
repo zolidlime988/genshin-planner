@@ -62,12 +62,117 @@ export function mergeRateMasters(captured: CapturedRateMaster, external: Capture
   };
 }
 
-export const WORLD_LEVEL_MASTER_V1 = Array.from({ length: 12 }, (_, worldLevel) => ({ worldLevel, active: worldLevel <= 8 })) as ReadonlyArray<Readonly<{ worldLevel: number; active: boolean }>>;
+// V1 is a verbatim archive. In particular its weekly AR buckets mix domain
+// and open-world challenges and cannot be used as boss levels.
+export type RateEvidence = Readonly<{
+  kind: "Observed" | "Reference" | "Personal";
+  source: string;
+  url: string;
+  reviewedOn: string;
+  confidence: "Limited" | "Moderate" | "Self-reported";
+}>;
+
+const reviewedOn = "2026-12-27";
+const observed = <T extends { sampleRuns: number }>(row: T): T & { evidence: RateEvidence } => ({
+  ...row,
+  evidence: {
+    kind: "Observed", source: "Data Gathering", url: "https://gensheets.co.uk/genshin-impact-drop-rates/",
+    reviewedOn, confidence: row.sampleRuns < 300 ? "Limited" : "Moderate",
+  },
+});
+
+// Frequency counts from the Japanese wiki's drop notes. Preserve the exact
+// ratios for estimates, especially when rounding up an integer number of runs.
+const wl9Runs = 126;
+const wl9Gems = [286, 197, 12, 2];
+const wl9: EliteBossRate & { evidence: RateEvidence } = {
+  worldLevel: 9, sampleRuns: wl9Runs, resinCost: 40,
+  gems: wl9Gems.map((count) => count / wl9Runs),
+  gemEquivalentMean: wl9Gems.reduce((total, count, tier) => total + count * 3 ** tier, 0) / wl9Runs,
+  bossMaterial: { mean: (117 * 3 + 9 * 4) / wl9Runs, min: 3, max: 4 },
+  evidence: {
+    kind: "Observed", source: "Japanese Genshin Wiki",
+    url: "https://wikiwiki.jp/genshinwiki/ゲームシステム/征討の花#b13c9fe2",
+    reviewedOn, confidence: "Limited",
+  },
+};
+
+export const weeklyClaimCosts = { discountedResinCost: 30, standardResinCost: 60 } as const;
+export type WeeklyRewardRate = Readonly<{
+  bossLevel: number;
+  sampleRuns: null;
+  weeklyMaterial: Readonly<{ mean: number; min: number; max: number }>;
+  gemEquivalentMean: number;
+  gems: readonly number[];
+  evidence: RateEvidence;
+}> & typeof weeklyClaimCosts & (
+  | { readonly kind: "trounce"; readonly minAdventureRank: number }
+  | { readonly kind: "andrius"; readonly worldLevel: number }
+);
+
+// Reference distributions by *enemy* level, not samples. The 100–104
+// bracket has its own published entry. There is no WL extrapolation.
+// https://genshin-impact.fandom.com/wiki/Loot_System/Material_Drop_Distribution
+// https://wiki.biligame.com/ys/掉落系统学/常用数据
+const weeklyTier = (mean: number, min: number, max: number, gems: readonly number[]) => ({
+  weeklyMaterial: { mean, min, max },
+  gemEquivalentMean: gems.reduce((sum, value, tier) => sum + value * 3 ** tier, 0),
+  gems, ...weeklyClaimCosts, sampleRuns: null,
+  evidence: {
+    kind: "Reference", source: "Genshin Impact Wiki", reviewedOn, confidence: "Moderate",
+    url: "https://genshin-impact.fandom.com/wiki/Loot_System/Material_Drop_Distribution#Weekly_Talent_Level-Up_Materials",
+  } as const,
+});
+const level70 = weeklyTier(1, 1, 1, [3.157, 1.8617, 0.2106, 0]);
+const level80 = weeklyTier(1.55, 1, 2, [3.4963, 1.9518, 0.2325, 0.0233]);
+const level90 = weeklyTier(2.1, 2, 3, [3.8343, 2.0423, 0.2556, 0.025]);
+const level94 = weeklyTier(2.4, 2, 3, [3.8343, 2.0423, 0.2556, 0.025]);
+const weeklyBoss: readonly WeeklyRewardRate[] = [
+  { kind: "trounce", minAdventureRank: 40, bossLevel: 70, ...level70 },
+  { kind: "trounce", minAdventureRank: 45, bossLevel: 80, ...level80 },
+  { kind: "trounce", minAdventureRank: 50, bossLevel: 90, ...level90 },
+  { kind: "andrius", worldLevel: 5, bossLevel: 73, ...level70 },
+  { kind: "andrius", worldLevel: 6, bossLevel: 84, ...level80 },
+  { kind: "andrius", worldLevel: 7, bossLevel: 92, ...level90 },
+  { kind: "andrius", worldLevel: 8, bossLevel: 94, ...level94 },
+  { kind: "andrius", worldLevel: 9, bossLevel: 104, ...level94,
+    evidence: { ...level94.evidence, confidence: "Limited" } },
+];
+
+export const DROP_RATE_MASTER_V2 = {
+  version: "v2", reviewedOn,
+  domainMastery: CAPTURED_RATE_MASTER_V1.domainMastery.map(observed),
+  domainForgery: CAPTURED_RATE_MASTER_V1.domainForgery.map(observed),
+  eliteBoss: [...CAPTURED_RATE_MASTER_V1.eliteBoss.map(observed), wl9],
+  weeklyBoss,
+} as const;
+
+export const WORLD_LEVEL_MASTER_V2 = Array.from({ length: 12 }, (_, worldLevel) => ({
+  worldLevel, active: DROP_RATE_MASTER_V2.eliteBoss.some((row) => row.worldLevel === worldLevel),
+}));
+
+export function trounceLevels(adventureRank: number) {
+  return weeklyBoss.filter((rate) => rate.kind === "trounce" && rate.minAdventureRank <= adventureRank);
+}
+
+export type WeeklyRateSettings = Readonly<{
+  adventureRank: number; worldLevel: number; weeklyDomainLevels?: Readonly<Record<string, number>> | undefined;
+}>;
+
+/** Takes the same canonical source ID used by the weekly claim lock. */
+export function getWeeklyBossRate(sourceId: string, settings: WeeklyRateSettings) {
+  if (sourceId === "Wolf of the North" || sourceId.toLowerCase() === "andrius") {
+    return weeklyBoss.find((rate) => rate.kind === "andrius" && rate.worldLevel === settings.worldLevel);
+  }
+  const available = trounceLevels(settings.adventureRank);
+  const selected = settings.weeklyDomainLevels?.[sourceId];
+  return available.find((rate) => rate.bossLevel === selected) ?? available.at(-1);
+}
 
 export function getEliteBossRate(worldLevel: number): Readonly<{ status: "active"; rate: EliteBossRate }> | Readonly<{ status: "blocked"; blocker: string }> {
-  const master = WORLD_LEVEL_MASTER_V1.find((row) => row.worldLevel === worldLevel);
+  const master = WORLD_LEVEL_MASTER_V2.find((row) => row.worldLevel === worldLevel);
   if (master === undefined) return { status: "blocked", blocker: `World Level ${worldLevel} is outside master data` };
   if (!master.active) return { status: "blocked", blocker: `World Level ${worldLevel} is inactive; no rate fallback or extrapolation is allowed` };
-  const rate = CAPTURED_RATE_MASTER_V1.eliteBoss.find((row) => row.worldLevel === worldLevel);
+  const rate = DROP_RATE_MASTER_V2.eliteBoss.find((row) => row.worldLevel === worldLevel);
   return rate === undefined ? { status: "blocked", blocker: `World Level ${worldLevel} has no captured rate` } : { status: "active", rate };
 }

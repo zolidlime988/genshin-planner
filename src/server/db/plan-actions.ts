@@ -51,6 +51,7 @@ function claimTask(state: BootstrapResponse, boss: WeeklyBoss): DailyTask {
   return {
     id: scheduled?.id ?? JSON.stringify([planId, "weeklyBoss", materialId]), day: today.day,
     kind: "weeklyBoss", sourceId: boss.sourceId, planId, materialId, runs: 1, resin,
+    ...(boss.rate && { bossLevel: boss.rate.bossLevel }),
     discounts: Number(weekly.discountsLeft > 0), checked: true,
     characterName: state.queue.find((p) => p.id === planId)?.name ?? "Weekly Bosses",
   };

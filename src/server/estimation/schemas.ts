@@ -42,14 +42,18 @@ export const materialSourceSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("forgery"), materialId: materialIdSchema, difficulty: z.number().int(), weekdays: z.array(z.number().int().min(0).max(6)) }),
   z.object({ kind: z.literal("eliteBoss"), sourceId: materialIdSchema, bossMaterialId: materialIdSchema, gemMaterialId: materialIdSchema }),
   z.object({ kind: z.literal("weeklyBoss"), sourceId: materialIdSchema, weeklyMaterialId: materialIdSchema,
-    gemMaterialId: materialIdSchema.optional(), adventureRank: z.number().int().min(1).max(60),
+    // Historical snapshots have a fixed AR. V2 resolves the encounter at estimate time.
+    gemMaterialId: materialIdSchema.optional(), adventureRank: z.number().int().min(1).max(60).optional(),
     monster: z.object({ id: z.string().regex(/^\d+$/), name: z.string().min(1), icon: z.string().regex(/^UI_MonsterIcon_[A-Za-z0-9_]+$/) }).optional() }),
   z.object({ kind: z.literal("moraLey"), materialId: materialIdSchema }),
   z.object({ kind: z.literal("experienceLey"), materialId: materialIdSchema }),
   z.object({ kind: z.literal("nonResin"), materialId: materialIdSchema }),
 ]);
 
+export const domainLevelSchema = z.union([z.literal(70), z.literal(80), z.literal(90)]);
+export const weeklyDomainLevelsSchema = z.record(z.string().min(1), domainLevelSchema);
 export const estimateSettingsSchema = z.object({
+  weeklyDomainLevels: weeklyDomainLevelsSchema.optional(),
   worldLevel: z.number().int().min(0).max(11), adventureRank: z.number().int().min(1).max(60),
   serverRegion: z.enum(["America", "Europe", "Asia", "TW_HK_MO"]), serverTimeZone: z.string().min(1),
   resinPerDay: z.number().int().nonnegative().default(180), resinCap: z.number().int().positive().default(200),

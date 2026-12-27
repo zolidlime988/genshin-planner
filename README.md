@@ -26,7 +26,7 @@ Copy `.dev.vars.example` to `.dev.vars` to use the development seed on loopback.
 
 For a Cloudflare Tunnel, set `APP_ORIGIN` in `.dev.vars` to the public HTTPS origin with no trailing slash. Vite allows that exact hostname. Preserve the public Host header and use [LINE Login](#line-accounts-and-daily-messages) through the tunnel. The local account remains loopback-only. If the tunnel URL changes, update both `APP_ORIGIN` and the registered LINE callback URL.
 
-Leave the local database ID unchanged. Run `bun run db:migrate:local` and `bun run db:seed:local` for an empty local database. The seed includes Shenhe, Zhongli, Fischl, a queue, inventory, an owned Calamity Queller, requirement/source mappings, WL 0–11, and the immutable non-artifact/non-Blessing captured rate fixture.
+Leave the local database ID unchanged. Run `bun run db:migrate:local` and `bun run db:seed:local` for an empty local database. The seed includes Shenhe, Zhongli, Fischl, a queue, inventory, an owned Calamity Queller, requirement/source mappings, WL 0–11, and the V2 and archived V1 rate tables.
 
 `bun run sync:providers --dry-run` validates the Lunaris manifest, stable and prerelease lists, progression details, material metadata, weapon aggregates, and released domain calendars without writing to D1.
 
@@ -59,7 +59,17 @@ Production runs at [genshin-planner.chinonline.cc](https://genshin-planner.chino
 3. Check `/api/health`, confirm anonymous `/api/bootstrap` returns 401, and sign in with LINE. The registered Login callback is `https://genshin-planner.chinonline.cc/api/auth/callback`. The production P.A.I.M.O.N. webhook endpoint is `https://genshin-planner.chinonline.cc/api/line/webhook`. A channel has one delivery endpoint, so changing it directs new events away from the development tunnel.
 4. Treat production as the source of truth after cutover. Do not rerun the development seed or replace production with another local snapshot. Browser sessions and OAuth login flows are intentionally environment-specific.
 
-Captured rates are immutable fixture-owned data, exclude artifacts and Blessing, and keep WL 9–11 inactive. Local demo requirement mappings are explicitly marked `local-demo`; production activation does not substitute those mappings for an unverified provider record.
+Local demo requirement mappings are explicitly marked `local-demo`. Production requires verified provider records.
+
+### Drop Rate Master V2
+
+[The master](src/domain/rates.ts) feeds both forecasts and the Bosses and Domains tables. No database refresh is required to switch versions. Artifacts and Domains of Blessing are excluded. The version selector keeps the original V1 capture available for comparison, including its inconsistent AR 40 weekly row.
+
+- **Observed** covers the original domain and WL 0–8 boss samples plus the [Japanese wiki's WL 9 observations](https://wikiwiki.jp/genshinwiki/ゲームシステム/征討の花#b13c9fe2). Of 126 runs, 117 yielded three boss materials and nine yielded four. The estimator uses 387/126 materials and 1,039/126 sliver equivalents per 40 Resin. [Ley Lines](https://wikiwiki.jp/genshinwiki/地脈の花芽) at WL 9 cost 20 Resin and yield 60,000 Mora or 110,000–135,000 character XP. WL 10–11 remain inactive.
+- **Reference** uses [weekly talent rewards by enemy level](https://genshin-impact.fandom.com/wiki/Loot_System/Material_Drop_Distribution#Weekly_Talent_Level-Up_Materials). The wiki supplies no sample count. [Trounce Domains](https://genshin-impact.fandom.com/wiki/Trounce_Domain) default to Lv. 70, 80 and 90 at AR 40, 45 and 50 respectively, with means of 1, 1.55 and 2.1 drops. Choose a lower unlocked level in Weekly Bosses or select Auto. [Andrius](https://genshin-impact.fandom.com/wiki/Andrius) follows WL 5–9 at Lv. 73, 84, 92, 94 and 104. The last two tiers average 2.4. Unavailable talent tiers block that estimate.
+- **My drops** groups the account's recorded talent quantities by boss and the level saved at claim time. A claim with multiple items counts once. Older receipts without a level stay unclassified. Unrecorded and undone claims are excluded. These personal averages never change the forecast.
+
+Confidence labels describe the evidence qualitatively. Observed rows below 300 samples and the less certain Lv. 104 reference are marked limited. Other rows are moderate. The original [Data Gathering archive](https://gensheets.co.uk/genshin-impact-drop-rates/) gives historical context and can differ from the supplied V1 capture. The code never pools these samples.
 
 ## Cloudflare runbook
 

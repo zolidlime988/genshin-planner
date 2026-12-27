@@ -1,4 +1,4 @@
-import { CAPTURED_RATE_MASTER_V1 } from "../../domain/rates";
+import { getWeeklyBossRate, weeklyClaimCosts, type WeeklyRateSettings } from "../../domain/rates";
 import type { QueueRequirement } from "../../domain/inventory";
 import { allocateWeeklyDrops } from "../../domain/weekly-drops";
 import type { MaterialInventory, WeeklyConversion } from "../../shared/inventory";
@@ -39,7 +39,7 @@ export function planWeeklyConversions(queue: readonly QueueRequirement[], invent
   return planned;
 }
 
-export function weeklyOverview(day: string, settings: ApiSettings, checks: readonly DailyTask[],
+export function weeklyOverview(day: string, settings: ApiSettings & WeeklyRateSettings, checks: readonly DailyTask[],
   sources: readonly MaterialSource[], materials: readonly Drop[]): WeeklyOverview {
   const start = weekKey(day, 1);
   const claims = new Map<string, DailyTask>();
@@ -64,17 +64,22 @@ export function weeklyOverview(day: string, settings: ApiSettings, checks: reado
   for (const id of claims.keys()) if (!grouped.has(id)) grouped.set(id, []);
   const bosses = Array.from(grouped, ([sourceId, drops]) => {
     const receipt = claims.get(sourceId);
+    const rate = getWeeklyBossRate(sourceId, settings);
     const monster = monsters.get(sourceId);
     const name = sourceId.startsWith("monster:") ? monster?.name ?? "Weekly boss"
       : /^\d+$/.test(sourceId) ? drops[0]?.name ?? "Weekly boss" : sourceId;
     return {
       sourceId, name, artwork: weeklyArtwork(sourceId, monster?.icon), drops,
+      rate: rate ? {
+        kind: rate.kind, bossLevel: rate.bossLevel, mean: rate.weeklyMaterial.mean,
+        automatic: rate.kind === "andrius" || settings.weeklyDomainLevels?.[sourceId] !== rate.bossLevel,
+      } : null,
       ...(receipt && { claim: { id: receipt.id, day: receipt.day, resin: receipt.resin,
+        ...(receipt.bossLevel && { bossLevel: receipt.bossLevel }),
         ...(receipt.drops && { drops: receipt.drops }) } }),
     };
   });
-  // Claim costs are identical across AR tiers. The drop estimates still use each source's tier.
-  const { discountedResinCost, standardResinCost } = CAPTURED_RATE_MASTER_V1.weeklyBoss[0]!;
+  const { discountedResinCost, standardResinCost } = weeklyClaimCosts;
   return { start, reset: addDays(start, 7), bosses, discountsLeft: weeklyDiscountsLeft(settings, checks),
     discountedCost: discountedResinCost, standardCost: standardResinCost };
 }

@@ -90,6 +90,54 @@ it("persists Empty Resin for one account until Undo or the 04:00 server reset", 
   } finally { vi.useRealTimers(); await proxy.dispose(); }
 }, 30000);
 
+it("serves V2 even on an older D1 snapshot, scopes level overrides and activates WL9", async () => {
+  const proxy = await getPlatformProxy<Env>({ persist: { path: resolve(await fixture(), "v3") } });
+  try {
+    const db = proxy.env.RESIN_DB;
+    const user = { id: "dev:demo@resin.runway", displayName: "Demo", provider: "DEV" as const, role: "user" as const };
+    const store = createD1Store(db);
+    const app = createApiApp({ identity: async () => user, store });
+    const load = async (account = user) => await store.bootstrap(account) as BootstrapResponse;
+    const override = (revision: number, level: number | null, sourceId = "Signora") => app.request("/api/settings", {
+      method: "PATCH", body: JSON.stringify({ weeklyDomainLevel: { sourceId, level, revision } }),
+    });
+    expect(await db.prepare("SELECT active FROM world_levels WHERE world_level=9").first("active")).toBe(1);
+    expect(await db.prepare("SELECT count(*) AS n FROM captured_rates WHERE set_id='captured-v2'").first("n")).toBe(26);
+    await db.prepare("DELETE FROM captured_rates WHERE set_id='captured-v2'").run();
+    await store.updateSettings(user, { worldLevel: 9, adventureRank: 60 });
+    const state = await load();
+    expect(state.capturedRates.map(s => [s.version, s.rows.length])).toEqual([["v2", 26], ["v1", 25], ["personal", 0]]);
+    const rate = (s: BootstrapResponse, source = "Signora") => s.weekly.bosses.find(b => b.sourceId === source)?.rate;
+    expect(rate(state)).toMatchObject({ bossLevel: 90, mean: 2.1, automatic: true });
+    expect(rate(state, "Wolf of the North")).toMatchObject({ bossLevel: 104, mean: 2.4 });
+    expect(state.estimates.blockers.join()).not.toContain("rates-not-configured");
+    expect((await override(state.revision, 70, "Wolf of the North")).status).toBe(422);
+    expect((await override(state.revision, 70)).status).toBe(200);
+    expect((await override(state.revision, 80)).status).toBe(409);
+    const selected = await load();
+    expect(rate(selected)).toMatchObject({ bossLevel: 70, mean: 1, automatic: false });
+    expect(rate(await load({ ...user, id: "another" }))?.bossLevel).toBe(90);
+    expect((await override(selected.revision, null)).status).toBe(200);
+    expect(rate(await load())).toMatchObject({ bossLevel: 90, automatic: true });
+    await store.updateSettings(user, { adventureRank: 44 });
+    expect((await override((await load()).revision, 80)).status).toBe(422);
+    // Do not attribute old entries to today's AR. Multiple drops in a claim share a denominator.
+    for (const [day, bossLevel, resin, amounts] of [
+      ["2026-01-01", undefined, 30, [1]], ["2026-01-08", 90, 60, [1, 2]], ["2026-01-15", 90, 30, [2]],
+    ] as const) {
+      const task = { sourceId: "Signora", materialId: "weekly-shogun", kind: "weeklyBoss", checked: true,
+        bossLevel, resin, drops: amounts.map((quantity, i) => ({ materialId: String(113025 + i), quantity })) };
+      await db.prepare("INSERT INTO daily_task_checks (user_id, game_day, task_id, task) VALUES (?, ?, ?, ?)")
+        .bind(user.id, day, "claim", JSON.stringify(task)).run();
+    }
+    const samples = (await load()).capturedRates.find(set => set.version === "personal")!.rows;
+    expect(samples.map(row => JSON.parse(row.payload) as unknown)).toMatchObject([
+      { bossLevel: 90, sampleRuns: 2, weeklyMaterial: { mean: 2.5, min: 2, max: 3 }, resinCost: 45 },
+      { bossLevel: null, sampleRuns: 1, weeklyMaterial: { mean: 1 } },
+    ]);
+  } finally { await proxy.dispose(); }
+}, 30_000);
+
 it("shares one weekly claim across drops, plans and days, with Undo until the server's Monday reset", async () => {
   const proxy = await getPlatformProxy<Env>({ persist: { path: resolve(await fixture(), "v3") } });
   try {
@@ -137,7 +185,9 @@ it("shares one weekly claim across drops, plans and days, with Undo until the se
     const marked = await load();
     expect(marked.today.spent).toBe(30);
     expect(marked.weekly.discountsLeft).toBe(2);
-    expect(matrix(marked).claim).toEqual({ id: task.id, day: task.day, resin: 30 });
+    expect(matrix(marked).claim).toEqual({ id: task.id, day: task.day, resin: 30, bossLevel: 90 });
+    const personal = (state: BootstrapResponse) => state.capturedRates.find(set => set.version === "personal")!.rows;
+    expect(personal(marked)).toHaveLength(0);
     expect(marked.queue[0]?.status).toBe("in-progress");
     expect(marked.inventory).toEqual(before.inventory);
     expect(marked.queue[0]?.estimate.allocationMissing["113095"]).toEqual([5]);
@@ -163,6 +213,11 @@ it("shares one weekly claim across drops, plans and days, with Undo until the se
     expect(credited.weekly.discountsLeft).toBe(2);
     expect(credited.revision).toBe(tomorrow.revision + 1);
     expect(matrix(credited).claim).toMatchObject({ day: task.day, drops });
+    expect(personal(credited)).toHaveLength(1);
+    expect(JSON.parse(personal(credited)[0]!.payload)).toMatchObject({
+      name: sourceId, sampleRuns: 1, weeklyMaterial: { mean: 3, min: 3, max: 3 }, bossLevel: 90,
+    });
+    expect(personal(await load({ ...user, id: "other" }))).toHaveLength(0);
     expect(credited.inventory).toMatchObject({ "113095": [3], "113096": [1] });
     expect((await load({ ...user, id: "other" })).inventory["113095"]).toBeUndefined();
     expect((await check(credited, true, { drops: [crown] })).status).toBe(409);
@@ -179,6 +234,7 @@ it("shares one weekly claim across drops, plans and days, with Undo until the se
     const restored = await load();
     expect(restored.inventory["113095"]).toEqual([5]);
     expect(restored.inventory["113096"]).toEqual([0]);
+    expect(personal(restored)).toHaveLength(0);
     expect(restored.weekly.discountsLeft).toBe(3);
     expect(restored.today.tasks.find((t) => t.sourceId === sourceId)).toMatchObject({ planId: "demo-zhongli", materialId: "113096" });
     expect((await check(restored, true, { drops })).status).toBe(200);
@@ -195,6 +251,8 @@ it("shares one weekly claim across drops, plans and days, with Undo until the se
     expect(unchecked.inventory).toEqual(restored.inventory);
     expect(unchecked.today.spent).toBe(0);
     expect((await check(unchecked, true, { drops })).status).toBe(200);
+    // A new forecast difficulty must never reclassify an older claim.
+    await store.updateSettings(user, { weeklyDomainLevel: { sourceId, level: 70, revision: (await load()).revision } });
     vi.setSystemTime(new Date("2026-12-28T03:59:59+07:00"));
     const sunday = await load();
     expect(matrix(sunday).claim?.day).toBe("2026-12-22");
@@ -203,6 +261,8 @@ it("shares one weekly claim across drops, plans and days, with Undo until the se
     const monday = await load();
     expect(monday.weekly).toMatchObject({ start: "2026-12-28", reset: "2027-01-04", discountsLeft: 3 });
     expect(matrix(monday).claim).toBeUndefined();
+    expect(matrix(monday).rate?.bossLevel).toBe(70);
+    expect(JSON.parse(personal(monday)[0]!.payload)).toMatchObject({ bossLevel: 90, sampleRuns: 1, weeklyMaterial: { mean: 3 } });
     expect(monday.inventory).toEqual(claimed.inventory);
     expect(monday.today.tasks.some((t) => t.sourceId === sourceId)).toBe(false);
     expect(monday.queue[0]?.estimate.weeklyConversions).toEqual([{ from: "113095", to: "113096", quantity: 5 }]);

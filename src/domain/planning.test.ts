@@ -1,14 +1,14 @@
 import { describe, expect, test } from "vitest";
 
-import { EXP_LEY_LINE_YIELDS_V1, MORA_LEY_LINE_YIELDS_V1, estimateLeyLineRuns } from "./ley-lines";
+import { EXP_LEY_LINE_YIELDS_V2, MORA_LEY_LINE_YIELDS_V2, estimateLeyLineRuns } from "./ley-lines";
 import { buildNonResinChecklist, orderQueue, resetQueueOrder } from "./planning";
 
 describe("fixed Ley Line masters", () => {
   test("versions Mora and EXP yields separately", () => {
-    expect(MORA_LEY_LINE_YIELDS_V1.version).toBe("mora-v1");
-    expect(EXP_LEY_LINE_YIELDS_V1.version).toBe("character-exp-v1");
-    expect(MORA_LEY_LINE_YIELDS_V1.byWorldLevel[8]).toEqual({ min: 60_000, max: 60_000 });
-    expect(EXP_LEY_LINE_YIELDS_V1.byWorldLevel[8]).toEqual({ min: 110_000, max: 135_000 });
+    expect(MORA_LEY_LINE_YIELDS_V2.version).toBe("mora-v2");
+    expect(EXP_LEY_LINE_YIELDS_V2.version).toBe("character-exp-v2");
+    expect(MORA_LEY_LINE_YIELDS_V2.byWorldLevel[9]).toEqual({ min: 60_000, max: 60_000 });
+    expect(EXP_LEY_LINE_YIELDS_V2.byWorldLevel[9]).toEqual({ min: 110_000, max: 135_000 });
   });
 
   test("returns integer fixed-yield runs and resin without claiming captured bounds", () => {

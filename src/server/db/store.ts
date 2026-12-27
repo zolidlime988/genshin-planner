@@ -1,3 +1,6 @@
+import { rateSets } from "../../domain/rate-sets";
+import { trounceLevels } from "../../domain/rates";
+import { personalRateSet, recordedClaims } from "./personal-rates";
 import { active, planActions, readyToComplete, statusFor, writeChanges } from "./plan-actions";
 import { materialUse } from "./material-use";
 import { getCharacterMaterialGuide } from "./character-material-guide";
@@ -6,7 +9,7 @@ import { gameDayKey, weekKey } from "../../domain/scheduler";
 import { verifyPrereleaseAggregate } from "../../domain/prerelease";
 import type { DailyTask } from "../../shared/scheduler";
 import type { CharacterProgress, ProgressionPoint } from "../../shared/progression";
-import { characterRequirementRecordSchema, weaponRequirementRecordSchema } from "../estimation/schemas";
+import { characterRequirementRecordSchema, weaponRequirementRecordSchema, weeklyDomainLevelsSchema } from "../estimation/schemas";
 import type { ApiStore } from "../api/app";
 import type { AuthenticatedUser } from "../auth";
 import { characterReleaseVersion } from "../providers/character-release-versions";
@@ -73,7 +76,7 @@ export function createD1Store(database: D1Database): ApiStore {
   const load = async (user: AuthenticatedUser): Promise<{ estimate: EstimatesView; state: BootstrapResponse; input: EstimateBootstrapInput }> => {
     await ensureUser(user);
     const revision = await getRevision(user);
-    const [settings, plans, inventoryRows, queue, materials, providers, capturedRates] = await Promise.all([
+    const [settings, plans, inventoryRows, queue, materials, providers] = await Promise.all([
       one<{ worldLevel: number; adventureRank: number; serverRegion: "America" | "Europe" | "Asia" | "TW_HK_MO"; serverTimeZone: string; displayTimeZone: string; resinPerDay: number; resinCap: number; weeklyDiscountedClaims: number; remainingDiscountedClaims: number; enkaUid: string | null; preferences: string }>(database.prepare("SELECT world_level AS worldLevel, adventure_rank AS adventureRank, server_region AS serverRegion, server_time_zone AS serverTimeZone, display_time_zone AS displayTimeZone, resin_per_day AS resinPerDay, resin_cap AS resinCap, weekly_discounted_claims AS weeklyDiscountedClaims, remaining_discounted_claims AS remainingDiscountedClaims, enka_uid AS enkaUid, preferences FROM user_settings WHERE user_id = ?").bind(user.id)),
       all<{ id: string; characterId: string; source: string; priority: "Must" | "Next" | "Later"; roleLabel: string | null; intentTier: string; startedAt: string | null; completedAt: string | null; targetWeaponInstanceId: string | null; orderIndex: number; current: string; target: string; name: string; imageUrl: string | null; releaseState: string; firstLiveVersion: string | null; version: string; sourceUrl: string; sourceProvider: string | null; sourceChannel: "stable" | "prerelease" | null; fetchedAt: string | null; etag: string | null; lastModified: string | null; verification: string | null; placeholder: number | null; changeMarker: string | null; weaponId: string | null; weaponName: string | null; weaponImageUrl: string | null; weaponRarity: 3 | 4 | 5 | null; weaponCurrent: string | null; weaponTarget: string | null; weaponRefinement: number | null }>(database.prepare("SELECT plans.id, plans.character_id AS characterId, plans.source, plans.priority, plans.role_label AS roleLabel, plans.intent_tier AS intentTier, plans.started_at AS startedAt, plans.completed_at AS completedAt, plans.target_weapon_instance_id AS targetWeaponInstanceId, plans.order_index AS orderIndex, plans.current, plans.target, characters.name, characters.asset_url AS imageUrl, characters.release_state AS releaseState, json_extract(characters.metadata, '$.firstLiveVersion') AS firstLiveVersion, characters.version, characters.source_url AS sourceUrl, snapshots.provider AS sourceProvider, snapshots.channel AS sourceChannel, snapshots.fetched_at AS fetchedAt, snapshots.etag, snapshots.last_modified AS lastModified, snapshots.verification, COALESCE(json_extract(characters.metadata, '$.placeholder'), snapshots.placeholder) AS placeholder, requirements.change_marker AS changeMarker, owned.weapon_id AS weaponId, weapons.name AS weaponName, weapons.asset_url AS weaponImageUrl, weapons.rarity AS weaponRarity, owned.current AS weaponCurrent, owned.target AS weaponTarget, owned.refinement AS weaponRefinement FROM character_plans AS plans JOIN characters ON characters.id = plans.character_id LEFT JOIN provider_snapshots AS snapshots ON snapshots.id = characters.source_snapshot_id LEFT JOIN requirement_sets AS requirements ON requirements.entity_kind = 'character' AND requirements.entity_id = characters.id AND requirements.active = 1 LEFT JOIN owned_weapon_instances AS owned ON owned.id = plans.target_weapon_instance_id AND owned.user_id = plans.user_id LEFT JOIN weapons ON weapons.id = owned.weapon_id WHERE plans.user_id = ? ORDER BY plans.order_index").bind(user.id)),
       all<{ materialId: string; amounts: string }>(database.prepare("SELECT material_id AS materialId, amounts FROM inventory WHERE user_id = ?").bind(user.id)),
@@ -82,7 +85,6 @@ export function createD1Store(database: D1Database): ApiStore {
         LEFT JOIN material_use_undo u ON u.user_id = q.user_id AND u.revision = q.revision WHERE q.user_id = ?`).bind(user.id)),
       all<{ materialId: string; name: string; kind: string; imageUrl: string | null; sourceUrl: string; sourceStamp: string }>(database.prepare("SELECT id AS materialId, name, kind, json_extract(metadata, '$.imageUrl') AS imageUrl, source_url AS sourceUrl, source_stamp AS sourceStamp FROM materials WHERE active = 1 ORDER BY name")),
       all<{ provider: string; activeSnapshotId: string | null; lastSuccessAt: string | null; lastError: string | null }>(database.prepare("SELECT provider, active_snapshot_id AS activeSnapshotId, last_success_at AS lastSuccessAt, last_error AS lastError FROM provider_sync_states")),
-      all<{ version: string; source: string; capturedAt: string; immutable: number; id: string }>(database.prepare("SELECT id, version, source, captured_at AS capturedAt, immutable FROM captured_rate_sets ORDER BY captured_at DESC")),
     ]);
     const order: QueueOrder = queue?.mode === "manual" ? { mode: "manual", ids: parse<string[]>(queue.itemIds) } : { mode: "automatic" };
     const inventoryByMaterial = new Map(inventoryRows.map((row) => [row.materialId, parse<number[]>(row.amounts)]));
@@ -112,14 +114,18 @@ export function createD1Store(database: D1Database): ApiStore {
     const asOf = now();
     const day = gameDayKey(new Date(asOf), settings?.serverTimeZone ?? "Asia/Bangkok", 4);
     const week = weekKey(day, 1);
-    const checks = await all<{ task: string }>(database.prepare("SELECT task FROM daily_task_checks WHERE user_id = ? AND game_day BETWEEN ? AND ? ORDER BY game_day, task_id").bind(user.id, week, day));
+    const [checks, claims] = await Promise.all([
+      all<{ task: string }>(database.prepare("SELECT task FROM daily_task_checks WHERE user_id = ? AND game_day BETWEEN ? AND ? ORDER BY game_day, task_id").bind(user.id, week, day)),
+      recordedClaims(database, user.id, day),
+    ]);
     const weekChecks = checks.map((row) => {
       const task = parse<DailyTask>(row.task);
       return task.kind === "weeklyBoss"
         ? { ...task, sourceId: bossByDrop.get(task.materialId) ?? weeklySource(task.sourceId, task.materialId) }
         : task;
     });
-    const preferences = parse<{ emptyResinDay?: string; discountSetAt?: string }>(settings?.preferences ?? "{}");
+    const preferences = parse<{ emptyResinDay?: string; discountSetAt?: string; weeklyDomainLevels?: unknown }>(settings?.preferences ?? "{}");
+    const weeklyDomainLevels = weeklyDomainLevelsSchema.safeParse(preferences.weeklyDomainLevels).data ?? {};
     const limit = settings?.weeklyDiscountedClaims ?? 3;
     const adjusted = new Date(preferences.discountSetAt ?? "");
     const adjustedThisWeek = settings && Number.isFinite(adjusted.getTime())
@@ -143,7 +149,7 @@ export function createD1Store(database: D1Database): ApiStore {
     const input: EstimateBootstrapInput = {
       checks: weekChecks,
       resinEmptyToday: preferences.emptyResinDay === day,
-      asOf, settings: { worldLevel: settings?.worldLevel ?? 8, adventureRank: settings?.adventureRank ?? 60, serverRegion: settings?.serverRegion ?? "Asia", serverTimeZone: settings?.serverTimeZone ?? "Asia/Bangkok", resinPerDay: settings?.resinPerDay ?? 180, resinCap: settings?.resinCap ?? 200, weeklyDiscountedClaims: limit, remainingDiscountedClaims: startingDiscounts, resetHour: 4 },
+      asOf, settings: { weeklyDomainLevels, worldLevel: settings?.worldLevel ?? 8, adventureRank: settings?.adventureRank ?? 60, serverRegion: settings?.serverRegion ?? "Asia", serverTimeZone: settings?.serverTimeZone ?? "Asia/Bangkok", resinPerDay: settings?.resinPerDay ?? 180, resinCap: settings?.resinCap ?? 200, weeklyDiscountedClaims: limit, remainingDiscountedClaims: startingDiscounts, resetHour: 4 },
       queue: order, inventory: Object.fromEntries(inventoryByMaterial),
       plans: resolvedPlans.filter((p) => active(p.status)).map((p) => ({
         id: p.id, characterId: p.characterId, priority: p.priority, orderIndex: p.orderIndex,
@@ -167,7 +173,6 @@ export function createD1Store(database: D1Database): ApiStore {
       const crafted = totalCrafted[material.materialId];
       return { materialId: material.materialId, name: material.name, kind: material.kind, imageUrl: materialLocalAssetUrl(material.imageUrl, material.materialId), owned: inventoryByMaterial.get(material.materialId) ?? [], needed: totalNeeded[material.materialId] ?? [], ...(crafted ? { crafted } : {}), source: { provider: null, channel: null, version: material.sourceStamp, sourceUrl: material.sourceUrl, fetchedAt: null, etag: null, lastModified: null, verification: null, placeholder: null } };
     });
-    const rateRows = await all<{ setId: string; family: string; key: string; payload: string }>(database.prepare("SELECT set_id AS setId, family, key, payload FROM captured_rates ORDER BY family, key"));
     const items: ApiQueueItem[] = enrichedPlans.map((plan) => {
       const { weapon } = plan;
       const blockers = [...(plan.estimate?.blockers ?? [])];
@@ -210,7 +215,7 @@ export function createD1Store(database: D1Database): ApiStore {
       }
       return { ...item, ready: readyToComplete(item) };
     });
-    const weekly = weeklyOverview(day, normalizedSettings, weekChecks, sources, materials);
+    const weekly = weeklyOverview(day, { ...normalizedSettings, weeklyDomainLevels }, weekChecks, sources, materials);
     const today = { ...estimate.today, tasks: estimate.today.tasks.map((task) => {
       const material = materials.find((row) => row.materialId === task.materialId);
       const boss = task.kind === "weeklyBoss" && weekly.bosses.find((row) => row.sourceId === task.sourceId);
@@ -224,7 +229,8 @@ export function createD1Store(database: D1Database): ApiStore {
       revision, today, weekly, user, settings: normalizedSettings,
       ...(queue?.undoMaterialPlanId ? { undoMaterialPlanId: queue.undoMaterialPlanId } : {}),
       queueMode: queue?.mode ?? "automatic", queue: items.filter((p) => active(p.status)), inactivePlans: items.filter((p) => !active(p.status)),
-      inventory: Object.fromEntries(inventoryItems.map((item) => [item.materialId, item.owned])), inventoryItems, estimates: { expectedResin: estimate.totals.resin.expected, blockers: items.flatMap((p) => p.estimate.blockers.map((b) => `${p.id}: ${b}`)), schedule: estimate.plans.map((plan) => ({ id: plan.id, completionDate: plan.completionDate, resin: plan.resin.expected })) }, dataStatus: { providers }, capturedRates: capturedRates.map((rate) => ({ version: rate.version, source: rate.source, capturedAt: rate.capturedAt, immutable: rate.immutable === 1, rows: rateRows.filter((row) => row.setId === rate.id).map(({ family, key, payload }) => ({ family, key, payload })) })) };
+      inventory: Object.fromEntries(inventoryItems.map((item) => [item.materialId, item.owned])), inventoryItems, estimates: { expectedResin: estimate.totals.resin.expected, blockers: items.flatMap((p) => p.estimate.blockers.map((b) => `${p.id}: ${b}`)), schedule: estimate.plans.map((plan) => ({ id: plan.id, completionDate: plan.completionDate, resin: plan.resin.expected })) }, dataStatus: { providers },
+      capturedRates: [...rateSets, personalRateSet(claims, bossByDrop, weekly)] };
     return { state, estimate, input };
   };
   const bootstrap = async (user: AuthenticatedUser) => (await load(user)).state;
@@ -418,6 +424,19 @@ export function createD1Store(database: D1Database): ApiStore {
     dataStatus: async () => ({ providers: await all(database.prepare("SELECT provider, etag, last_modified AS lastModified, active_snapshot_id AS activeSnapshotId, last_success_at AS lastSuccessAt, last_error AS lastError FROM provider_sync_states")) }),
     updateSettings: async (user, settings) => {
       await ensureUser(user);
+      if ("weeklyDomainLevel" in settings) {
+        const { sourceId, level, revision } = settings.weeklyDomainLevel;
+        const state = await bootstrap(user);
+        const boss = state.weekly.bosses.find(row => row.sourceId === sourceId);
+        if (!boss?.drops.length || boss.rate?.kind !== "trounce" ||
+          (level !== null && !trounceLevels(state.settings.adventureRank).some(row => row.bossLevel === level))) {
+          throw errorResponse("INVALID_DOMAIN_LEVEL", "Choose an unlocked level for this weekly domain.", 422);
+        }
+        await writeChanges(database, user, [database.prepare(
+          "UPDATE user_settings SET preferences = json_patch(preferences, ?), updated_at = ? WHERE user_id = ?"
+        ).bind(json({ weeklyDomainLevels: { [sourceId]: level } }), now(), user.id)], revision);
+        return withBootstrap(user);
+      }
       const columns = {
         worldLevel: "world_level", adventureRank: "adventure_rank", serverRegion: "server_region", serverTimeZone: "server_time_zone", displayTimeZone: "display_time_zone", resinPerDay: "resin_per_day", resinCap: "resin_cap", weeklyDiscountedClaims: "weekly_discounted_claims", remainingDiscountedClaims: "remaining_discounted_claims", enkaUid: "enka_uid", preferences: "preferences",
       } as const;

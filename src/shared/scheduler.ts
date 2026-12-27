@@ -28,6 +28,7 @@ export const dailyTaskSchema = z.object({
   runs: z.number().int().positive(), resin: z.number().int().positive(),
   discounts: z.number().int().nonnegative(), checked: z.boolean(),
   characterName: z.string().optional(),
+  bossLevel: z.number().int().positive().optional(),
   drops: weeklyDropsSchema.optional(),
 });
 export type DailyTask = z.infer<typeof dailyTaskSchema>;

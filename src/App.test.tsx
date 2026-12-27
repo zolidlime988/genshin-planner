@@ -1,4 +1,5 @@
 import { renderRoute as render } from "./test/render-route";
+import { rateSets } from "./domain/rate-sets";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -152,6 +153,21 @@ describe("Weekly Bosses", () => {
     ...initial, revision: 2, weekly: { ...initial.weekly, discountsLeft: 2,
       bosses: [{ ...boss, claim: { id: "task", day: initial.today.day, resin: 30 } }, other] },
   };
+  it("saves a domain level for one boss and shows the new per-claim forecast", async () => {
+    const rate = { kind: "trounce" as const, automatic: true, bossLevel: 90, mean: 2.1 };
+    const state = { ...initial, weekly: { ...initial.weekly, bosses: [{ ...boss, rate }] } };
+    const send = vi.fn().mockResolvedValue({ ...state, revision: 2, weekly: { ...state.weekly,
+      bosses: [{ ...boss, rate: { ...rate, automatic: false, bossLevel: 80, mean: 1.55 } }] } });
+    render(<App initialData={state} client={{ ...client, send }} />, "/weekly-bosses");
+    expect(screen.getByText("2.1 drops / claim")).toBeVisible();
+    fireEvent.click(screen.getByRole("combobox", { name: "Domain level · Matrix" }));
+    fireEvent.click(screen.getByRole("option", { name: "Lv. 80" }));
+    expect(await screen.findByText("1.55 drops / claim")).toBeVisible();
+    expect(send).toHaveBeenCalledWith("PATCH", "/api/settings", {
+      weeklyDomainLevel: { sourceId: "matrix", level: 80, revision: 1 },
+    });
+  });
+
   it("previews pooled totals from Planner after a claim and saves only changed amounts", async () => {
     const plan = claimed.queue[0]!;
     const weeklyConversions = [{ from: "113096", to: "113095", quantity: 3 }];
@@ -368,7 +384,7 @@ describe("Resin Runway UI", () => {
     expect(screen.queryByRole("button", { name: "Edit plan" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("link", { name: "Planner" }));
     fireEvent.click(screen.getByRole("button", { name: "Details for Shenhe" }));
-    expect(screen.getByRole("img", { name: "1,640–4,750 Resin based on observed drops" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "1,640–4,750 Resin based on drop rates" })).toBeInTheDocument();
     expect(screen.getByText("Calamity Queller")).toBeInTheDocument();
   });
 
@@ -537,7 +553,7 @@ describe("Resin Runway UI", () => {
     expect(summary.queryByRole("button", { name: "How weekly boss drops are estimated" })).toBeNull();
     expect(summary.getByText("≈ 2")).toBeVisible();
     expect(summary.getByText("at 180/day")).toBeVisible();
-    const range = summary.getByRole("img", { name: "150–240 Resin based on observed drops" });
+    const range = summary.getByRole("img", { name: "150–240 Resin based on drop rates" });
     expect(parseFloat(range.querySelector("i")!.style.left)).toBeCloseTo(66.67, 2);
     await user.click(summary.getByRole("button", { name: "How Resin budget days work" }));
     expect(screen.getByRole("tooltip")).toHaveTextContent(/210 Resin divided by 180.+farming take longer/);
@@ -1560,6 +1576,28 @@ describe("Resin Runway UI", () => {
     await user.click(within(screen.getByRole("navigation", { name: "Primary navigation" })).getByRole("link", { name: "Domains" }));
     expect(screen.getByRole("cell", { name: "2,952" })).toBeInTheDocument();
     expect(screen.getByText(/Artifacts and Domains of Blessing are excluded/)).toBeInTheDocument();
+  });
+
+  it("separates WL9 samples, level references, the archive and personal claims", async () => {
+    const personal = { version: "personal", source: "My recorded drops", capturedAt: "", immutable: false, rows: [] };
+    const user = userEvent.setup();
+    render(<App initialData={{ ...dashboard, capturedRates: [...rateSets, personal] }} client={client} />, "/bosses");
+    const wl9 = within(screen.getByRole("row", { name: /Elite boss WL 9/ }));
+    expect(wl9.getByText("126")).toBeVisible();
+    expect(wl9.getByRole("link", { name: "Observed" })).toHaveAttribute("href", expect.stringContaining("wikiwiki.jp"));
+    expect(wl9.getByText(/3.0714 boss/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Load more bosses rate table" }));
+    const domain = within(screen.getByRole("row", { name: /Trounce domain Lv. 90/ }));
+    expect(domain.getByText("—")).toBeVisible();
+    expect(domain.getByText(/2.1 weekly/)).toBeVisible();
+    const switcher = screen.getByRole("combobox", { name: "Drop rate data" });
+    await user.click(switcher);
+    await user.click(screen.getByRole("option", { name: "Archive · V1" }));
+    expect(screen.queryByText("WL 9")).toBeNull();
+    expect(screen.getByText(/Weekly samples grouped by AR/)).toBeVisible();
+    await user.click(switcher);
+    await user.click(screen.getByRole("option", { name: "My drops" }));
+    expect(screen.getByText("No drops recorded yet")).toBeVisible();
   });
 
   it("keeps the rate column sort in sync with the toolbar in both directions", async () => {

@@ -1,3 +1,4 @@
+import { DROP_RATE_MASTER_V2, WORLD_LEVEL_MASTER_V2 } from "./domain/rates";
 import { CraftingBreakdown, MaterialAssetImage, PageHeader, PortraitImage } from "./PresentationParts";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, NavigationType, useLocation, useMatches, useNavigate, useNavigationType } from "react-router-dom";
@@ -125,13 +126,13 @@ function useMediaQuery(query: string): boolean {
   return matches;
 }
 
-const worldLevelOptions: ReadonlyArray<DropdownOption> = Array.from({ length: 12 }, (_, worldLevel) => {
-  const unavailable = worldLevel >= 9;
+const worldLevelOptions: ReadonlyArray<DropdownOption> = WORLD_LEVEL_MASTER_V2.map(({ worldLevel, active }) => {
+  const rate = DROP_RATE_MASTER_V2.eliteBoss.find(row => row.worldLevel === worldLevel);
   return {
     value: String(worldLevel),
     label: `World Level ${worldLevel}`,
-    description: unavailable ? "Rates not configured" : "Captured rates available",
-    ariaLabel: `World Level ${worldLevel}, ${unavailable ? "rates not configured" : "rates configured"}`,
+    description: active && rate ? `${rate.sampleRuns.toLocaleString("en-US")} runs · ${rate.evidence.confidence} confidence` : "Rates not configured",
+    ariaLabel: `World Level ${worldLevel}, ${active ? "rates configured" : "rates not configured"}`,
   };
 });
 
@@ -623,10 +624,9 @@ function InventoryPage({ data, client, controls, setNotice, refresh }: DataPageP
     </CollectionRegion>
   </div>;
 }
-const settingsWorldLevelOptions: ReadonlyArray<DropdownOption> = Array.from({ length: 12 }, (_, level) => ({
-  value: String(level),
-  label: `${level}${level >= 9 ? " · not configured" : ""}`,
-  description: level >= 9 ? "Rates not configured" : "Captured rates available",
+const settingsWorldLevelOptions: ReadonlyArray<DropdownOption> = worldLevelOptions.map(option => ({
+  ...option,
+  label: `${option.value}${!WORLD_LEVEL_MASTER_V2[Number(option.value)]?.active ? " · not configured" : ""}`,
 }));
 
 const serverRegionOptions: ReadonlyArray<DropdownOption> = ["Asia", "America", "Europe", "TW_HK_MO"].map((region) => ({

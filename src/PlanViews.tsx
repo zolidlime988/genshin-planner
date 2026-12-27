@@ -262,8 +262,8 @@ export type PlanControls = {
 };
 export type ScreenProps = { data: BootstrapResponse; controls: PlanControls; client: Api };
 
-function ResinSummary({ plan, perDay, partial, needsWeeklyDrops }: {
-  plan: ApiQueueItem; perDay: number; partial: boolean; needsWeeklyDrops: boolean;
+function ResinSummary({ plan, perDay, partial, weeklyNote }: {
+  plan: ApiQueueItem; perDay: number; partial: boolean; weeklyNote: string;
 }) {
   const { expectedResin, bestResin, conservativeResin } = plan.estimate;
   if (!expectedResin) return <div className="resin-free"><DropSlash weight="duotone" aria-hidden="true" />No Resin needed</div>;
@@ -280,7 +280,7 @@ function ResinSummary({ plan, perDay, partial, needsWeeklyDrops }: {
     <div className="resin-cost">
       <dt>
         <Drop weight="duotone" aria-hidden="true" />{partial ? "Partial Resin estimate" : "Estimated Resin"}
-        {needsWeeklyDrops && <Tooltip label="How weekly boss drops are estimated" heading="Weekly boss drops" content={weeklyBossAssumption}>
+        {weeklyNote && <Tooltip label="How weekly boss drops are estimated" heading="Weekly boss drops" content={weeklyNote}>
           <Info size={15} aria-hidden="true" />
         </Tooltip>}
       </dt>
@@ -301,11 +301,11 @@ function ResinSummary({ plan, perDay, partial, needsWeeklyDrops }: {
     {spread > 0 && <div className="resin-range">
       <dt>Resin range
         <Tooltip label="How the Resin range works" heading="Observed drops"
-          content={`${marker !== null ? `The diamond marks the ${expected} Resin estimate. ` : ""}The range uses the highest and lowest observed drops per run. Actual costs can vary.`}>
+          content={`${marker !== null ? `The diamond marks the ${expected} Resin estimate. ` : ""}The range uses the highest and lowest drops in the rate tables. Actual costs can vary.`}>
           <Info size={15} aria-hidden="true" />
         </Tooltip>
       </dt>
-      <dd role="img" aria-label={`${low}–${high} Resin based on observed drops`}>
+      <dd role="img" aria-label={`${low}–${high} Resin based on drop rates`}>
         {low}
         <span className="resin-scale">
           {marker !== null && <i style={{ left: `${marker}%` }} />}
@@ -320,6 +320,10 @@ function PlanDetails({ plan, data, forecast, controls }: {
   plan: ApiQueueItem; data: BootstrapResponse; forecast: ReturnType<typeof resinForecast>; controls: PlanControls;
 }) {
   const groups = buildMaterialNeedGroups(plan.estimate, data.inventoryItems);
+  const weeklyIds = new Set(groups.flatMap(([, items]) =>
+    items.filter(item => item.kind === "weekly-drop" && item.status !== "done").map(item => item.id)));
+  const levels = data.weekly.bosses.flatMap(boss => boss.rate && boss.drops.some(drop => weeklyIds.has(drop.materialId))
+    ? [`${boss.name} · Lv. ${boss.rate.bossLevel} · ${boss.rate.mean} per claim.`] : []);
   return <div className="plan-details">
     <div className="hero-progress">
       <ProgressMetric label="Level" current={plan.current.level} target={plan.target.level} />
@@ -336,7 +340,7 @@ function PlanDetails({ plan, data, forecast, controls }: {
     <MaterialNeeds groups={groups} weekly={data.weekly} controls={controls} conversions={plan.estimate.weeklyConversions} />
     {plan.status !== "wishlist" && plan.status !== "done" && forecast.hasEstimate &&
       <ResinSummary plan={plan} perDay={data.settings.resinPerDay} partial={!!forecast.blocker}
-        needsWeeklyDrops={groups.some(([, items]) => items.some((item) => item.kind === "weekly-drop" && item.status !== "done"))} />}
+        weeklyNote={weeklyIds.size ? [...levels, weeklyBossAssumption].join(" ") : ""} />}
   </div>;
 }
 

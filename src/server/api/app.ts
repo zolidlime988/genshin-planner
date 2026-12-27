@@ -11,6 +11,7 @@ import { prioritySchema, queueOrderSchema } from "../../shared/planning";
 import { characterPlanSchema, characterProgressSchema, progressionPointSchema } from "../../shared/progression";
 import type { MaterialInventory } from "../../shared/inventory";
 import { weeklyDropsSchema } from "../../shared/scheduler";
+import { domainLevelSchema } from "../estimation/schemas";
 import { isTravelerProfileId } from "../../shared/traveler";
 
 const characterIdSchema = z.string().refine((value) => /^\d+$/.test(value) || isTravelerProfileId(value), "Character ID must be numeric or a known Traveler element profile");
@@ -46,6 +47,12 @@ const settingsSchema = z.object({ worldLevel: z.number().int().min(0).max(11).op
 const enkaPreviewRequestSchema = z.object({ uid: z.string().regex(/^\d+$/) });
 const enkaApplySchema = z.object({ previewId: z.string().min(1), selectedPlanIds: z.array(z.string().min(1)).default([]), selectedCharacterIds: z.array(z.string().regex(/^\d+$/)).default([]) });
 const revision = z.number().int().nonnegative();
+const updateSettingsSchema = z.union([
+  z.strictObject({ weeklyDomainLevel: z.strictObject({
+    sourceId: z.string().min(1), level: domainLevelSchema.nullable(), revision,
+  }) }),
+  settingsSchema,
+]);
 const planActionSchema = z.object({
   revision,
   action: z.enum(["start", "complete", "complete-ready", "undo", "reopen"]),
@@ -89,7 +96,7 @@ export type ApiStore = Readonly<{
   applyEnkaPreview(user: AuthenticatedUser, input: z.infer<typeof enkaApplySchema>): Promise<unknown>;
   estimates(user: AuthenticatedUser): Promise<unknown>;
   dataStatus(): Promise<unknown>;
-  updateSettings(user: AuthenticatedUser, settings: z.infer<typeof settingsSchema>): Promise<unknown>;
+  updateSettings(user: AuthenticatedUser, settings: z.infer<typeof updateSettingsSchema>): Promise<unknown>;
 }>;
 
 type IdentityResolver = (request: Request) => Promise<AuthenticatedUser>;
@@ -224,7 +231,7 @@ export function createApiApp(options: Readonly<{ store: ApiStore; identity: Iden
   app.get("/api/estimates", async (context) => context.json(await options.store.estimates(context.get("user"))));
   app.get("/api/data-status", async (context) => context.json(await options.store.dataStatus()));
   app.patch("/api/settings", async (context) => {
-    const settings = await parseBody(context.req.raw, settingsSchema);
+    const settings = await parseBody(context.req.raw, updateSettingsSchema);
     return settings instanceof Response ? settings : context.json(await options.store.updateSettings(context.get("user"), settings));
   });
   app.notFound((context) => failure("NOT_FOUND", `No API endpoint matches ${context.req.method} ${context.req.path}`, 404));

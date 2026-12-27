@@ -63,7 +63,7 @@ export function weeklyMaterials(bosses: readonly Challenge[], catalog: ReadonlyM
     const matches = direct.length ? direct : encounters.filter(({ monster }) => monster.name === material.weeklyChallenge);
     const monster = matches.length === 1 ? matches[0]?.monster : undefined;
     result.push(monster ? { ...drop, source: {
-      kind: "weeklyBoss", sourceId: `monster:${monster.id}`, weeklyMaterialId: id, adventureRank: 55, monster,
+      kind: "weeklyBoss", sourceId: `monster:${monster.id}`, weeklyMaterialId: id, monster,
     } } : drop);
   }
   return result;

@@ -75,6 +75,7 @@ export function WeeklyDropsForm({ boss, data, editInventory, busy, stale, error,
   const invalid = rows.some((row) => row.invalid);
   const selected = rows.filter((row) => row.total !== row.owned && !row.invalid);
   const claimOnly = !editInventory && !boss.claim && !selected.length;
+  const bossLevel = editInventory ? undefined : boss.claim ? boss.claim.bossLevel : boss.rate?.bossLevel;
   const disabled = busy || stale || invalid || (!claimOnly && !selected.length);
   const message = stale ? "The day or your data changed. Close and reopen to see the latest totals."
     : invalid ? "Enter a whole number of 0 or more for each drop." : error;
@@ -85,7 +86,7 @@ export function WeeklyDropsForm({ boss, data, editInventory, busy, stale, error,
     <div className="boss-banner">
       {boss.artwork && <BossPortrait src={boss.artwork} />}
       <div>
-        <h3>{boss.name}</h3>
+        <h3>{boss.name}{bossLevel && <small> · Lv. {bossLevel}</small>}</h3>
         {editInventory ? <span className="stock-caption">Owned across all plans</span> : boss.claim
           ? <span className="boss-claimed"><CheckCircle weight="fill" />Claimed · No extra Resin</span>
           : <span className="boss-price"><Drop weight="duotone" />{nextClaimCost(data.weekly)} Resin</span>}

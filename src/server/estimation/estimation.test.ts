@@ -245,6 +245,32 @@ test("adds boss-type Resin estimates without scheduling unnamed boss runs or ass
   expect(supplied.plans[0]!.blockers.some((blocker) => blocker.startsWith("boss-schedule-pending"))).toBe(false);
 });
 
+test("uses the challenge level for 18 weekly drops, including pending sources and locked tiers", () => {
+  const input = baseInput();
+  input.settings = { ...input.settings, adventureRank: 60, worldLevel: 9 };
+  input.plans = [{ ...input.plans[0]!,
+    current: { level: 90, ascension: 6, talents: [6, 6, 6] },
+    target: { level: 90, ascension: 6, talents: [10, 10, 10] },
+  }];
+  input.inventory = { mora: [10_000_000], nectar: [999, 999, 999], prosperity: [999, 999, 999], crown: [3] };
+  // A stale AR 55 tag on an old provider snapshot must not override the selected domain level.
+  const domain = buildEstimatesView(input);
+  expect(domain.plans[0]).toMatchObject({ resin: { expected: 270, best: 180, conservative: 270 },
+    completionDate: "2026-10-05", blockers: [] });
+  input.settings.weeklyDomainLevels = { signora: 80 };
+  expect(buildEstimatesView(input).plans[0]?.resin.expected).toBe(12 * 30);
+  input.sources = [{ kind: "weeklyBoss", sourceId: "monster:29020101", weeklyMaterialId: "hellfire" }];
+  expect(buildEstimatesView(input).plans[0]).toMatchObject({ resin: { expected: 240 }, completionDate: "2026-09-28" });
+  input.sources = [];
+  expect(buildEstimatesView(input).plans[0]).toMatchObject({ resin: { expected: 9 * 60 },
+    completionDate: "", blockers: ["boss-schedule-pending: weeklyBoss hellfire"] });
+  input.settings.adventureRank = 39;
+  input.sources = sources;
+  const locked = buildEstimatesView(input);
+  expect(locked.plans[0]?.blockers[0]).toContain("rates-not-configured: weekly boss");
+  expect(locked.today.tasks).toEqual([]);
+});
+
 test("returns rates-not-configured and no resin fallback at World Level 10", () => {
   const input = baseInput();
   input.settings.worldLevel = 10;

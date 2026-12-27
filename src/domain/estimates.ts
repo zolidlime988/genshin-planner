@@ -1,4 +1,4 @@
-import type { DomainRate, EliteBossRate, WeeklyBossRate } from "./rates";
+import type { DomainRate, EliteBossRate, WeeklyBossRate, WeeklyRewardRate } from "./rates";
 
 export type RunEstimate = Readonly<{ runs: number; resin: number; label: string }>;
 export type UnavailableEstimate = Readonly<{ status: "unavailable"; label: string }>;
@@ -42,14 +42,20 @@ export function estimateDomainRuns(required: readonly number[], rate: DomainRate
   };
 }
 
+// A quotient such as 1039 / (1039 / 126) can land one floating-point step above 126.
+function wholeRuns(amount: number, perRun: number) {
+  const runs = amount / perRun;
+  return Math.ceil(runs - Number.EPSILON * runs);
+}
+
 export function estimateEliteBossRuns(required: Readonly<{ bossMaterial: number; gemEquivalent: number }>, rate: EliteBossRate) {
+  const gemRuns = wholeRuns(required.gemEquivalent, rate.gemEquivalentMean);
   const make = (bossYield: number, label: string): RunEstimate => {
-    const runs = Math.max(Math.ceil(required.bossMaterial / bossYield), Math.ceil(required.gemEquivalent / rate.gemEquivalentMean));
+    const runs = Math.max(wholeRuns(required.bossMaterial, bossYield), gemRuns);
     return { runs, resin: runs * rate.resinCost, label };
   };
   const expected = make(rate.bossMaterial.mean, "captured sample mean with overlapping outputs");
-  const bossRuns = Math.ceil(required.bossMaterial / rate.bossMaterial.mean);
-  const gemRuns = Math.ceil(required.gemEquivalent / rate.gemEquivalentMean);
+  const bossRuns = wholeRuns(required.bossMaterial, rate.bossMaterial.mean);
   return {
     expected,
     best: make(rate.bossMaterial.max, "derived observed boss-material maximum with mean gem output; not a joint-run guarantee"),
@@ -60,20 +66,21 @@ export function estimateEliteBossRuns(required: Readonly<{ bossMaterial: number;
 
 export const weeklyBossAssumption = "The forecast counts all talent drops from the same weekly boss. It assumes you have enough Dream Solvent to convert them.";
 
-export function estimateWeeklyBossRuns(required: Readonly<{ weeklyMaterial: number; gemEquivalent: number }>, rate: WeeklyBossRate, discountedClaims: number) {
+export function estimateWeeklyBossRuns(required: Readonly<{ weeklyMaterial: number; gemEquivalent: number }>, rate: WeeklyBossRate | WeeklyRewardRate, discountedClaims: number) {
   const make = (talentDropsPerClaim: number, label: string): RunEstimate => {
-    const runs = Math.max(Math.ceil(required.weeklyMaterial / talentDropsPerClaim), Math.ceil(required.gemEquivalent / rate.gemEquivalentMean));
+    const runs = Math.max(wholeRuns(required.weeklyMaterial, talentDropsPerClaim), wholeRuns(required.gemEquivalent, rate.gemEquivalentMean));
     const discounted = Math.min(runs, Math.max(0, discountedClaims));
     return { runs, resin: discounted * rate.discountedResinCost + (runs - discounted) * rate.standardResinCost, label };
   };
-  const expected = make(rate.weeklyMaterial.mean, "captured sample mean with overlapping outputs");
+  const basis = "bossLevel" in rate ? `Lv. ${rate.bossLevel} reference` : "captured";
+  const expected = make(rate.weeklyMaterial.mean, `${basis} mean with overlapping outputs`);
   const discountedClaimsUsed = Math.min(expected.runs, Math.max(0, discountedClaims));
   const best: RunEstimate | UnavailableEstimate = rate.weeklyMaterial.max === null
     ? { status: "unavailable", label: "captured weekly-material maximum unavailable" }
-    : make(rate.weeklyMaterial.max, "derived observed weekly-material maximum with mean gem output; not a joint-run guarantee");
+    : make(rate.weeklyMaterial.max, `${basis} weekly-material maximum with mean gem output`);
   const conservative: RunEstimate | UnavailableEstimate = rate.weeklyMaterial.min === null
     ? { status: "unavailable", label: "captured weekly-material minimum unavailable" }
-    : make(rate.weeklyMaterial.min, "derived observed weekly-material minimum with mean gem output; not a joint-run guarantee");
+    : make(rate.weeklyMaterial.min, `${basis} weekly-material minimum with mean gem output`);
   return {
     expected,
     best,

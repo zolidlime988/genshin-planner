@@ -4,7 +4,7 @@ import { estimateLeyLineRuns } from "../../domain/ley-lines";
 import { orderQueue } from "../../domain/planning";
 import { verifyPrereleaseAggregate } from "../../domain/prerelease";
 import { calculateCharacterRequirements, calculateTalentRequirements, calculateWeaponRequirements, TALENT_REQUIREMENTS_V1 } from "../../domain/progression";
-import { CAPTURED_RATE_MASTER_V1, getEliteBossRate } from "../../domain/rates";
+import { DROP_RATE_MASTER_V2, getEliteBossRate, getWeeklyBossRate } from "../../domain/rates";
 import { gameDayKey, farmCalendar } from "../../domain/scheduler";
 import { weeklySource } from "../providers/weekly-sources";
 import { planWeeklyConversions } from "./weekly";
@@ -162,7 +162,7 @@ const farmingFor = (input: ParsedEstimateBootstrapInput, missing: MaterialInvent
     let discountedResinPerRun: number | undefined;
     let availability: ScheduledTaskInput["availability"] = { kind: "always" };
     if (source.kind === "mastery" || source.kind === "forgery") {
-      const rows = source.kind === "mastery" ? CAPTURED_RATE_MASTER_V1.domainMastery : CAPTURED_RATE_MASTER_V1.domainForgery;
+      const rows = source.kind === "mastery" ? DROP_RATE_MASTER_V2.domainMastery : DROP_RATE_MASTER_V2.domainForgery;
       const rate = rows.find((row) => row.difficulty === source.difficulty);
       if (rate === undefined) { blockers.push(`rates-not-configured: ${source.kind} difficulty ${source.difficulty}`); continue; }
       estimate = estimateDomainRuns(missing[source.materialId] ?? [], rate);
@@ -173,12 +173,13 @@ const farmingFor = (input: ParsedEstimateBootstrapInput, missing: MaterialInvent
       estimate = estimateEliteBossRuns({ bossMaterial: total(missing[source.bossMaterialId]), gemEquivalent: gemEquivalent(missing[source.gemMaterialId]) }, activeEliteRate.rate);
       resinPerRun = activeEliteRate.rate.resinCost;
     } else if (source.kind === "weeklyBoss") {
-      const rate = CAPTURED_RATE_MASTER_V1.weeklyBoss.find((row) => row.adventureRank === source.adventureRank);
-      if (rate === undefined) { blockers.push(`rates-not-configured: weekly boss Adventure Rank ${source.adventureRank}`); continue; }
+      const sourceId = weeklySource(source.sourceId, source.weeklyMaterialId);
+      const rate = getWeeklyBossRate(sourceId, input.settings);
+      if (rate === undefined) { blockers.push(`rates-not-configured: weekly boss ${sourceId} has no talent rewards at your level`); continue; }
       estimate = estimateWeeklyBossRuns({ weeklyMaterial: total(missing[source.weeklyMaterialId]), gemEquivalent: gemEquivalent(source.gemMaterialId === undefined ? undefined : missing[source.gemMaterialId]) }, rate, 0);
       resinPerRun = rate.standardResinCost;
       discountedResinPerRun = rate.discountedResinCost;
-      availability = { kind: "weekly", sourceId: weeklySource(source.sourceId, source.weeklyMaterialId), maxClaimsPerWeek: 1 };
+      availability = { kind: "weekly", sourceId, maxClaimsPerWeek: 1 };
     } else {
       try {
         estimate = estimateLeyLineRuns(source.kind === "moraLey" ? "mora" : "experience", total(missing[source.materialId]), input.settings.worldLevel);
@@ -206,7 +207,9 @@ const farmingFor = (input: ParsedEstimateBootstrapInput, missing: MaterialInvent
       // A pending boss source cannot establish which gems overlap with its drops.
       estimate = estimateEliteBossRuns({ bossMaterial: total(amounts), gemEquivalent: 0 }, activeEliteRate.rate);
     } else if (materialId === bossMaterials?.weeklyMaterial) {
-      const rate = CAPTURED_RATE_MASTER_V1.weeklyBoss.filter((row) => row.adventureRank <= input.settings.adventureRank).at(-1);
+      // Until a challenge is confirmed, price the highest accessible domain.
+      // Known legacy wolf drops retain their world-level pricing.
+      const rate = getWeeklyBossRate(weeklySource(materialId, materialId), input.settings);
       if (rate === undefined) {
         blockers.push(`rates-not-configured: weekly boss Adventure Rank ${input.settings.adventureRank}`);
         continue;

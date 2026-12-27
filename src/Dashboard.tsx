@@ -1,3 +1,4 @@
+import { WORLD_LEVEL_MASTER_V2 } from "./domain/rates";
 import { useState } from "react";
 import {
   ArrowCounterClockwise, ArrowRight, CalendarBlank, CaretRight, ChartDonut, CheckCircle,
@@ -161,7 +162,7 @@ export function Dashboard(props: ScreenProps) {
   const upcoming = data.queue.map((p) => p.estimate.canStartDate).filter((d) => d > today.day).sort()[0];
   return <div className="workspace-view today-page">
     <DailySummary {...props} />
-    {data.settings.worldLevel >= 9 && <div className="warning-banner"><WarningCircle /> World Level {data.settings.worldLevel} rates not configured. WL9–11 remain inactive until a complete versioned set is activated.</div>}
+    {!WORLD_LEVEL_MASTER_V2[data.settings.worldLevel]?.active && <div className="warning-banner"><WarningCircle /> World Level {data.settings.worldLevel} rates not configured. WL10–11 remain inactive until verified rates are available.</div>}
     <div className="today-layout">
       <div className="today-work">
         <section className="paper today-checklist" aria-label="Today's tasks">
