@@ -7,7 +7,7 @@ import {
   SidebarSimple, SlidersHorizontal, Trash, UserCircle, WarningCircle,
 } from "@phosphor-icons/react";
 
-import type { ApiInventoryItem, ApiQueueItem, BootstrapResponse, CatalogResponse, PlanAction, PlanStatus, WeeklyBoss } from "./shared/api";
+import type { ApiDailyTask, ApiInventoryItem, ApiQueueItem, BootstrapResponse, CatalogResponse, PlanAction, PlanStatus, WeeklyBoss } from "./shared/api";
 import { planReviewPath } from "./shared/brief";
 import { materialUsePath } from "./shared/material-use";
 import { conversionCount } from "./shared/weekly";
@@ -20,6 +20,7 @@ import { RatesPage } from "./RateTables";
 import { Dashboard } from "./Dashboard";
 import { WeeklyBosses } from "./WeeklyBosses";
 import { EditWeeklyInventory, WeeklyDropsForm } from "./WeeklyDrops";
+import { EliteDropsForm } from "./EliteDrops";
 import { CharactersPage, Planner, CompletionReview, type CatalogPosition, type PlanControls } from "./PlanViews";
 import { UseMaterials } from "./UseMaterials";
 import { WorkspaceNav } from "./WorkspaceNav";
@@ -46,6 +47,7 @@ import { useListMotion, usePresence } from "./ui/motion";
 
 
 type OpenDialog =
+  | { kind: "elite"; task: ApiDailyTask; revision: number }
   | { kind: "weekly"; boss: WeeklyBoss; day: string; revision: number; taskId?: string; editInventory?: boolean }
   | { kind: "materials"; plan: ApiQueueItem; revision: number }
   | { kind: "review"; mode: "single" | "ready"; plans: readonly ApiQueueItem[]; revision: number }
@@ -56,6 +58,7 @@ type DialogState = OpenDialog | { kind: "none" };
 
 function dialogTitle(dialog: OpenDialog) {
   switch (dialog.kind) {
+    case "elite": return "Record elite boss drops";
     case "weekly": return dialog.editInventory ? "Weekly boss inventory" : "Record weekly drops";
     case "materials": return "Use Materials";
     case "add": return "Add character";
@@ -342,6 +345,10 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
       setNotice(null);
       openDialog({ kind: "weekly", boss, revision: data.revision, day: data.today.day, ...(taskId && { taskId }) });
     },
+    recordEliteDrops: task => {
+      setNotice(null);
+      openDialog({ kind: "elite", task, revision: data.revision });
+    },
     undoMaterials: (id) => void mutate(
       () => client.send("POST", materialUsePath(id), { action: "undo", revision: data.revision }),
       "Upgrade undone. Progress and inventory restored.", `materials:undo:${id}`,
@@ -428,7 +435,7 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
         {tab === "Planner" && view && <Planner {...shared} view={view} />}
         {tab === "Weekly Bosses" && <WeeklyBosses {...shared} />}
         {tab === "Inventory" && <InventoryPage {...shared} setNotice={setNotice} refresh={refresh} />}
-        {(tab === "Domains" || tab === "Bosses") && <RatesPage data={data} kind={tab} />}
+        {(tab === "Domains" || tab === "Bosses") && <RatesPage data={data} kind={tab} client={client} />}
         {tab === "Settings" && <SettingsPage {...shared} setNotice={setNotice} refresh={refresh} />}
         {!tab && <div className="paper quiet-day"><div><h1>Page not found</h1>
           <Link to={pagePaths.Dashboard} replace>Go to Dashboard</Link>
@@ -443,9 +450,24 @@ export function App({ initialData, client = api }: { initialData?: BootstrapResp
   {activeDialog && <Dialog
     title={dialogTitle(activeDialog)}
     variant={activeDialog.kind === "plan" || activeDialog.kind === "materials" ? "wide" : activeDialog.kind === "remove" ? "compact" : "standard"}
-    locked={(activeDialog.kind === "remove" || activeDialog.kind === "materials" || activeDialog.kind === "weekly") && busy}
+    locked={["remove", "materials", "weekly", "elite"].includes(activeDialog.kind) && busy}
     state={dialogPresence.state}
     onClose={closeDialog}>
+    {activeDialog.kind === "elite" && <EliteDropsForm task={activeDialog.task} data={data} busy={busy}
+      stale={dialogOpen && (data.revision !== activeDialog.revision || data.today.day !== activeDialog.task.day)}
+      error={notice?.tone === "error" ? notice.message : ""} onClose={closeDialog}
+      onSave={async eliteDrops => {
+        const { task, revision } = activeDialog;
+        const saved = await mutate(
+          () => client.send("PUT", "/api/daily-tasks", {
+            revision, day: task.day, id: task.id, checked: true, ...(eliteDrops && { eliteDrops }),
+          }),
+          !eliteDrops ? "Task done. You can add drops here until reset."
+            : eliteDrops.share ? "Drops added to Inventory and WL 9 statistics." : "Elite boss drops added to Inventory.",
+          `task:${task.id}`,
+        );
+        if (saved && currentEntry.current === location.key) closeDialog();
+      }} />}
     {activeDialog.kind === "weekly" && <WeeklyDropsForm boss={activeDialog.boss} data={data} busy={busy}
       editInventory={!!activeDialog.editInventory}
       stale={dialogOpen && (data.revision !== activeDialog.revision || data.today.day !== activeDialog.day)}

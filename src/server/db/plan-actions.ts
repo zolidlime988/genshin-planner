@@ -1,7 +1,8 @@
 import { HTTPException } from "hono/http-exception";
+import { sameEliteDrops, validEliteDrops } from "../../domain/elite-drops";
 import type { ApiQueueItem, BootstrapResponse, PlanStatus, WeeklyBoss } from "../../shared/api";
 import { resinLeftToday } from "../../shared/daily-resin";
-import type { DailyTask, WeeklyDrops } from "../../shared/scheduler";
+import type { DailyTask } from "../../shared/scheduler";
 import { nextClaimCost, weeklyNeeds } from "../../shared/weekly";
 import { characterPlanSchema, weaponDeltaSchema } from "../../shared/progression";
 import type { ApiStore } from "../api/app";
@@ -59,21 +60,24 @@ function claimTask(state: BootstrapResponse, boss: WeeklyBoss): DailyTask {
 
 // The task receipt stores the delta, so undo preserves stock from later edits.
 // Read the saved rows even if a drop is now hidden from the inventory view.
-async function dropChanges(db: D1Database, userId: string, boss: WeeklyBoss, drops: WeeklyDrops, undo: boolean) {
+type StockChange = { materialId: string; amounts: readonly number[]; name?: string };
+async function dropChanges(db: D1Database, userId: string, drops: StockChange[], undo: boolean) {
   const rows = await db.prepare(`SELECT material_id, amounts FROM inventory WHERE user_id = ?
     AND material_id IN (SELECT value FROM json_each(?))`)
     .bind(userId, JSON.stringify(drops.map((d) => d.materialId))).all<{ material_id: string; amounts: string }>();
   const stock = new Map(rows.results.map((r) => [r.material_id, JSON.parse(r.amounts) as number[]]));
   const now = new Date().toISOString();
-  return drops.map(({ materialId, quantity }) => {
+  return drops.map(({ materialId, amounts: delta, name }) => {
     const amounts = stock.get(materialId) ?? [];
-    const next = (amounts[0] ?? 0) + (undo ? -quantity : quantity);
-    if (next < 0) {
-      const name = boss.drops.find((d) => d.materialId === materialId)?.name ?? materialId;
-      throw conflict(`Cannot undo this claim. Inventory needs at least ${quantity} × ${name}. No changes were made.`);
-    }
-    if (!Number.isSafeInteger(next)) throw new HTTPException(422, { message: "This amount is too large for Inventory." });
-    amounts[0] = next;
+    delta.forEach((quantity, tier) => {
+      const next = (amounts[tier] ?? 0) + (undo ? -quantity : quantity);
+      if (next < 0) {
+        const grade = delta.length > 1 ? ` (Tier ${tier + 1})` : "";
+        throw conflict(`Cannot undo this claim. Inventory needs at least ${quantity} × ${name ?? materialId}${grade}. No changes were made.`);
+      }
+      if (!Number.isSafeInteger(next)) throw new HTTPException(422, { message: "This amount is too large for Inventory." });
+      amounts[tier] = next;
+    });
     return db.prepare(`INSERT INTO inventory(user_id, material_id, amounts, updated_at) VALUES (?, ?, ?, ?)
       ON CONFLICT(user_id, material_id) DO UPDATE SET amounts = excluded.amounts, updated_at = excluded.updated_at`)
       .bind(userId, materialId, JSON.stringify(amounts), now);
@@ -151,6 +155,7 @@ export function planActions(db: D1Database, bootstrap: (user: AuthenticatedUser)
     },
     async taskCheck(user, command) {
       const { day, checked, revision, drops } = command;
+      const eliteDrops = "eliteDrops" in command ? command.eliteDrops : undefined;
       const state = await bootstrap(user);
       if (day !== state.today.day) throw conflict("The game day changed. Review the new list.");
       const daily = "id" in command ? state.today.tasks.find((row) => row.id === command.id) : undefined;
@@ -161,23 +166,41 @@ export function planActions(db: D1Database, bootstrap: (user: AuthenticatedUser)
       if (drops && (!checked || !boss || drops.some((d) => !boss.drops.some((item) => item.materialId === d.materialId)))) {
         throw new HTTPException(422, { message: "Select only rewards from this weekly boss." });
       }
+      const rewards = state.eliteMaterials ?? [];
+      if (eliteDrops && (!checked || drops || !daily || !validEliteDrops(daily, eliteDrops)
+        || !rewards.some(item => item.kind === "boss-drop" && item.materialId === daily.elite?.bossMaterialId)
+        || eliteDrops.gems.some(gem => !rewards.some(item => item.kind === "gem" && item.materialId === gem.materialId)))) {
+        throw new HTTPException(422, { message: "Check the boss rewards, World Level and number of runs." });
+      }
       const receipt = boss ? boss.claim : daily?.checked ? daily : undefined;
       // A previous app version or a LINE check can have claimed without recording loot.
       const saved = boss?.claim?.drops;
-      const addLater = checked && drops && boss?.claim && !saved;
+      const previousElite = daily?.eliteDrops;
+      const addLater = checked && receipt && ((drops && !saved) || (eliteDrops && !previousElite));
       if (Boolean(receipt) === checked && !addLater) {
         if (drops && (drops.length !== saved?.length || !drops.every((d) =>
           saved.some((row) => row.materialId === d.materialId && row.quantity === d.quantity)))) throw conflict();
+        if (eliteDrops && (!previousElite || !sameEliteDrops(eliteDrops, previousElite))) throw conflict();
         return state;
       }
       if (revision !== state.revision) throw conflict();
       const delta = checked ? drops : saved;
-      const stock = boss && delta ? await dropChanges(db, user.id, boss, delta, !checked) : [];
+      const changesToStock: StockChange[] = (delta ?? []).map(({ materialId, quantity }) => ({
+        materialId, amounts: [quantity], name: boss?.drops.find(d => d.materialId === materialId)?.name ?? materialId,
+      }));
+      const eliteDelta = checked ? eliteDrops : previousElite;
+      if (daily?.elite && eliteDelta) {
+        const items = [{ materialId: daily.elite.bossMaterialId, amounts: [eliteDelta.boss.reduce((a, b) => a + b, 0)] },
+          ...eliteDelta.gems];
+        changesToStock.push(...items.map(row => ({ ...row,
+          name: rewards.find(item => item.materialId === row.materialId)?.name ?? row.materialId })));
+      }
+      const stock = changesToStock.length ? await dropChanges(db, user.id, changesToStock, !checked) : [];
       if (receipt) {
         const edit = addLater
-          ? db.prepare(`UPDATE daily_task_checks SET task = json_set(task, '$.drops', json(?))
+          ? db.prepare(`UPDATE daily_task_checks SET task = json_set(task, ?, json(?))
               WHERE user_id = ? AND game_day = ? AND task_id = ?`)
-            .bind(JSON.stringify(drops), user.id, receipt.day, receipt.id)
+            .bind(eliteDrops ? "$.eliteDrops" : "$.drops", JSON.stringify(eliteDrops ?? drops), user.id, receipt.day, receipt.id)
           : db.prepare("DELETE FROM daily_task_checks WHERE user_id = ? AND game_day = ? AND task_id = ?")
             .bind(user.id, receipt.day, receipt.id);
         await writeChanges(db, user, [edit, ...stock], revision);
@@ -188,7 +211,7 @@ export function planActions(db: D1Database, bootstrap: (user: AuthenticatedUser)
       const timestamp = new Date().toISOString();
       const changes = [
         db.prepare("INSERT INTO daily_task_checks (user_id, game_day, task_id, task) VALUES (?, ?, ?, ?)")
-          .bind(user.id, day, task.id, JSON.stringify({ ...task, checked: true, ...(drops && { drops }),
+          .bind(user.id, day, task.id, JSON.stringify({ ...task, checked: true, ...(drops && { drops }), ...(eliteDrops && { eliteDrops }),
             characterName: task.characterName ?? state.queue.find((p) => p.id === task.planId)?.name })),
         ...stock,
       ];

@@ -1,5 +1,5 @@
 import { WORLD_LEVEL_MASTER_V2 } from "./domain/rates";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import {
   ArrowCounterClockwise, ArrowRight, CalendarBlank, CaretRight, ChartDonut, CheckCircle,
   Clock, Drop, DropSlash, Info, ListChecks, WarningCircle, type Icon,
@@ -31,17 +31,21 @@ function TaskGroups({ data, client, controls }: ScreenProps) {
       </div>
       {tasks.map((task) => {
         const isPending = controls.pendingKey === `task:${task.id}`;
-        return <label className={`farm-task${task.checked ? " is-checked" : ""}${isPending ? " is-pending" : ""}`} key={task.id} aria-busy={isPending || undefined}>
+        const elite = task.kind === "eliteBoss" && task.elite;
+        const canRecord = elite && data.eliteMaterials?.some(item => item.kind === "boss-drop" && item.materialId === elite.bossMaterialId);
+        return <Fragment key={task.id}><label className={`farm-task${task.checked ? " is-checked" : ""}${isPending ? " is-pending" : ""}`} aria-busy={isPending || undefined}>
           <input type="checkbox" aria-label={`Done today · ${plan?.name ?? task.characterName} · ${task.materialName}`} checked={task.checked}
             disabled={controls.busy && !isPending} aria-disabled={isPending || undefined} onChange={(event) => {
               if (controls.busy) return;
               const checked = event.target.checked;
+              if (checked && canRecord) return controls.recordEliteDrops(task);
               if (checked && task.kind === "weeklyBoss") {
                 const boss = data.weekly.bosses.find((row) => row.sourceId === task.sourceId);
                 if (boss) return controls.recordDrops(boss, task.id);
               }
               void controls.mutate(() => client.send("PUT", "/api/daily-tasks", { day: today.day, id: task.id, checked, revision: data.revision }),
-                !checked && task.drops ? "Weekly claim undone. Recorded drops removed from Inventory." : "", `task:${task.id}`);
+                !checked && task.eliteDrops ? "Task undone. Recorded drops and samples removed."
+                  : !checked && task.drops ? "Weekly claim undone. Recorded drops removed from Inventory." : "", `task:${task.id}`);
             }} />
           <MaterialAssetImage src={task.imageUrl} materialId={task.materialId} />
           <div>
@@ -49,7 +53,14 @@ function TaskGroups({ data, client, controls }: ScreenProps) {
             <small>{activityName(task)}</small>
           </div>
           <span>{task.runs} {task.runs === 1 ? "run" : "runs"}<small>{task.resin} Resin{task.discounts ? " · discounted" : ""}</small></span>
-        </label>;
+        </label>
+        {elite && task.checked && (canRecord || task.eliteDrops) && <div className="elite-receipt">
+          {task.eliteDrops ? <span>WL {elite.worldLevel} · {task.eliteDrops.boss.reduce((a, b) => a + b, 0)} boss materials
+            {task.eliteDrops.gems.length > 0 && " + gems"} · {task.eliteDrops.share ? "Shared" : "Private"}</span>
+            : <button type="button" className="text-button" disabled={controls.busy}
+              onClick={() => controls.recordEliteDrops(task)} aria-label={`Add drops · ${task.materialName}`}>Add drops</button>}
+        </div>}
+        </Fragment>;
       })}
     </section>;
   })}</div>;
@@ -175,8 +186,8 @@ export function Dashboard(props: ScreenProps) {
               {today.tasks.length > 0 ? <>
                 <TaskGroups {...props} />
                 <div className="panel-note">{today.resinEmpty ? <strong>Resin marked empty until reset. </strong> : today.tasks.every((task) => task.checked) && <strong>All tasks checked today. </strong>}
-                  {today.tasks.some((task) => task.kind === "weeklyBoss")
-                    ? "Enter weekly boss drops when checking a task. Record other drops in "
+                  {today.tasks.some((task) => task.kind === "weeklyBoss" || task.kind === "eliteBoss")
+                    ? "Enter boss drops when checking a task. Record other drops in "
                     : `${today.resinEmpty ? "" : "Check off runs here. "}Record drops in `}
                   <button className="text-button" onClick={controls.inventory}>Inventory</button> to update your forecast.
                 </div>

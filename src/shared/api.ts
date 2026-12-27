@@ -13,6 +13,7 @@ export type ApiSettings = Readonly<{ worldLevel: number; adventureRank: number; 
 export type PlanStatus = "wishlist" | "queued" | "in-progress" | "done";
 export type PlanAction = "start" | "complete" | "complete-ready" | "undo" | "reopen";
 export type ApiDailyTask = DailyTask & Readonly<{ materialName: string; imageUrl: string | null; sourceName?: string }>;
+export type EliteMaterial = Pick<ApiInventoryItem, "materialId" | "name" | "kind" | "imageUrl">;
 export type WeeklyBoss = Readonly<{
   sourceId: string;
   name: string;
@@ -47,6 +48,7 @@ export type BootstrapResponse = Readonly<{
   undoMaterialPlanId?: string;
   inactivePlans: ReadonlyArray<ApiQueueItem>;
   today: Readonly<{ day: string; spent: number; budget: number; resinEmpty: boolean; tasks: ReadonlyArray<ApiDailyTask> }>;
+  eliteMaterials?: readonly EliteMaterial[];
   user: Account; settings: ApiSettings; queueMode: "manual" | "automatic"; queue: ReadonlyArray<ApiQueueItem>; inventory: Readonly<Record<string, ReadonlyArray<number>>>; inventoryItems: ReadonlyArray<ApiInventoryItem>; estimates: Readonly<{ expectedResin: number; blockers: ReadonlyArray<string>; schedule: ReadonlyArray<Readonly<{ id: string; completionDate: string; resin: number }> > }>; dataStatus: DataStatusResponse; capturedRates: ReadonlyArray<Readonly<{ version: string; source: string; capturedAt: string; immutable: boolean; rows: ReadonlyArray<Readonly<{ family: string; key: string; payload: string }>> }>> }>;
 export type ApiSourceMetadata = Readonly<{ provider: string | null; channel: "stable" | "prerelease" | null; version: string; sourceUrl: string; fetchedAt: string | null; etag: string | null; lastModified: string | null; verification: string | null; placeholder: boolean | null }>;
 export type CatalogResponse = Readonly<{ characters: ReadonlyArray<Readonly<{ id: string; name: string; releaseState: "released" | "prerelease" | "archived"; version: string; releaseVersion: string | null; assetUrl: string | null; artUrl?: string | null; element?: string | null; source: ApiSourceMetadata }>>; weapons: ReadonlyArray<Readonly<{ id: string; name: string; rarity: number; weaponType: string; assetUrl: string | null; source: ApiSourceMetadata }>> }>;

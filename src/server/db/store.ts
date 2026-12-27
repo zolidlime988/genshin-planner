@@ -1,6 +1,6 @@
 import { rateSets } from "../../domain/rate-sets";
 import { trounceLevels } from "../../domain/rates";
-import { personalRateSet, recordedClaims } from "./personal-rates";
+import { personalRateSet, recordedClaims, recordedElite, sharedEliteSamples } from "./personal-rates";
 import { active, planActions, readyToComplete, statusFor, writeChanges } from "./plan-actions";
 import { materialUse } from "./material-use";
 import { getCharacterMaterialGuide } from "./character-material-guide";
@@ -114,9 +114,10 @@ export function createD1Store(database: D1Database): ApiStore {
     const asOf = now();
     const day = gameDayKey(new Date(asOf), settings?.serverTimeZone ?? "Asia/Bangkok", 4);
     const week = weekKey(day, 1);
-    const [checks, claims] = await Promise.all([
+    const [checks, claims, eliteClaims] = await Promise.all([
       all<{ task: string }>(database.prepare("SELECT task FROM daily_task_checks WHERE user_id = ? AND game_day BETWEEN ? AND ? ORDER BY game_day, task_id").bind(user.id, week, day)),
       recordedClaims(database, user.id, day),
+      recordedElite(database, user.id, day),
     ]);
     const weekChecks = checks.map((row) => {
       const task = parse<DailyTask>(row.task);
@@ -216,21 +217,40 @@ export function createD1Store(database: D1Database): ApiStore {
       return { ...item, ready: readyToComplete(item) };
     });
     const weekly = weeklyOverview(day, { ...normalizedSettings, weeklyDomainLevels }, weekChecks, sources, materials);
+    const eliteSources = sources.filter(source => source.kind === "eliteBoss");
     const today = { ...estimate.today, tasks: estimate.today.tasks.map((task) => {
       const material = materials.find((row) => row.materialId === task.materialId);
       const boss = task.kind === "weeklyBoss" && weekly.bosses.find((row) => row.sourceId === task.sourceId);
       if (boss && !material && task.sourceId === task.materialId) {
         return { ...task, sourceName: boss.name, materialName: boss.name, imageUrl: boss.drops[0]?.imageUrl ?? null };
       }
+      // A gem-only deficit can schedule a boss whose material isn't in Inventory.
+      // Snapshot the source and WL at check time, including checks made in LINE.
+      // Never relabel historical checks with today's world level.
+      const source = task.kind === "eliteBoss" && !task.checked
+        ? eliteSources.find(s => s.sourceId === task.sourceId &&
+          (s.bossMaterialId === task.materialId || s.gemMaterialId === task.materialId)) : undefined;
       return { ...task, ...(boss && { sourceName: boss.name }),
+        ...(source && { elite: { worldLevel: normalizedSettings.worldLevel,
+          bossMaterialId: source.bossMaterialId, gemMaterialId: source.gemMaterialId } }),
         materialName: material?.name ?? task.materialId, imageUrl: materialLocalAssetUrl(material?.imageUrl, task.materialId) };
     }) };
+    const eliteIds = new Set(today.tasks.flatMap(task => task.elite ? [task.elite.bossMaterialId] : []));
+    // The progression mapping contains a preferred gem, not a full loot table.
+    // Multi-element bosses can drop other gems. Brilliant Diamond is Traveler-only.
+    const eliteMaterials = eliteIds.size ? materials.filter(item =>
+      (item.kind === "boss-drop" && eliteIds.has(item.materialId)) ||
+      (item.kind === "gem" && item.materialId !== "104101")
+    ).map(({ materialId, kind, name, imageUrl }) => ({
+      materialId, kind, name, imageUrl: materialLocalAssetUrl(imageUrl, materialId),
+    })) : [];
     const state: BootstrapResponse = {
-      revision, today, weekly, user, settings: normalizedSettings,
+      revision, today, weekly, user, settings: normalizedSettings, eliteMaterials,
       ...(queue?.undoMaterialPlanId ? { undoMaterialPlanId: queue.undoMaterialPlanId } : {}),
       queueMode: queue?.mode ?? "automatic", queue: items.filter((p) => active(p.status)), inactivePlans: items.filter((p) => !active(p.status)),
       inventory: Object.fromEntries(inventoryItems.map((item) => [item.materialId, item.owned])), inventoryItems, estimates: { expectedResin: estimate.totals.resin.expected, blockers: items.flatMap((p) => p.estimate.blockers.map((b) => `${p.id}: ${b}`)), schedule: estimate.plans.map((plan) => ({ id: plan.id, completionDate: plan.completionDate, resin: plan.resin.expected })) }, dataStatus: { providers },
-      capturedRates: [...rateSets, personalRateSet(claims, bossByDrop, weekly)] };
+      capturedRates: [...rateSets, personalRateSet(claims, bossByDrop, weekly, eliteClaims,
+        new Map(materials.map(item => [item.materialId, item.name])))] };
     return { state, estimate, input };
   };
   const bootstrap = async (user: AuthenticatedUser) => (await load(user)).state;
@@ -262,6 +282,7 @@ export function createD1Store(database: D1Database): ApiStore {
   };
   return {
     bootstrap,
+    sharedEliteSamples: () => sharedEliteSamples(database),
     useMaterials: materialUse(database, load),
     ...planActions(database, bootstrap),
     materialGuide: (id) => getCharacterMaterialGuide(database,id),

@@ -1578,6 +1578,84 @@ describe("Resin Runway UI", () => {
     expect(screen.getByText(/Artifacts and Domains of Blessing are excluded/)).toBeInTheDocument();
   });
 
+  it("records each elite boss run explicitly and lets the player opt in to WL9 statistics", async () => {
+    const task = { day: dashboard.today.day, id: "elite", planId: shenhe.id, checked: false,
+      materialName: "Shivada Jade", materialId: "jade", imageUrl: null, kind: "eliteBoss" as const,
+      elite: { bossMaterialId: "fin", gemMaterialId: "jade", worldLevel: 9 },
+      sourceId: "coral-defender", runs: 2, resin: 80, discounts: 0 };
+    const eliteMaterials = [
+      { materialId: "fin", kind: "boss-drop", name: "False Fin", imageUrl: null },
+      { materialId: "jade", kind: "gem", name: "Shivada Jade Sliver", imageUrl: null },
+      { materialId: "amethyst", kind: "gem", name: "Vajrada Amethyst", imageUrl: null },
+    ];
+    const initial = { ...dashboard, eliteMaterials, today: { ...dashboard.today, tasks: [task] } };
+    const marked = { ...initial, revision: 2, today: { ...initial.today, spent: 80, tasks: [{ ...task, checked: true }] } };
+    const eliteDrops = { boss: [3, 4], share: true, gems: [
+      { materialId: "jade", amounts: [0, 3, 0, 1] }, { materialId: "amethyst", amounts: [2, 0, 0, 0] },
+    ] };
+    const saved = { ...marked, revision: 3, today: { ...marked.today, tasks: [{ ...task, checked: true, eliteDrops }] } };
+    const send = vi.fn().mockResolvedValueOnce(marked).mockResolvedValueOnce(saved).mockResolvedValueOnce(initial);
+    render(<App initialData={initial} client={{ ...client, send }} />);
+    const checkbox = () => screen.getByRole("checkbox", { name: /Done today · Shenhe/ });
+    fireEvent.click(checkbox());
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { hidden: true })).toBeNull());
+    expect(send).not.toHaveBeenCalled();
+    fireEvent.click(checkbox());
+    fireEvent.click(screen.getByRole("button", { name: "Mark done only" }));
+    expect(send).toHaveBeenCalledWith("PUT", "/api/daily-tasks", { revision: 1, checked: true, day: task.day, id: "elite" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { hidden: true })).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: /Add drops · Shivada Jade/ }));
+    const dialog = within(screen.getByRole("dialog", { name: "Record elite boss drops" }));
+    expect(dialog.getByText("False Fin")).toBeVisible();
+    const consent = dialog.getByRole("checkbox", { name: /Include in WL 9/ });
+    expect(consent).not.toBeChecked();
+    const submit = dialog.getByRole("button", { name: "Add to Inventory" });
+    fireEvent.click(within(dialog.getByRole("group", { name: "Run 1" })).getByRole("button", { name: "3" }));
+    expect(submit).toBeDisabled();
+    fireEvent.click(within(dialog.getByRole("group", { name: "Run 2" })).getByRole("button", { name: "4" }));
+    expect(submit).toBeEnabled();
+    expect(consent).not.toBeChecked();
+    fireEvent.click(consent);
+    fireEvent.click(dialog.getByRole("button", { name: /Add gems/ }));
+    const fragment = dialog.getByLabelText("Shivada Jade Fragment received");
+    fireEvent.change(fragment, { target: { value: "-5" } });
+    expect(submit).toBeDisabled();
+    fireEvent.change(fragment, { target: { value: "3" } });
+    fireEvent.change(dialog.getByLabelText("Shivada Jade Gemstone received"), { target: { value: "1" } });
+    fireEvent.click(dialog.getByRole("button", { name: /Add another element/ }));
+    fireEvent.change(dialog.getByLabelText("Vajrada Amethyst Sliver received"), { target: { value: "2" } });
+    fireEvent.click(submit);
+    expect(send).toHaveBeenLastCalledWith("PUT", "/api/daily-tasks", { revision: 2, checked: true, day: task.day, id: "elite", eliteDrops });
+    await waitFor(() => expect(screen.queryByRole("dialog", { hidden: true })).toBeNull());
+    expect(screen.getByText(/7 boss materials.*Shared/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Add drops/ })).toBeNull();
+    fireEvent.click(checkbox());
+    expect(send).toHaveBeenLastCalledWith("PUT", "/api/daily-tasks", { revision: 3, checked: false, day: task.day, id: "elite" });
+    await waitFor(() => expect(checkbox()).not.toBeChecked());
+  });
+
+  it("shows private WL9 results and pooled statistics independently from the V2 rates", async () => {
+    const user = userEvent.setup();
+    const personal = { version: "personal", source: "My recorded drops", capturedAt: "", immutable: false,
+      rows: [{ family: "eliteBoss", key: "fin", payload: JSON.stringify({ name: "False Fin", worldLevel: 9,
+        sampleRuns: 2, resinCost: 40, bossMaterial: { mean: 3.5, min: 3, max: 4 }, threes: 1, fours: 1, gemRuns: 0 }) }] };
+    const get = vi.fn().mockResolvedValue({ runs: 5, threes: 4, fours: 1, gemRuns: 2,
+      slivers: 3, fragments: 2, chunks: 1, gemstones: 0 });
+    render(<App initialData={{ ...dashboard, capturedRates: [...rateSets, personal] }} client={{ ...client, get }} />, "/bosses");
+    await chooseDropdown(user, "Drop rate data", "My drops");
+    expect(screen.getByRole("row", { name: /False Fin WL 9/ })).toHaveTextContent("3.5 boss");
+    expect(screen.getByText(/Gems unreported/)).toBeVisible();
+    expect(get).not.toHaveBeenCalled();
+    await chooseDropdown(user, "Drop rate data", "Community");
+    expect(get).toHaveBeenCalledWith("/api/rates/elite-wl9");
+    expect(await screen.findByText("5 / 650")).toBeVisible();
+    expect(screen.getByText("(20%)")).toBeVisible();
+    expect(screen.getByText(/Gems from 2 runs/)).toBeVisible();
+    await chooseDropdown(user, "Drop rate data", "Planner · V2");
+    expect(screen.getByRole("row", { name: /Elite boss WL 9/ })).toHaveTextContent("126");
+  });
+
   it("separates WL9 samples, level references, the archive and personal claims", async () => {
     const personal = { version: "personal", source: "My recorded drops", capturedAt: "", immutable: false, rows: [] };
     const user = userEvent.setup();

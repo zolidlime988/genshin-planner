@@ -10,7 +10,7 @@ import { applyEnkaPreview } from "../providers/enka";
 import { prioritySchema, queueOrderSchema } from "../../shared/planning";
 import { characterPlanSchema, characterProgressSchema, progressionPointSchema } from "../../shared/progression";
 import type { MaterialInventory } from "../../shared/inventory";
-import { weeklyDropsSchema } from "../../shared/scheduler";
+import { eliteDropsSchema, weeklyDropsSchema, type EliteSampleSummary } from "../../shared/scheduler";
 import { domainLevelSchema } from "../estimation/schemas";
 import { isTravelerProfileId } from "../../shared/traveler";
 
@@ -60,7 +60,7 @@ const planActionSchema = z.object({
 }).refine(({ ids, action }) => new Set(ids).size === ids.length
   && (ids.length === 1 || action === "complete-ready" || action === "undo"));
 const checkFields = { revision, day: z.iso.date(), checked: z.boolean(), drops: weeklyDropsSchema.optional() };
-const taskCheckSchema = z.object({ ...checkFields, id: z.string().min(1) });
+const taskCheckSchema = z.strictObject({ ...checkFields, id: z.string().min(1), eliteDrops: eliteDropsSchema.optional() });
 const weeklyCheckSchema = z.strictObject({ ...checkFields, sourceId: z.string().min(1) });
 const weeklyInventorySchema = z.strictObject({
   revision, sourceId: z.string().min(1),
@@ -78,6 +78,7 @@ const materialUseSchema = z.union([
 
 export type ApiStore = Readonly<{
   bootstrap(user: AuthenticatedUser): Promise<unknown>;
+  sharedEliteSamples(): Promise<EliteSampleSummary>;
   catalogs(): Promise<unknown>;
   materialGuide(id: string): Promise<CharacterMaterialGuide | null>;
   discoverCharacters(): Promise<unknown>;
@@ -164,6 +165,10 @@ export function createApiApp(options: Readonly<{ store: ApiStore; identity: Iden
     return context.json(sync, sync.joined ? 200 : 202);
   });
   app.get("/api/bootstrap", async (context) => context.json(await options.store.bootstrap(context.get("user"))));
+  app.get("/api/rates/elite-wl9", async context => {
+    context.header("Cache-Control", "no-store");
+    return context.json(await options.store.sharedEliteSamples());
+  });
   app.get("/api/catalog/characters", async (context) => context.json((await options.store.catalogs() as { characters: unknown }).characters));
   app.get("/api/catalog/characters/:id/material-guide", async (context) => {
     const parsed = characterIdSchema.safeParse(context.req.param("id"));

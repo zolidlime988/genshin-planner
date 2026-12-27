@@ -138,6 +138,91 @@ it("serves V2 even on an older D1 snapshot, scopes level overrides and activates
   } finally { await proxy.dispose(); }
 }, 30_000);
 
+it("records individual elite runs once, scopes personal history and only pools consented WL9 rewards", async () => {
+  const proxy = await getPlatformProxy<Env>({ persist: { path: resolve(await fixture(), "v3") } });
+  try {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-22T10:00:00+07:00") });
+    const db = proxy.env.RESIN_DB;
+    const user = { id: "dev:demo@resin.runway", displayName: "Demo", provider: "DEV" as const, role: "user" as const };
+    const other = { ...user, id: "dev:other" };
+    const store = createD1Store(db);
+    const app = createApiApp({ identity: async () => user, store });
+    const load = async (account = user) => await store.bootstrap(account) as BootstrapResponse;
+    const personal = (s: BootstrapResponse) => s.capturedRates.find(set => set.version === "personal")!.rows;
+    await db.prepare(`UPDATE character_plans SET current = '{"level":40,"ascension":1,"talents":[1,1,1]}',
+      target = '{"level":70,"ascension":4,"talents":[1,1,1]}', target_weapon_instance_id = NULL
+      WHERE id = 'demo-shenhe'`).run();
+    await store.updateSettings(user, { worldLevel: 9, resinPerDay: 80 });
+    await store.putInventory(user, "mora", [9000000]);
+    await store.putInventory(user, "character-xp", [9000000]);
+    await store.putInventory(user, "shivada", [2, 1, 0, 0]);
+    const before = await load();
+    const task = before.today.tasks.find(row => row.kind === "eliteBoss")!;
+    expect(task).toMatchObject({ runs: 2, checked: false, resin: 80, sourceId: "coral-defender",
+      elite: { worldLevel: 9, bossMaterialId: "dragonheir", gemMaterialId: "shivada" } });
+    const check = (s: BootstrapResponse, checked: boolean, extra = {}) => app.request("/api/daily-tasks", {
+      method: "PUT", body: JSON.stringify({ revision: s.revision, day: s.today.day, id: task.id, checked, ...extra }),
+    });
+    const gem = { materialId: "shivada", amounts: [4, 2, 1, 0] };
+    const eliteDrops = { boss: [3, 4], gems: [gem, { materialId: "104141", amounts: [1, 1, 0, 0] }], share: true };
+    for (const invalid of [{ boss: [] }, { boss: [4] }, { boss: [2, 3] }, { boss: [4, 5] }, { boss: [3.5, 4] },
+      { gems: [gem, gem] }, { gems: [{ ...gem, materialId: "mora" }] }, { gems: [{ ...gem, amounts: [2, -1, 0, 0] }] },
+      { gems: [{ ...gem, amounts: [9000, 1, 0, 0] }] }, { worldLevel: 9 }]) {
+      expect((await check(before, true, { eliteDrops: { ...eliteDrops, ...invalid } })).status).toBe(422);
+    }
+    expect((await check(before, false, { eliteDrops })).status).toBe(422);
+    expect((await check(before, true, { day: "2026-12-21", eliteDrops })).status).toBe(409);
+    expect((await check(before, true)).status).toBe(200); // same as a LINE tap
+    const marked = await load();
+    expect(marked.today.spent).toBe(80);
+    expect(marked.inventory).toEqual(before.inventory);
+    expect(personal(marked)).toHaveLength(0);
+    expect((await store.sharedEliteSamples()).runs).toBe(0);
+    await store.updateSettings(user, { worldLevel: 8 });
+    expect((await check(marked, true, { eliteDrops })).status).toBe(409);
+    const changed = await load();
+    expect((await check(changed, true, { eliteDrops })).status).toBe(200);
+    expect((await check(changed, true, { eliteDrops })).status).toBe(200);
+    const saved = await load();
+    expect(saved.today.spent).toBe(80);
+    expect(saved.inventory).toMatchObject({ dragonheir: [7], shivada: [6, 3, 1, 0], "104141": [1, 1, 0, 0] });
+    expect(saved.today.tasks.find(t => t.checked)).toMatchObject({ elite: { worldLevel: 9 }, eliteDrops });
+    expect(JSON.parse(personal(saved)[0]!.payload)).toMatchObject({ worldLevel: 9, sampleRuns: 2, gemRuns: 2,
+      bossMaterial: { mean: 3.5, min: 3, max: 4 }, gems: [2.5, 1.5, 0.5, 0], gemEquivalentMean: 11.5 });
+    expect((await check(saved, true, { eliteDrops: { ...eliteDrops, boss: [3, 3] } })).status).toBe(409);
+    const summary = { runs: 2, threes: 1, fours: 1, gemRuns: 2, slivers: 5, fragments: 3, chunks: 1, gemstones: 0 };
+    expect(await (await app.request("/api/rates/elite-wl9")).json()).toEqual(summary);
+    expect(personal(await load(other))).toHaveLength(0);
+    const file = await exportBackup(db, user);
+    const review = await (await restoreBackup(db, other, { file }, false)).json<BackupReview>();
+    expect((await restoreBackup(db, other, { file, confirmation: { ...review, replace: true } }, true)).status).toBe(200);
+    expect(personal(await load(other))).toEqual(personal(saved));
+    expect(await store.sharedEliteSamples()).toEqual(summary);
+    await store.putInventory(user, "shivada", [6, 3, 0, 0]);
+    expect((await check(await load(), false)).status).toBe(409);
+    expect((await load()).inventory.dragonheir).toEqual([7]);
+    expect(await store.sharedEliteSamples()).toEqual(summary);
+    await store.putInventory(user, "shivada", [8, 3, 1, 2]);
+    expect((await check(await load(), false)).status).toBe(200);
+    const undone = await load();
+    expect(undone.today.spent).toBe(0);
+    expect(undone.inventory.shivada).toEqual([4, 1, 0, 2]);
+    expect(undone.inventory.dragonheir).toEqual([0]);
+    expect(personal(undone)).toHaveLength(0);
+    expect((await store.sharedEliteSamples()).runs).toBe(0);
+    expect((await check(undone, true, { eliteDrops: { ...eliteDrops, boss: [2, 3] } })).status).toBe(422);
+    const privateDrops = { share: false, gems: [], boss: [2, 3] };
+    expect((await check(undone, true, { eliteDrops: privateDrops })).status).toBe(200);
+    await store.updateSettings(user, { worldLevel: 9 });
+    vi.setSystemTime(new Date("2026-12-29T10:00:00+07:00"));
+    const later = await load();
+    expect(JSON.parse(personal(later)[0]!.payload)).toMatchObject({ worldLevel: 8, sampleRuns: 2, gemRuns: 0 });
+    expect((await check(later, true, { eliteDrops: { ...privateDrops, boss: [3, 3] } })).status).toBe(200);
+    expect(personal(await load())).toHaveLength(2);
+    expect((await store.sharedEliteSamples()).runs).toBe(0);
+  } finally { vi.useRealTimers(); await proxy.dispose(); }
+}, 30_000);
+
 it("shares one weekly claim across drops, plans and days, with Undo until the server's Monday reset", async () => {
   const proxy = await getPlatformProxy<Env>({ persist: { path: resolve(await fixture(), "v3") } });
   try {

@@ -1,5 +1,6 @@
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
+import { validEliteDrops } from "../../domain/elite-drops";
 import type { Account } from "../../shared/api";
 import type { BackupCounts, BackupReview } from "../../shared/backup";
 import { gradeAmountsSchema } from "../../shared/inventory";
@@ -211,6 +212,8 @@ async function validate(db: D1Database, file: Backup) {
     requireValid(
       t.checked &&
         (!t.drops || t.kind === "weeklyBoss") &&
+        (!t.elite || t.kind === "eliteBoss") &&
+        (!t.eliteDrops || validEliteDrops(t, t.eliteDrops)) &&
         t.id === check.task_id &&
         t.day === check.game_day &&
         Array.isArray(key) &&
@@ -301,7 +304,10 @@ function replacement(db: D1Database, user: Account, b: Backup) {
       if (!planIds.has(old)) planIds.set(old, crypto.randomUUID());
       const planId = planIds.get(old)!;
       const taskId = JSON.stringify([planId, c.task.kind, (JSON.parse(c.task_id) as string[])[2]]);
-      return { ...c, task_id: taskId, task: { ...c.task, id: taskId, planId } };
+      // An import restores personal history only. A backup is never consent
+      // to publish another account's observations or count a run twice.
+      return { ...c, task_id: taskId, task: { ...c.task, id: taskId, planId,
+        ...(c.task.eliteDrops && { eliteDrops: { ...c.task.eliteDrops, share: false } }) } };
     }),
   );
   // Restored preview history is inert. A new Enka import requires a live preview.

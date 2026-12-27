@@ -13,7 +13,7 @@ import {
   Sword, UsersThree, WarningCircle, type Icon,
 } from "@phosphor-icons/react";
 import type { Api } from "./App";
-import type { ApiInventoryItem, ApiQueueItem, BootstrapResponse, PlanAction, PlanStatus, WeeklyBoss } from "./shared/api";
+import type { ApiDailyTask, ApiInventoryItem, ApiQueueItem, BootstrapResponse, PlanAction, PlanStatus, WeeklyBoss } from "./shared/api";
 import { toLocalAssetUrl } from "./shared/assets";
 import { CollectionRegion } from "./CollectionControls";
 import { MaterialGuide } from "./MaterialGuide";
@@ -251,6 +251,7 @@ export type PlanControls = {
   edit: (plan: ApiQueueItem) => void;
   useMaterials: (plan: ApiQueueItem) => void;
   recordDrops: (boss: WeeklyBoss, taskId?: string) => void;
+  recordEliteDrops: (task: ApiDailyTask) => void;
   editWeeklyInventory: (boss: WeeklyBoss) => void;
   undoMaterials: (id: string) => void;
   remove: (plan: ApiQueueItem) => void;

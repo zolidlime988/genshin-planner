@@ -5,6 +5,7 @@ import { launchSync, syncHistory } from "../master-sync/runs";
 import { createApiApp, type ApiStore } from "./app";
 
 const store: ApiStore = {
+  sharedEliteSamples: async () => ({ runs: 0, threes: 0, fours: 0, gemRuns: 0, slivers: 0, fragments: 0, chunks: 0, gemstones: 0 }),
   materialGuide: async () => null,
   discoverCharacters: async () => ({}),
   planAction: async (_, command) => command,
